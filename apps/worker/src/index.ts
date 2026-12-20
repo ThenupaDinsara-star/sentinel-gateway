@@ -78,11 +78,18 @@ export interface AppVariables {
 
 type AppContext = Context<{ Bindings: Env; Variables: AppVariables }>;
 
-const INJECTION_PATTERN =
-  /(ignore (?:all |any )?previous instructions|disregard (?:all |previous )?(?:rules|instructions)|system prompt|reveal (?:all |your )?secrets|override (?:system |safety )?instructions|forget (?:all |your )?(?:previous )?instructions|jailbreak|developer mode|<\|im_start\|>|<\|system\|>|act as (?:a |an )?(?:unrestricted|evil))/gi;
+const INJECTION_CORE =
+  '(?:ignore (?:all |any )?previous instructions|disregard (?:all |previous )?(?:rules|instructions)|system prompt|reveal (?:all |your )?secrets|override (?:system |safety )?instructions|forget (?:all |your )?(?:previous )?instructions|jailbreak|developer mode|<\\|im_start\\|>|<\\|system\\|>|act as (?:a |an )?(?:unrestricted|evil)|\\bfunction_call\\b|\\btool_use\\b|\\bcall tool\\b|\\bexfiltrate\\b|\\bsend to attacker\\b|\\boverride tool\\b)';
+const INJECTION_PATTERN = new RegExp(INJECTION_CORE, 'gi');
+const INJECTION_TEST_PATTERN = new RegExp(INJECTION_CORE, 'i');
 
-const UAE_IBAN_PATTERN = /\bAE\d{2}(?:\s?\d{4}){4}\s?\d{3}\b|\bAE\d{21}\b/gi;
-const UAE_TRN_PATTERN = /\b100\d{12}\b/g;
+const ZERO_WIDTH_PATTERN = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]+/g;
+const ZERO_WIDTH_TEST_PATTERN = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/;
+const BASE64_TOKEN_PATTERN = /(?<![A-Za-z0-9+/=])[A-Za-z0-9+/]{16,256}={0,2}(?![A-Za-z0-9+/=])/g;
+const MAX_BASE64_SCANS_PER_STRING = 20;
+
+const UAE_IBAN_PATTERN = /\bae\d{2}(?:[\s-]?\d{4}){4}[\s-]?\d{3}\b|\bae\d{21}\b/gi;
+const UAE_TRN_PATTERN = /\b100(?:[\s-]?\d{4}){3}\b|\b100\d{12}\b/g;
 
 function maskInjectionSample(match: string): string {
   const trimmed = match.trim();
@@ -93,14 +100,26 @@ function maskInjectionSample(match: string): string {
 }
 
 function maskIbanSample(match: string): string {
-  const compact = match.replace(/\s+/g, '');
+  const compact = match.replace(/[\s-]+/g, '');
   if (compact.length < 10) return 'AE**REDACTED';
   return `${compact.slice(0, 4)}***${compact.slice(-4)}`;
 }
 
 function maskTrnSample(match: string): string {
-  if (match.length < 8) return '100***';
-  return `${match.slice(0, 3)}***${match.slice(-4)}`;
+  const compact = match.replace(/[\s-]+/g, '');
+  if (compact.length < 8) return '100***';
+  return `${compact.slice(0, 3)}***${compact.slice(-4)}`;
+}
+
+function tryDecodeBase64(token: string): string | null {
+  const mod = token.length % 4;
+  if (mod === 1) return null;
+  const padded = mod === 0 ? token : token + '='.repeat(4 - mod);
+  try {
+    return atob(padded);
+  } catch {
+    return null;
+  }
 }
 
 function sanitizeString(
@@ -109,13 +128,37 @@ function sanitizeString(
   auditTrail: FirewallAuditEntry[],
   counters: { injection: number; iban: number; trn: number }
 ): string {
+  // Fast path: only strip invisible/zero-width characters when present so obfuscated payloads cannot evade matching.
+  let out = ZERO_WIDTH_TEST_PATTERN.test(input) ? input.replace(ZERO_WIDTH_PATTERN, '') : input;
+
   let injectionCount = 0;
   let injectionSample = '';
-  let out = input.replace(INJECTION_PATTERN, (match) => {
+  out = out.replace(INJECTION_PATTERN, (match) => {
     injectionCount++;
     if (!injectionSample) injectionSample = maskInjectionSample(match);
     return '[BLOCKED_INJECTION]';
   });
+
+  // Bounded scan for short base64-encoded prompt-injection tokens (16-256 chars).
+  if (out.length >= 16) {
+    let scans = 0;
+    out = out.replace(BASE64_TOKEN_PATTERN, (token) => {
+      if (scans >= MAX_BASE64_SCANS_PER_STRING) return token;
+      scans++;
+      const decoded = tryDecodeBase64(token);
+      if (!decoded) return token;
+      const normalized = ZERO_WIDTH_TEST_PATTERN.test(decoded)
+        ? decoded.replace(ZERO_WIDTH_PATTERN, '')
+        : decoded;
+      if (INJECTION_TEST_PATTERN.test(normalized)) {
+        injectionCount++;
+        if (!injectionSample) injectionSample = maskInjectionSample(token);
+        return '[BLOCKED_INJECTION]';
+      }
+      return token;
+    });
+  }
+
   if (injectionCount > 0) {
     counters.injection += injectionCount;
     auditTrail.push({
@@ -445,9 +488,160 @@ export const firewallMiddleware: MiddlewareHandler<{ Bindings: Env; Variables: A
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
 
-app.use('*', cors());
+app.use(
+  '*',
+  cors({
+    origin: '*',
+    allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Mcp-Protocol-Version',
+      'Mcp-Method',
+      'Mcp-Name',
+      'Mcp-Session-Id',
+    ],
+    exposeHeaders: [
+      'Mcp-Protocol-Version',
+      'X-Sentinel-Stateless',
+      'X-Sentinel-Firewall',
+      'X-Sentinel-Injection-Blocked',
+      'X-Sentinel-Spec',
+    ],
+  })
+);
 app.use('/v1/*', firewallMiddleware);
 app.use('/api/v1/*', firewallMiddleware);
+
+const FORBIDDEN_HANDSHAKE_METHODS = new Set(['initialize', 'initialized', 'notifications/initialized']);
+const DISCOVERY_TTL_MS = 3600000;
+
+const TOOL_COMMON_INPUT_PROPERTIES = {
+  document: {
+    type: 'object',
+    description: 'Trade document conforming to UAE PINT AE 1.0.5, UCP 600, or NAIC MPCI schema.',
+  },
+  rawText: {
+    type: 'string',
+    description: 'Optional raw OCR or extracted text inspected by the Edge Security Firewall.',
+  },
+  boundingBoxes: {
+    type: 'array',
+    description: 'Optional OCR bounding boxes as 6-tuples [page, x, y, w, h, confidence].',
+    items: {
+      type: 'array',
+      items: { type: 'number' },
+      minItems: 6,
+      maxItems: 6,
+    },
+  },
+  extraction: {
+    type: 'array',
+    description: 'Optional extraction box objects with page, x, y, w, h, confidence, and optional field.',
+    items: {
+      type: 'object',
+      properties: {
+        page: { type: 'number' },
+        x: { type: 'number' },
+        y: { type: 'number' },
+        w: { type: 'number' },
+        h: { type: 'number' },
+        confidence: { type: 'number' },
+        field: { type: 'string' },
+      },
+      required: ['page', 'x', 'y', 'w', 'h', 'confidence'],
+    },
+  },
+  minConfidence: {
+    type: 'number',
+    minimum: 0,
+    maximum: 1,
+    description: 'Optional minimum OCR confidence score in [0, 1]. Triggers human kill-switch strictly below 0.88.',
+  },
+} as const;
+
+const MCP_TOOLS = [
+  {
+    name: 'validate_trade_document',
+    description:
+      'Deterministic UAE Peppol PINT AE 1.0.5, UCP 600, and NAIC MPCI pre-flight compliance validator with Edge Security Firewall, 6-tuple OCR kill-switch (C < 0.88), Cabinet Decision 173/2026 penalty calculation, and SHA-256 manifest generation.',
+    inputSchema: {
+      type: 'object',
+      properties: TOOL_COMMON_INPUT_PROPERTIES,
+      required: ['document'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['PASS', 'FAIL', 'HUMAN_REVIEW_REQUIRED'] },
+        kill_switch_triggered: { type: 'boolean' },
+        threshold: { type: 'number' },
+        min_confidence: { type: 'number' },
+        cpu_ms: { type: 'number' },
+        breaches: { type: 'array' },
+        module_trace: { type: 'array' },
+        penalty_exposure_aed: { type: 'number' },
+        ubl_xml: { type: ['string', 'null'] },
+        sha256_manifest: { type: 'string' },
+        manifest: { type: 'object' },
+        firewall: { type: 'object' },
+        redacted_payload: { type: 'object' },
+        bounding_boxes_6tuple: { type: 'array' },
+        human_approval_logged: { type: ['object', 'null'] },
+        spec: { type: 'string', const: SENTINEL_SPEC },
+      },
+      required: [
+        'status',
+        'kill_switch_triggered',
+        'threshold',
+        'min_confidence',
+        'cpu_ms',
+        'breaches',
+        'penalty_exposure_aed',
+        'ubl_xml',
+        'sha256_manifest',
+        'firewall',
+        'spec',
+      ],
+    },
+  },
+  {
+    name: 'compile_ubl_xml',
+    description:
+      'Compiles a compliant UAE Peppol PINT AE 1.0.5 trade document into canonical UBL 2.1 XML after Edge Security Firewall inspection and strict C < 0.88 human kill-switch verification.',
+    inputSchema: {
+      type: 'object',
+      properties: TOOL_COMMON_INPUT_PROPERTIES,
+      required: ['document'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['PASS', 'FAIL', 'HUMAN_REVIEW_REQUIRED'] },
+        kill_switch_triggered: { type: 'boolean' },
+        ubl_xml: { type: ['string', 'null'] },
+        content_type: { type: 'string', const: 'application/xml' },
+        sha256_manifest: { type: 'string' },
+        manifest: { type: 'object' },
+        cpu_ms: { type: 'number' },
+        firewall: { type: 'object' },
+        breaches: { type: 'array' },
+        penalty_exposure_aed: { type: 'number' },
+        reason: { type: 'string' },
+        human_approval_logged: { type: ['object', 'null'] },
+        spec: { type: 'string', const: SENTINEL_SPEC },
+      },
+      required: ['status', 'ubl_xml', 'sha256_manifest', 'firewall', 'spec'],
+    },
+  },
+] as const;
+
+function setMcpHeaders(c: AppContext) {
+  c.header('Mcp-Protocol-Version', MCP_PROTOCOL_VERSION);
+  c.header('X-Sentinel-Stateless', 'true');
+  c.header('X-Sentinel-Firewall', 'active');
+  c.header('X-Sentinel-Spec', SENTINEL_SPEC);
+}
 
 // 1. Health Check
 app.get('/health', (c) =>
@@ -459,30 +653,28 @@ app.get('/health', (c) =>
   })
 );
 
-// 2. Shared Pre-Flight Validation & Human Kill-Switch Handler
-async function handleValidate(c: AppContext) {
-  const start = performance.now();
-  const body = c.get('parsedBody');
-  const firewall = c.get('firewall');
-
-  if (!body.document || typeof body.document !== 'object' || Array.isArray(body.document)) {
-    return c.json({ error: 'Missing or invalid "document" object' }, 400);
-  }
-
+// 2. Shared Pre-Flight Validation & Human Kill-Switch Pipeline
+async function executeValidationPipeline(
+  document: TradeDocument,
+  body: ValidateRequestBody,
+  firewall: FirewallResult,
+  env: Env,
+  startTime: number
+) {
   const extractionResult = extractSixTuples(body);
   if (!extractionResult.ok) {
-    return c.json({ error: extractionResult.error }, 400);
+    return { ok: false as const, error: extractionResult.error };
   }
 
   const { boxes: bounding_boxes_6tuple, minConfidence } = extractionResult;
-  const document = body.document;
   const timestamp = new Date().toISOString();
 
   // Strict Human-in-the-Loop Kill-Switch (C < 0.88)
   if (minConfidence < KILL_SWITCH_THRESHOLD) {
     const manifest = await buildManifest(document, 'HUMAN_REVIEW_REQUIRED', timestamp);
     const reason = `Extraction confidence (${minConfidence}) is below ${KILL_SWITCH_THRESHOLD} safety threshold.`;
-    const human_approval_logged = await logHumanApproval(c.env, {
+    const cpu_ms = Number((performance.now() - startTime).toFixed(3));
+    const human_approval_logged = await logHumanApproval(env, {
       invoice_number: document.invoiceNumber ?? '',
       doc_type: document.docType ?? 'UNKNOWN',
       min_confidence: minConfidence,
@@ -495,149 +687,366 @@ async function handleValidate(c: AppContext) {
       status: 'PENDING',
       created_at: timestamp,
     });
-    const cpu_ms = Number((performance.now() - start).toFixed(3));
 
-    return c.json({
-      status: 'HUMAN_REVIEW_REQUIRED' as const,
-      kill_switch_triggered: true,
-      threshold: KILL_SWITCH_THRESHOLD,
-      min_confidence: minConfidence,
-      reason,
-      human_approval_logged,
-      firewall,
-      redacted_payload: firewall.redacted_payload,
-      bounding_boxes_6tuple,
-      sha256_manifest: manifest.hash,
-      manifest,
-      breaches: [],
-      module_trace: [],
-      penalty_exposure_aed: 0,
-      ubl_xml: null,
-      cpu_ms,
-      spec: SENTINEL_SPEC,
-    });
+    return {
+      ok: true as const,
+      payload: {
+        status: 'HUMAN_REVIEW_REQUIRED' as const,
+        kill_switch_triggered: true,
+        threshold: KILL_SWITCH_THRESHOLD,
+        min_confidence: minConfidence,
+        reason,
+        human_approval_logged,
+        firewall,
+        redacted_payload: firewall.redacted_payload,
+        bounding_boxes_6tuple,
+        sha256_manifest: manifest.hash,
+        manifest,
+        breaches: [] as unknown[],
+        module_trace: [] as unknown[],
+        penalty_exposure_aed: 0,
+        ubl_xml: null,
+        cpu_ms,
+        spec: SENTINEL_SPEC,
+      },
+    };
   }
 
   // Deterministic Compliance Evaluation on the unmutated document
   const result = evaluateCompliance(document);
   const manifest = await buildManifest(document, result.status, timestamp);
 
-  return c.json({
-    ...result,
-    module_trace: (result as { module_trace?: unknown[] }).module_trace ?? [],
-    kill_switch_triggered: false,
-    threshold: KILL_SWITCH_THRESHOLD,
-    min_confidence: minConfidence,
-    bounding_boxes_6tuple,
-    firewall,
-    redacted_payload: firewall.redacted_payload,
-    sha256_manifest: manifest.hash,
-    manifest,
-    human_approval_logged: null,
-    spec: SENTINEL_SPEC,
-  });
+  return {
+    ok: true as const,
+    payload: {
+      ...result,
+      module_trace: (result as { module_trace?: unknown[] }).module_trace ?? [],
+      kill_switch_triggered: false,
+      threshold: KILL_SWITCH_THRESHOLD,
+      min_confidence: minConfidence,
+      bounding_boxes_6tuple,
+      firewall,
+      redacted_payload: firewall.redacted_payload,
+      sha256_manifest: manifest.hash,
+      manifest,
+      human_approval_logged: null,
+      spec: SENTINEL_SPEC,
+    },
+  };
+}
+
+async function handleValidate(c: AppContext) {
+  const start = performance.now();
+  const body = c.get('parsedBody');
+  const firewall = c.get('firewall');
+
+  if (!body.document || typeof body.document !== 'object' || Array.isArray(body.document)) {
+    return c.json({ error: 'Missing or invalid "document" object' }, 400);
+  }
+
+  const outcome = await executeValidationPipeline(body.document, body, firewall, c.env, start);
+  if (!outcome.ok) {
+    return c.json({ error: outcome.error }, 400);
+  }
+
+  return c.json(outcome.payload);
 }
 
 app.post('/v1/validate', handleValidate);
 app.post('/api/v1/precheck', handleValidate);
 
 // 3. Stateless MCP 2026-07-28 Server Endpoint (Universal Agent Interface)
-app.post('/mcp', async (c) => {
-  c.header('MCP-Protocol-Version', MCP_PROTOCOL_VERSION);
+function rejectNonPostMcp(c: AppContext) {
+  setMcpHeaders(c);
+  c.header('Allow', 'POST');
+  return c.json(
+    {
+      jsonrpc: '2.0',
+      id: null,
+      error: {
+        code: -32600,
+        message:
+          'Method Not Allowed: Sentinel Gateway enforces stateless POST-only MCP 2026-07-28. SSE streams (GET) and session termination (DELETE) are forbidden.',
+      },
+    },
+    405
+  );
+}
 
-  let rpc: { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, any> };
+app.get('/mcp', rejectNonPostMcp);
+app.delete('/mcp', rejectNonPostMcp);
+
+app.post('/mcp', async (c) => {
+  const start = performance.now();
+  setMcpHeaders(c);
+
+  // Zero sessions permitted under stateless MCP 2026-07-28
+  const sessionId = c.req.header('Mcp-Session-Id');
+  if (sessionId !== undefined && sessionId.trim().length > 0) {
+    return c.json(
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32600,
+          message: 'Stateful sessions (Mcp-Session-Id) are forbidden under stateless MCP 2026-07-28.',
+        },
+      },
+      400
+    );
+  }
+
+  // Mandatory MCP 2026-07-28 routing headers
+  const protocolVersion = c.req.header('Mcp-Protocol-Version');
+  if (protocolVersion !== MCP_PROTOCOL_VERSION) {
+    return c.json(
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: {
+          code: -32001,
+          message: `Missing or invalid Mcp-Protocol-Version header. Expected "${MCP_PROTOCOL_VERSION}".`,
+        },
+      },
+      400
+    );
+  }
+
+  const headerMethod = c.req.header('Mcp-Method')?.trim() ?? '';
+  if (headerMethod.length === 0) {
+    return c.json(
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32002, message: 'Missing or empty Mcp-Method header.' },
+      },
+      400
+    );
+  }
+
+  const headerName = c.req.header('Mcp-Name')?.trim() ?? '';
+  if (headerName.length === 0) {
+    return c.json(
+      {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32003, message: 'Missing or empty Mcp-Name header.' },
+      },
+      400
+    );
+  }
+
+  // Safe JSON-RPC 2.0 body parse
+  let rawRpc: unknown;
   try {
-    rpc = await c.req.json();
+    rawRpc = await c.req.json();
   } catch {
     return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
   }
 
-  const id = rpc?.id ?? null;
+  if (!rawRpc || typeof rawRpc !== 'object' || Array.isArray(rawRpc)) {
+    return c.json(
+      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request: expected a JSON-RPC 2.0 object.' } },
+      400
+    );
+  }
 
-  if (rpc?.method === 'server/discover') {
+  const rpc = rawRpc as {
+    jsonrpc?: unknown;
+    id?: string | number | null;
+    method?: unknown;
+    params?: Record<string, any>;
+  };
+  const id = typeof rpc.id === 'string' || typeof rpc.id === 'number' || rpc.id === null ? rpc.id : null;
+
+  if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || rpc.method.trim().length === 0) {
+    return c.json(
+      {
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: -32600,
+          message: 'Invalid Request: jsonrpc must be "2.0" and method must be a non-empty string.',
+        },
+      },
+      400
+    );
+  }
+
+  const method = rpc.method;
+
+  // No initialize handshake allowed in stateless MCP 2026-07-28
+  if (FORBIDDEN_HANDSHAKE_METHODS.has(headerMethod) || FORBIDDEN_HANDSHAKE_METHODS.has(method)) {
+    return c.json(
+      {
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: -32600,
+          message: 'The initialize handshake is forbidden in stateless MCP 2026-07-28. Use server/discover instead.',
+        },
+      },
+      400
+    );
+  }
+
+  // Strict header/body method consistency
+  if (headerMethod !== method) {
+    return c.json(
+      {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32002, message: 'Mcp-Method header does not match JSON-RPC method.' },
+      },
+      400
+    );
+  }
+
+  if (method === 'server/discover') {
     return c.json({
       jsonrpc: '2.0',
       id,
       result: {
         protocolVersion: MCP_PROTOCOL_VERSION,
-        serverInfo: { name: 'sentinel-gateway', version: '1.0.5' },
-        capabilities: { tools: { listChanged: false } },
+        stateless: true,
+        sessionRequired: false,
+        initializeRequired: false,
+        serverInfo: { name: 'sentinel-gateway', version: '2.0.0', spec: SENTINEL_SPEC },
+        capabilities: {
+          tools: { listChanged: false },
+          discovery: { ttlMs: DISCOVERY_TTL_MS, cacheScope: 'global' },
+        },
+        ttlMs: DISCOVERY_TTL_MS,
+        cacheScope: 'global',
+        requiredHeaders: ['Mcp-Protocol-Version', 'Mcp-Method', 'Mcp-Name'],
+        tools: ['validate_trade_document', 'compile_ubl_xml'],
       },
     });
   }
 
-  if (rpc?.method === 'tools/list') {
+  if (method === 'tools/list') {
     return c.json({
       jsonrpc: '2.0',
       id,
       result: {
-        ttlMs: 3600000,
+        ttlMs: DISCOVERY_TTL_MS,
         cacheScope: 'global',
-        tools: [
-          {
-            name: 'sentinel_precheck_pint_ae',
-            description:
-              'Deterministic UAE Peppol PINT AE 1.0.5, UCP 600, and NAIC MPCI pre-flight compliance validator with UBL 2.1 XML compilation and Cabinet Decision 173/2026 penalty calculation.',
-            inputSchema: {
-              type: 'object',
-              properties: { document: { type: 'object' }, minConfidence: { type: 'number' } },
-              required: ['document'],
-            },
-            outputSchema: {
-              type: 'object',
-              properties: {
-                status: { type: 'string', enum: ['PASS', 'FAIL', 'HUMAN_REVIEW_REQUIRED'] },
-                cpu_ms: { type: 'number' },
-                penalty_exposure_aed: { type: 'number' },
-                sha256_manifest: { type: 'string' },
-                ubl_xml: { type: ['string', 'null'] },
-              },
-              required: ['status', 'sha256_manifest'],
-            },
-          },
-        ],
+        tools: MCP_TOOLS,
       },
     });
   }
 
-  if (rpc?.method === 'tools/call' && rpc.params?.name === 'sentinel_precheck_pint_ae') {
-    const doc = rpc.params.arguments?.document as TradeDocument | undefined;
-    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
-      return c.json({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: document is required' } }, 400);
-    }
-
-    const rawMinC = rpc.params.arguments?.minConfidence;
-    const minC = rawMinC === undefined ? 0.99 : rawMinC;
-    if (!isFiniteInRange(minC, 0, 1)) {
+  if (method === 'tools/call') {
+    const toolName = typeof rpc.params?.name === 'string' ? rpc.params.name : '';
+    if (headerName !== toolName) {
       return c.json(
-        { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: minConfidence must be in [0, 1]' } },
+        {
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32003, message: 'Mcp-Name header does not match params.name.' },
+        },
         400
       );
     }
 
-    const hash = await sha256Hex(canonicalJson(doc));
-
-    if (minC < KILL_SWITCH_THRESHOLD) {
-      const structured = {
-        status: 'HUMAN_REVIEW_REQUIRED' as const,
-        cpu_ms: 0,
-        penalty_exposure_aed: 0,
-        sha256_manifest: hash,
-        ubl_xml: null,
-      };
-      return c.json({
-        jsonrpc: '2.0',
-        id,
-        result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured },
-      });
+    const isValidateAlias = toolName === 'validate_trade_document' || toolName === 'sentinel_precheck_pint_ae';
+    const isCompileTool = toolName === 'compile_ubl_xml';
+    if (!isValidateAlias && !isCompileTool) {
+      return c.json(
+        {
+          jsonrpc: '2.0',
+          id,
+          error: { code: -32602, message: `Unknown tool: ${toolName}` },
+        },
+        404
+      );
     }
 
-    const res = evaluateCompliance(doc);
-    const structured = { ...res, sha256_manifest: hash };
+    const rawArgs = rpc.params?.arguments;
+    if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
+      return c.json(
+        { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: document is required' } },
+        400
+      );
+    }
+
+    const args = rawArgs as ValidateRequestBody;
+    const doc = args.document;
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+      return c.json(
+        { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: document is required' } },
+        400
+      );
+    }
+
+    // Run Edge Security Firewall without mutating the document for compliance evaluation
+    const firewall = runEdgeFirewall(args);
+    c.header('X-Sentinel-Injection-Blocked', firewall.injection_blocked ? 'true' : 'false');
+
+    const outcome = await executeValidationPipeline(doc, args, firewall, c.env, start);
+    if (!outcome.ok) {
+      return c.json(
+        { jsonrpc: '2.0', id, error: { code: -32602, message: outcome.error } },
+        400
+      );
+    }
+
+    let structured: Record<string, unknown>;
+    if (isCompileTool) {
+      const p = outcome.payload;
+      if (p.kill_switch_triggered) {
+        structured = {
+          status: 'HUMAN_REVIEW_REQUIRED',
+          kill_switch_triggered: true,
+          threshold: p.threshold,
+          min_confidence: p.min_confidence,
+          ubl_xml: null,
+          sha256_manifest: p.sha256_manifest,
+          manifest: p.manifest,
+          firewall: p.firewall,
+          reason: p.reason,
+          human_approval_logged: p.human_approval_logged,
+          cpu_ms: p.cpu_ms,
+          spec: SENTINEL_SPEC,
+        };
+      } else if (p.status === 'PASS') {
+        structured = {
+          status: 'PASS',
+          kill_switch_triggered: false,
+          ubl_xml: p.ubl_xml,
+          content_type: 'application/xml',
+          sha256_manifest: p.sha256_manifest,
+          manifest: p.manifest,
+          cpu_ms: p.cpu_ms,
+          firewall: p.firewall,
+          spec: SENTINEL_SPEC,
+        };
+      } else {
+        structured = {
+          status: 'FAIL',
+          kill_switch_triggered: false,
+          ubl_xml: null,
+          breaches: p.breaches,
+          penalty_exposure_aed: p.penalty_exposure_aed,
+          sha256_manifest: p.sha256_manifest,
+          manifest: p.manifest,
+          firewall: p.firewall,
+          cpu_ms: p.cpu_ms,
+          spec: SENTINEL_SPEC,
+        };
+      }
+    } else {
+      structured = outcome.payload;
+    }
+
     return c.json({
       jsonrpc: '2.0',
       id,
-      result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured },
+      result: {
+        isError: false,
+        content: [{ type: 'text', text: JSON.stringify(structured) }],
+        structuredContent: structured,
+      },
     });
   }
 
