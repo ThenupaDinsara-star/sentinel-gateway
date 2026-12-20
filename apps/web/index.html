@@ -1,0 +1,178 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
+
+type Bindings = {
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  GEMINI_API_KEY?: string;
+};
+
+const app = new Hono<{ Bindings: Bindings }>();
+app.use('*', cors());
+
+function sanitizePayload(raw: string) {
+  const injectionRegex = /(ignore previous instructions|system prompt|reveal secrets|disregard all rules)/gi;
+  const injectionBlocked = injectionRegex.test(raw);
+  let clean = raw.replace(injectionRegex, '[BLOCKED_INJECTION]');
+  let redactedCount = 0;
+  clean = clean.replace(/\bAE\d{21}\b/g, () => {
+    redactedCount++;
+    return '[REDACTED_IBAN]';
+  });
+  return { clean, injectionBlocked, redactedCount };
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function persistPassport(env: Bindings, record: Record<string, unknown>) {
+  if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return { persisted: false, reason: 'env_not_bound' };
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/compliance_passports`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify(record),
+  });
+  return { persisted: res.ok, httpStatus: res.status };
+}
+
+// 1. Edge Health & Protocol Discovery
+app.get('/health', (c) =>
+  c.json({
+    status: 'ok',
+    engine: 'sentinel-gateway',
+    spec: 'PINT-AE-1.0.5',
+    mcp_version: '2026-07-28',
+    mode: 'stateless-edge',
+    timestamp: new Date().toISOString(),
+  })
+);
+
+// 2. REST Pre-Flight Endpoint (Command Center + Direct ERP)
+app.post('/api/v1/precheck', async (c) => {
+  const body = await c.req.json<{
+    rawText?: string;
+    document: TradeDocument;
+    boundingBoxes?: [number, number, number, number, number, number][];
+  }>();
+
+  const firewall = sanitizePayload(body.rawText ?? JSON.stringify(body.document));
+  const boxes = body.boundingBoxes ?? [[1, 0.1, 0.1, 0.8, 0.2, 0.99]];
+  const minConfidence = Math.min(...boxes.map((b) => b[5]));
+  const manifestHash = await sha256Hex(JSON.stringify(body.document));
+
+  if (minConfidence < 0.88) {
+    return c.json({
+      status: 'HUMAN_REVIEW_REQUIRED',
+      mrtr_action: 'ELICITATION_REQUIRED',
+      reason: `Extraction confidence (${minConfidence}) is below 0.88 safety threshold.`,
+      min_confidence: minConfidence,
+      firewall,
+      bounding_boxes_6tuple: boxes,
+      sha256_manifest: manifestHash,
+    });
+  }
+
+  const result = evaluateCompliance(body.document);
+  const ledger = await persistPassport(c.env, {
+    sha256_manifest: manifestHash,
+    invoice_number: body.document.invoiceNumber,
+    status: result.status,
+    penalty_exposure_aed: result.penalty_exposure_aed,
+    cpu_ms: result.cpu_ms,
+  });
+
+  return c.json({
+    ...result,
+    min_confidence: minConfidence,
+    firewall,
+    bounding_boxes_6tuple: boxes,
+    sha256_manifest: manifestHash,
+    ledger,
+  });
+});
+
+// 3. Stateless MCP 2026-07-28 Server Endpoint (Universal Agent Interface)
+app.post('/mcp', async (c) => {
+  const rpc = await c.req.json<{ jsonrpc: string; id: string | number; method: string; params?: any }>();
+  c.header('MCP-Protocol-Version', '2026-07-28');
+
+  if (rpc.method === 'server/discover') {
+    return c.json({
+      jsonrpc: '2.0',
+      id: rpc.id,
+      result: {
+        protocolVersion: '2026-07-28',
+        serverInfo: { name: 'sentinel-gateway', version: '1.0.5' },
+        capabilities: { tools: { listChanged: false } },
+      },
+    });
+  }
+
+  if (rpc.method === 'tools/list') {
+    return c.json({
+      jsonrpc: '2.0',
+      id: rpc.id,
+      result: {
+        ttlMs: 3600000,
+        cacheScope: 'global',
+        tools: [
+          {
+            name: 'sentinel_precheck_pint_ae',
+            description: 'Deterministic UAE Peppol PINT AE 1.0.5, UCP 600, and NAIC MPCI pre-flight compliance validator with UBL 2.1 XML compilation and Cabinet Decision 173/2026 penalty calculation.',
+            inputSchema: {
+              type: 'object',
+              properties: { document: { type: 'object' }, minConfidence: { type: 'number' } },
+              required: ['document'],
+            },
+            outputSchema: {
+              type: 'object',
+              properties: {
+                status: { type: 'string', enum: ['PASS', 'FAIL', 'HUMAN_REVIEW_REQUIRED'] },
+                cpu_ms: { type: 'number' },
+                penalty_exposure_aed: { type: 'number' },
+                sha256_manifest: { type: 'string' },
+                ubl_xml: { type: ['string', 'null'] },
+              },
+              required: ['status', 'sha256_manifest'],
+            },
+          },
+        ],
+      },
+    });
+  }
+
+  if (rpc.method === 'tools/call' && rpc.params?.name === 'sentinel_precheck_pint_ae') {
+    const doc = rpc.params.arguments?.document as TradeDocument;
+    const minC = rpc.params.arguments?.minConfidence ?? 0.99;
+    const hash = await sha256Hex(JSON.stringify(doc));
+
+    if (minC < 0.88) {
+      const structured = { status: 'HUMAN_REVIEW_REQUIRED', cpu_ms: 0, penalty_exposure_aed: 0, sha256_manifest: hash, ubl_xml: null };
+      return c.json({
+        jsonrpc: '2.0',
+        id: rpc.id,
+        result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured },
+      });
+    }
+
+    const res = evaluateCompliance(doc);
+    const structured = { ...res, sha256_manifest: hash };
+    return c.json({
+      jsonrpc: '2.0',
+      id: rpc.id,
+      result: { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured },
+    });
+  }
+
+  return c.json({ jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found' } }, 404);
+});
+
+export default app;
