@@ -1,0 +1,30 @@
+{
+  "name": "sentinel-gateway",
+  "version": "1.0.0",
+  "description": "Autonomous neuro-symbolic pre-flight compliance engine for UAE Peppol PINT AE 1.0.5 (UBL 2.1 XML) and UCP 600 trade finance.",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ThenupaDinsara-star/sentinel-gateway.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/ThenupaDinsara-star/sentinel-gateway/issues"
+  },
+  "homepage": "https://github.com/ThenupaDinsara-star/sentinel-gateway#readme",
+  "private": "true",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
