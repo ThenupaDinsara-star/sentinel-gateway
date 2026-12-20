@@ -1,0 +1,16 @@
+name: Sentinel Gateway & Supabase Keep-Alive
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Daily Health Ping
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Sentinel Gateway /health
+        run: |
+          curl -fsS --max-time 15 --retry 2 \
+            -w "\nHTTP %{http_code} | %{time_total}s\n" \
+            "https://sentinel-gateway.acrn-vault.workers.dev/health"

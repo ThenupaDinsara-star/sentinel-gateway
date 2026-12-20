@@ -1,5 +1,16 @@
-import { describe, it, expect } from 'vitest';
-import { evaluateCompliance, calculatePenaltyExposureAed, compileUblXml, type TradeDocument } from './index';
+import { describe, it, expect, vi } from 'vitest';
+import {
+  evaluateCompliance,
+  calculatePenaltyExposureAed,
+  compileUblXml,
+  decodeBtae02Flags,
+  canonicalizeJson,
+  computeSha256Hex,
+  createSha256Manifest,
+  BTAE02_FLAG_LABELS,
+  PINT_AE_SPEC,
+  type TradeDocument,
+} from './index';
 
 const validDoc = (overrides: Partial<TradeDocument> = {}): TradeDocument => ({
   docType: 'PINT_AE_INVOICE',
@@ -320,5 +331,263 @@ describe('SENTINEL GATEWAY Core Engine (MOD_01–MOD_13)', () => {
 
   it('52. caps statutory AED penalty exposure at 50,000 AED', () => {
     expect(calculatePenaltyExposureAed(3, 5000)).toBe(50000);
+  });
+
+  // MOD_02: Real Calendar Date Validation (53–55)
+  it('53. rejects impossible calendar dueDate 2026-02-31', () => {
+    const res = evaluateCompliance(validDoc({ dueDate: '2026-02-31' }));
+    expect(res.status).toBe('FAIL');
+    expect(res.breaches.some((b) => b.ruleId === 'IBR-122-AE')).toBe(true);
+  });
+
+  it('54. rejects non-leap-year dueDate 2026-02-29', () => {
+    const res = evaluateCompliance(validDoc({ dueDate: '2026-02-29' }));
+    expect(res.breaches.some((b) => b.ruleId === 'IBR-122-AE')).toBe(true);
+  });
+
+  it('55. accepts valid leap-year dueDate 2024-02-29 when issueDate <= dueDate', () => {
+    const res = evaluateCompliance(validDoc({ issueDate: '2024-02-01', dueDate: '2024-02-29' }));
+    expect(res.status).toBe('PASS');
+  });
+
+  // MOD_03: BTAE-02 Flag Decoding (56–59)
+  it('56. decodes a single BTAE-02 bit position accurately', () => {
+    expect(decodeBtae02Flags('10000000')).toEqual(['FREE_TRADE_ZONE']);
+    expect(decodeBtae02Flags('00000001')).toEqual(['EXPORT']);
+    expect(decodeBtae02Flags('00000000')).toEqual([]);
+  });
+
+  it('57. decodes multiple simultaneous BTAE-02 flags accurately', () => {
+    expect(decodeBtae02Flags('11010011')).toEqual([
+      'FREE_TRADE_ZONE',
+      'DEEMED_SUPPLY',
+      'SUMMARY_INVOICE',
+      'ECOMMERCE',
+      'EXPORT',
+    ]);
+    expect(decodeBtae02Flags('11111111')).toEqual([...BTAE02_FLAG_LABELS]);
+  });
+
+  it('58. returns empty array for omitted or invalid BTAE-02 flag', () => {
+    expect(decodeBtae02Flags(undefined)).toEqual([]);
+    expect(decodeBtae02Flags('101')).toEqual([]);
+    expect(decodeBtae02Flags('00000002')).toEqual([]);
+  });
+
+  it('59. attaches decoded btae02_flags to ComplianceResult', () => {
+    const res = evaluateCompliance(validDoc({ btae02Flag: '10000011' }));
+    expect(res.status).toBe('PASS');
+    expect(res.btae02_flags).toEqual(['FREE_TRADE_ZONE', 'ECOMMERCE', 'EXPORT']);
+  });
+
+  // MOD_04: Optional Buyer TRN Validation (60–61)
+  it('60. allows omitted or empty buyerTrn15 without breach', () => {
+    expect(evaluateCompliance(validDoc({ buyerTrn15: undefined })).status).toBe('PASS');
+    expect(evaluateCompliance(validDoc({ buyerTrn15: '' })).status).toBe('PASS');
+  });
+
+  it('61. rejects malformed non-empty buyerTrn15 with ruleId ibr-177-ae-buyer', () => {
+    const res = evaluateCompliance(validDoc({ buyerTrn15: '200123456789012' }));
+    expect(res.status).toBe('FAIL');
+    expect(res.breaches.some((b) => b.ruleId === 'ibr-177-ae-buyer')).toBe(true);
+  });
+
+  // MOD_06 & MOD_09 Extensions (62–63)
+  it('62. accepts optional fxRateSource on non-AED invoices', () => {
+    const res = evaluateCompliance(
+      validDoc({ currency: 'USD', fxRateToAed: 3.6725, fxRateSource: 'CBUAE-2026-12-20', taxTotalAed: 183.63 })
+    );
+    expect(res.status).toBe('PASS');
+    const mod06 = res.module_trace.find((m) => m.module === 'MOD_06');
+    expect(mod06?.details).toContain('CBUAE-2026-12-20');
+  });
+
+  it('63. rejects empty lines array when netTotal > 0 with PINT-AE-LINES-EMPTY', () => {
+    const res = evaluateCompliance(validDoc({ lines: [], netTotal: 100, vatTotal: 5, grossTotal: 105 }));
+    expect(res.status).toBe('FAIL');
+    expect(res.breaches.some((b) => b.ruleId === 'PINT-AE-LINES-EMPTY')).toBe(true);
+  });
+
+  // Module Trace & Spec Metadata (64–66)
+  it('64. emits all 13 modules in order with spec PINT-AE-1.0.5 and marks UCP600/MPCI SKIPPED when omitted', () => {
+    const res = evaluateCompliance(validDoc());
+    expect(res.spec).toBe(PINT_AE_SPEC);
+    expect(res.module_trace).toHaveLength(13);
+    expect(res.module_trace.map((m) => m.module)).toEqual(
+      Array.from({ length: 13 }, (_, i) => `MOD_${String(i + 1).padStart(2, '0')}`)
+    );
+    for (const id of ['MOD_01', 'MOD_02', 'MOD_03', 'MOD_04', 'MOD_05', 'MOD_06', 'MOD_07', 'MOD_08', 'MOD_09']) {
+      expect(res.module_trace.find((m) => m.module === id)?.status).toBe('PASS');
+    }
+    for (const id of ['MOD_10', 'MOD_11', 'MOD_12', 'MOD_13']) {
+      expect(res.module_trace.find((m) => m.module === id)?.status).toBe('SKIPPED');
+    }
+  });
+
+  it('65. marks MOD_10–MOD_13 as PASS when valid UCP 600 and MPCI payloads are included', () => {
+    const res = evaluateCompliance(
+      validDoc({
+        ucp600: baseUcp,
+        mpci: { hsCode: '84818099', originCountryIso2: 'AE', declaredCustomsValue: 1050 },
+      })
+    );
+    expect(res.status).toBe('PASS');
+    for (const id of ['MOD_10', 'MOD_11', 'MOD_12', 'MOD_13']) {
+      expect(res.module_trace.find((m) => m.module === id)?.status).toBe('PASS');
+    }
+  });
+
+  it('66. marks failing modules as FAIL with accurate breachCount in module_trace', () => {
+    const res = evaluateCompliance(
+      validDoc({
+        sellerTrn15: 'BAD',
+        buyerTrn15: 'BAD',
+        ucp600: { ...baseUcp, docPortOfLoading: 'Sharjah' },
+        mpci: { hsCode: '12', originCountryIso2: 'ae', declaredCustomsValue: 0 },
+      })
+    );
+    expect(res.status).toBe('FAIL');
+    const mod04 = res.module_trace.find((m) => m.module === 'MOD_04');
+    const mod11 = res.module_trace.find((m) => m.module === 'MOD_11');
+    const mod13 = res.module_trace.find((m) => m.module === 'MOD_13');
+    expect(mod04?.status).toBe('FAIL');
+    expect(mod04?.breachCount).toBe(2);
+    expect(mod11?.status).toBe('FAIL');
+    expect(mod11?.breachCount).toBe(1);
+    expect(mod13?.status).toBe('FAIL');
+    expect(mod13?.breachCount).toBe(3);
+  });
+
+  // Enhanced UBL 2.1 XML Compilation (67–70)
+  it('67. escapes apostrophes alongside other XML special characters', () => {
+    const xml = compileUblXml(validDoc({ sellerName: "O'Connor & Sons <LLC> \"AE\"" }));
+    expect(xml).toContain('O&apos;Connor &amp; Sons &lt;LLC&gt; &quot;AE&quot;');
+  });
+
+  it('68. includes buyer PartyTaxScheme when buyerTrn15 is provided and omits it when absent', () => {
+    const withTrn = compileUblXml(validDoc({ buyerTrn15: '100987654321098' }));
+    expect(withTrn).toContain(
+      '<cac:AccountingCustomerParty><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>Emirates Logistics PJSC</cbc:RegistrationName></cac:PartyLegalEntity><cac:PartyTaxScheme><cbc:CompanyID>100987654321098</cbc:CompanyID></cac:PartyTaxScheme></cac:Party></cac:AccountingCustomerParty>'
+    );
+    const withoutTrn = compileUblXml(validDoc({ buyerTrn15: undefined }));
+    expect(withoutTrn).toContain(
+      '<cac:AccountingCustomerParty><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>Emirates Logistics PJSC</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>'
+    );
+  });
+
+  it('69. emits TaxCurrencyCode and TaxExchangeRate for non-AED invoices', () => {
+    const xml = compileUblXml(validDoc({ currency: 'USD', fxRateToAed: 3.6725 }));
+    expect(xml).toContain('<cbc:TaxCurrencyCode>AED</cbc:TaxCurrencyCode>');
+    expect(xml).toContain(
+      '<cac:TaxExchangeRate><cbc:SourceCurrencyCode>USD</cbc:SourceCurrencyCode><cbc:TargetCurrencyCode>AED</cbc:TargetCurrencyCode><cbc:CalculationRate>3.6725</cbc:CalculationRate></cac:TaxExchangeRate>'
+    );
+    const aedXml = compileUblXml(validDoc({ currency: 'AED', fxRateToAed: undefined }));
+    expect(aedXml).not.toContain('<cbc:TaxCurrencyCode>');
+    expect(aedXml).not.toContain('<cac:TaxExchangeRate>');
+  });
+
+  it('70. emits ProfileExecutionID for btae02Flag and TaxExemptionReasonCode for exempt lines', () => {
+    const xml = compileUblXml(
+      validDoc({
+        typeCode: '480',
+        btae02Flag: '10000001',
+        exemptionReasonCode: 'VATEX-AE-101',
+        lines: [{ description: 'Exempt Service', quantity: 1, unitPrice: 500, lineTotal: 500, vatRate: 0, vatCategory: 'E' }],
+        netTotal: 500,
+        vatTotal: 0,
+        grossTotal: 500,
+      })
+    );
+    expect(xml).toContain('<cbc:ProfileExecutionID>10000001</cbc:ProfileExecutionID>');
+    expect(xml).toContain('<cbc:TaxExemptionReasonCode>VATEX-AE-101</cbc:TaxExemptionReasonCode>');
+  });
+
+  // Web Crypto SHA-256 & Canonical Manifest (71–75)
+  it('71. matches NIST SHA-256 test vectors for empty string and "abc"', async () => {
+    await expect(computeSha256Hex('')).resolves.toBe(
+      'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+    );
+    await expect(computeSha256Hex('abc')).resolves.toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    );
+  });
+
+  it('72. canonicalizeJson is invariant to object key order and omits undefined properties', () => {
+    const a = canonicalizeJson({ z: 1, a: { d: 4, b: undefined, c: 3 }, arr: [{ y: 2, x: 1 }] });
+    const b = canonicalizeJson({ arr: [{ x: 1, y: 2 }], a: { c: 3, d: 4 }, z: 1 });
+    expect(a).toBe(b);
+    expect(a).toBe('{"a":{"c":3,"d":4},"arr":[{"x":1,"y":2}],"z":1}');
+  });
+
+  it('73. createSha256Manifest is deterministic and invariant to document key ordering', async () => {
+    const docA = validDoc();
+    const docB: TradeDocument = {
+      monthlyVolume: docA.monthlyVolume,
+      grossTotal: docA.grossTotal,
+      vatTotal: docA.vatTotal,
+      netTotal: docA.netTotal,
+      lines: docA.lines.map((l) => ({
+        vatCategory: l.vatCategory,
+        vatRate: l.vatRate,
+        lineTotal: l.lineTotal,
+        unitPrice: l.unitPrice,
+        quantity: l.quantity,
+        description: l.description,
+      })),
+      buyerTrn15: docA.buyerTrn15,
+      buyerName: docA.buyerName,
+      sellerTrn15: docA.sellerTrn15,
+      sellerName: docA.sellerName,
+      currency: docA.currency,
+      btae02Flag: docA.btae02Flag,
+      typeCode: docA.typeCode,
+      dueDate: docA.dueDate,
+      issueDate: docA.issueDate,
+      invoiceNumber: docA.invoiceNumber,
+      docType: docA.docType,
+    };
+    const ts = '2026-12-20T14:35:00.000Z';
+    const m1 = await createSha256Manifest(docA, 'PASS', ts);
+    const m2 = await createSha256Manifest(docB, 'PASS', ts);
+    expect(m1.algorithm).toBe('SHA-256');
+    expect(m1.spec).toBe(PINT_AE_SPEC);
+    expect(m1.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(m1.hash).toBe(m2.hash);
+    expect(m1.canonical_json).toBe(m2.canonical_json);
+  });
+
+  it('74. createSha256Manifest is tamper-sensitive to a single-digit change', async () => {
+    const ts = '2026-12-20T14:35:00.000Z';
+    const base = await createSha256Manifest(validDoc({ grossTotal: 1050 }), 'PASS', ts);
+    const tampered = await createSha256Manifest(validDoc({ grossTotal: 1051 }), 'PASS', ts);
+    const review = await createSha256Manifest(validDoc({ grossTotal: 1050 }), 'HUMAN_REVIEW_REQUIRED', ts);
+    expect(base.hash).not.toBe(tampered.hash);
+    expect(base.hash).not.toBe(review.hash);
+    expect(review.status).toBe('HUMAN_REVIEW_REQUIRED');
+  });
+
+  // Zero Network Dependency Guarantee (75)
+  it('75. never invokes globalThis.fetch during compliance evaluation, XML compilation, or manifest hashing', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      throw new Error('Unexpected outbound network call in @sentinel/core');
+    });
+    try {
+      const doc = validDoc({
+        currency: 'USD',
+        fxRateToAed: 3.6725,
+        taxTotalAed: 183.63,
+        ucp600: baseUcp,
+        mpci: { hsCode: '84818099', originCountryIso2: 'AE', declaredCustomsValue: 1050 },
+      });
+      const res = evaluateCompliance(doc);
+      const xml = compileUblXml(doc);
+      const manifest = await createSha256Manifest(doc, res.status, '2026-12-20T14:35:00.000Z');
+      expect(res.status).toBe('PASS');
+      expect(xml).toContain('<Invoice');
+      expect(manifest.hash).toHaveLength(64);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
