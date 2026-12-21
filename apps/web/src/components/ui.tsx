@@ -29,19 +29,19 @@ export function CardHeader({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="px-4 py-3 border-b border-border flex items-start justify-between gap-3">
-      <div className="flex items-start gap-2.5 min-w-0">
+    <div className="px-4 py-3 border-b border-border flex flex-wrap items-start justify-between gap-2">
+      <div className="flex items-start gap-2.5 min-w-0 flex-1">
         {icon ? <div className="mt-0.5 text-fg-muted shrink-0">{icon}</div> : null}
         <div className="min-w-0">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-fg leading-snug">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-fg leading-snug break-words">
             {title}
           </h3>
           {subtitle ? (
-            <p className="text-[11px] text-fg-muted mt-0.5 leading-snug">{subtitle}</p>
+            <p className="text-[11px] text-fg-muted mt-0.5 leading-snug break-words">{subtitle}</p>
           ) : null}
         </div>
       </div>
-      {action ? <div className="shrink-0 flex items-center gap-2">{action}</div> : null}
+      {action ? <div className="shrink-0 flex flex-wrap items-center gap-2 max-w-full">{action}</div> : null}
     </div>
   );
 }

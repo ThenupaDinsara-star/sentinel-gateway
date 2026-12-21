@@ -276,11 +276,11 @@ describe('Sentinel Gateway Worker', () => {
     expect(cpHeaders.Authorization).toBeUndefined();
     const cpBody = JSON.parse(String(cpInit?.body));
     expect(cpBody).toMatchObject({
-      tenant_id: 'default',
       sha256_manifest: data.sha256_manifest,
       source: 'validate',
       status: 'HUMAN_REVIEW_REQUIRED',
     });
+    expect(cpBody.tenant_id).toBeUndefined();
   });
 
   it('handles Supabase network errors gracefully during kill-switch logging and manifest persistence', async () => {

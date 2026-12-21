@@ -294,8 +294,9 @@ export async function persistComplianceManifest(
     };
   }
 
+  const rawTenantId = record.tenant_id?.trim();
   const body = {
-    tenant_id: record.tenant_id?.trim() || 'default',
+    ...(rawTenantId && UUID_PATTERN.test(rawTenantId) ? { tenant_id: rawTenantId } : {}),
     sha256_manifest: record.sha256_manifest,
     invoice_number: record.invoice_number,
     doc_type: record.doc_type ?? 'PINT_AE_INVOICE',
@@ -716,3 +717,497 @@ export async function decideHumanApproval(
     };
   }
 }
+
+// ---------------------------------------------------------------------------
+// v2.0.1 Cross-Isolate Persistence Helpers (L2 backing for L1 in-memory Maps)
+// ---------------------------------------------------------------------------
+
+const SUPABASE_TIMEOUT_MS = 4000;
+
+export interface GenericPersistResult {
+  persisted: boolean;
+  table: string;
+  http_status?: number;
+  reason?: LedgerReason;
+  error?: string;
+}
+
+function tenantFieldIfUuid(tenantId: string | null | undefined): { tenant_id?: string } {
+  const trimmed = typeof tenantId === 'string' ? tenantId.trim().toLowerCase() : '';
+  return UUID_PATTERN.test(trimmed) ? { tenant_id: trimmed } : {};
+}
+
+/**
+ * Deterministically maps run/task string IDs (e.g. `run_<uuid>`, `agent-<uuid>`)
+ * into a valid PostgreSQL UUID without requiring schema changes.
+ */
+export async function toStorageUuid(rawId: string): Promise<string> {
+  const stripped = rawId.trim().replace(/^(?:run|agent)[_-]/i, '');
+  if (UUID_PATTERN.test(stripped)) {
+    return stripped.toLowerCase();
+  }
+  const hex = await sha256Hex(`sentinel-uuid:${rawId.trim()}`);
+  // RFC 4122 v4-compatible nibble formatting from SHA-256 digest.
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
+ * Persists a clearing run snapshot into `public.compliance_passports` using
+ * valid `source: 'validate'` and UUID-guarded `tenant_id`.
+ */
+export async function persistClearingRunSnapshot(
+  env: LedgerEnv | undefined,
+  params: {
+    runId: string;
+    shareToken: string;
+    tenantId: string | null;
+    packId: string;
+    invoiceNumber: string;
+    status: 'PASS' | 'FAIL' | 'HUMAN_REVIEW_REQUIRED';
+    penaltyExposureAed: number;
+    cpuMs: number;
+    sha256Manifest: string;
+    merkleRoot: string;
+    leafPayload: Record<string, unknown>;
+    storedRun: unknown;
+    createdAt: string;
+  }
+): Promise<GenericPersistResult> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'compliance_passports', reason: 'env_not_bound' };
+  }
+
+  const body = {
+    ...tenantFieldIfUuid(params.tenantId),
+    sha256_manifest: params.sha256Manifest,
+    invoice_number: params.invoiceNumber,
+    doc_type: params.packId,
+    pack_id: params.packId,
+    status: params.status,
+    penalty_exposure_aed: params.penaltyExposureAed,
+    cpu_ms: params.cpuMs,
+    source: 'validate',
+    merkle_root: params.merkleRoot,
+    manifest_payload: {
+      ...params.leafPayload,
+      runId: params.runId,
+      share_token: params.shareToken,
+      stored_run: params.storedRun,
+    },
+    created_at: params.createdAt,
+  };
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/compliance_passports`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      }),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'compliance_passports',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    return { persisted: true, table: 'compliance_passports', http_status: res.status };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'compliance_passports',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+async function fetchClearingRunSnapshotByFilter(
+  env: LedgerEnv | undefined,
+  filterKey: 'runId' | 'share_token',
+  filterValue: string
+): Promise<{ storedRun: unknown; tenantId: string | null } | null> {
+  const bound = getBoundEnv(env);
+  if (!bound || !filterValue.trim()) return null;
+
+  const params = new URLSearchParams();
+  params.set(`manifest_payload->>${filterKey}`, `eq.${filterValue.trim()}`);
+  params.set('select', 'tenant_id,manifest_payload,created_at');
+  params.set('order', 'created_at.desc');
+  params.set('limit', '1');
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/compliance_passports?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const rows = await tryParseJson(res);
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const row = rows[0] as { tenant_id?: string | null; manifest_payload?: Record<string, unknown> };
+    const storedRun = row?.manifest_payload?.stored_run;
+    if (!storedRun || typeof storedRun !== 'object') return null;
+    return { storedRun, tenantId: row.tenant_id ?? null };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchClearingRunSnapshotById(
+  env: LedgerEnv | undefined,
+  runId: string
+): Promise<{ storedRun: unknown; tenantId: string | null } | null> {
+  return fetchClearingRunSnapshotByFilter(env, 'runId', runId);
+}
+
+export async function fetchClearingRunSnapshotByShareToken(
+  env: LedgerEnv | undefined,
+  shareToken: string
+): Promise<{ storedRun: unknown; tenantId: string | null } | null> {
+  return fetchClearingRunSnapshotByFilter(env, 'share_token', shareToken);
+}
+
+/**
+ * Batch-inserts hash-chained run events into `public.run_events` idempotently.
+ */
+export async function persistRunEvents(
+  env: LedgerEnv | undefined,
+  params: {
+    runId: string;
+    tenantId: string | null;
+    policyVersion: string;
+    events: ReadonlyArray<{
+      seq: number;
+      stage: string;
+      timestamp: string;
+      prevHash: string;
+      dataHash: string;
+      eventHash: string;
+      data: unknown;
+    }>;
+  }
+): Promise<GenericPersistResult> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'run_events', reason: 'env_not_bound' };
+  }
+  if (params.events.length === 0) {
+    return { persisted: true, table: 'run_events' };
+  }
+
+  const runUuid = await toStorageUuid(params.runId);
+  const tenant = tenantFieldIfUuid(params.tenantId);
+  const rows = params.events.map((ev) => ({
+    ...tenant,
+    run_id: runUuid,
+    seq: ev.seq,
+    stage: ev.stage,
+    payload_json: ev.data ?? {},
+    payload_sha256: ev.dataHash,
+    prev_hash: ev.prevHash,
+    event_hash: ev.eventHash,
+    policy_version: params.policyVersion,
+    created_at: ev.timestamp,
+  }));
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/run_events?on_conflict=run_id,seq`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=ignore-duplicates,return=minimal',
+      }),
+      body: JSON.stringify(rows),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'run_events',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    return { persisted: true, table: 'run_events', http_status: res.status };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'run_events',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+/**
+ * Persists a Merkle transparency checkpoint into `public.transparency_checkpoints`.
+ */
+export async function persistTransparencyCheckpoint(
+  env: LedgerEnv | undefined,
+  params: {
+    tenantId: string | null;
+    treeSize: number;
+    merkleRoot: string;
+    signatureScheme: string;
+    signature?: string | null;
+    publicKeyThumbprint?: string | null;
+    checkpointJson: Record<string, unknown>;
+    createdAt: string;
+  }
+): Promise<GenericPersistResult> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'transparency_checkpoints', reason: 'env_not_bound' };
+  }
+
+  const body = {
+    ...tenantFieldIfUuid(params.tenantId),
+    tree_size: params.treeSize,
+    merkle_root: params.merkleRoot,
+    signature_scheme: params.signatureScheme,
+    signature: params.signature ?? null,
+    public_key_thumbprint: params.publicKeyThumbprint ?? null,
+    checkpoint_json: params.checkpointJson,
+    verified: true,
+    created_at: params.createdAt,
+  };
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/transparency_checkpoints`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      }),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'transparency_checkpoints',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    return { persisted: true, table: 'transparency_checkpoints', http_status: res.status };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'transparency_checkpoints',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+export async function fetchLatestTransparencyCheckpoint(
+  env: LedgerEnv | undefined
+): Promise<{
+  tree_size: number;
+  merkle_root: string;
+  signature_scheme: string;
+  checkpoint_json: Record<string, unknown>;
+  created_at: string;
+} | null> {
+  const bound = getBoundEnv(env);
+  if (!bound) return null;
+
+  const params = new URLSearchParams();
+  params.set('select', 'tree_size,merkle_root,signature_scheme,checkpoint_json,created_at');
+  params.set('order', 'created_at.desc');
+  params.set('limit', '1');
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/transparency_checkpoints?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const rows = await tryParseJson(res);
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const row = rows[0] as {
+      tree_size: number;
+      merkle_root: string;
+      signature_scheme: string;
+      checkpoint_json: Record<string, unknown>;
+      created_at: string;
+    };
+    if (!row || typeof row.merkle_root !== 'string') return null;
+    return row;
+  } catch {
+    return null;
+  }
+}
+
+function mapAgentStatusToDb(status: string): string {
+  if (status === 'CANCELED') return 'CANCELLED';
+  const allowed = new Set([
+    'PENDING',
+    'RUNNING',
+    'INPUT_REQUIRED',
+    'HUMAN_REVIEW_REQUIRED',
+    'COMPLETED',
+    'FAILED',
+    'CANCELLED',
+  ]);
+  return allowed.has(status) ? status : 'COMPLETED';
+}
+
+/**
+ * Upserts an agent task into `public.agent_tasks` and writes step traces into `public.agent_steps`.
+ */
+export async function persistAgentTaskRecord(
+  env: LedgerEnv | undefined,
+  params: {
+    taskId: string;
+    tenantId: string | null;
+    status: string;
+    goal: string;
+    packId: string;
+    modelUsed: string;
+    stepCount: number;
+    maxSteps: number;
+    minConfidence: number;
+    escalationReason: string | null;
+    inputSanitized: Record<string, unknown>;
+    resultJson: Record<string, unknown>;
+    createdAt: string;
+    updatedAt: string;
+    steps: ReadonlyArray<{
+      step: number;
+      tool: string;
+      callHash: string;
+      durationMs: number;
+      summary: Record<string, unknown>;
+      guardrailTriggered: boolean;
+      guardrailReason: string | null;
+    }>;
+  }
+): Promise<GenericPersistResult> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'agent_tasks', reason: 'env_not_bound' };
+  }
+
+  const taskUuid = await toStorageUuid(params.taskId);
+  const tenant = tenantFieldIfUuid(params.tenantId);
+
+  const taskRow = {
+    id: taskUuid,
+    ...tenant,
+    status: mapAgentStatusToDb(params.status),
+    goal: params.goal,
+    pack_id: params.packId,
+    model_used: params.modelUsed,
+    step_count: params.stepCount,
+    max_steps: params.maxSteps,
+    min_confidence: Number.isFinite(params.minConfidence) ? Number(params.minConfidence.toFixed(4)) : 0,
+    escalation_reason: params.escalationReason,
+    input_sanitized: params.inputSanitized,
+    result_json: params.resultJson,
+    trace_handle: params.taskId,
+    created_at: params.createdAt,
+    updated_at: params.updatedAt,
+  };
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/agent_tasks?on_conflict=id`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      }),
+      body: JSON.stringify(taskRow),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'agent_tasks',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+
+    if (params.steps.length > 0) {
+      const stepRows = params.steps.map((s) => ({
+        ...tenant,
+        task_id: taskUuid,
+        step_index: s.step,
+        tool_name: s.tool,
+        args_hash: s.callHash,
+        untrusted_input: true,
+        guardrail_triggered: s.guardrailTriggered,
+        guardrail_reason: s.guardrailReason,
+        output_json: s.summary,
+        duration_ms: s.durationMs,
+        created_at: params.updatedAt,
+      }));
+      try {
+        await fetch(`${bound.baseUrl}/rest/v1/agent_steps`, {
+          method: 'POST',
+          headers: buildSupabaseHeaders(bound.apiKey, {
+            'Content-Type': 'application/json',
+            Prefer: 'return=minimal',
+          }),
+          body: JSON.stringify(stepRows),
+          signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+        });
+      } catch {
+        // Best-effort step audit; primary task row already committed.
+      }
+    }
+
+    return { persisted: true, table: 'agent_tasks', http_status: res.status };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'agent_tasks',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+export async function fetchAgentTaskRecord(
+  env: LedgerEnv | undefined,
+  taskId: string
+): Promise<{ tenantId: string | null; resultJson: Record<string, unknown> } | null> {
+  const bound = getBoundEnv(env);
+  if (!bound || !taskId.trim()) return null;
+
+  const params = new URLSearchParams();
+  params.set('trace_handle', `eq.${taskId.trim()}`);
+  params.set('select', 'tenant_id,result_json,updated_at');
+  params.set('order', 'updated_at.desc');
+  params.set('limit', '1');
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/agent_tasks?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const rows = await tryParseJson(res);
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const row = rows[0] as { tenant_id?: string | null; result_json?: Record<string, unknown> };
+    if (!row?.result_json || typeof row.result_json !== 'object') return null;
+    return { tenantId: row.tenant_id ?? null, resultJson: row.result_json };
+  } catch {
+    return null;
+  }
+}
+

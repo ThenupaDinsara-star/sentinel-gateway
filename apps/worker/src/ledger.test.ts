@@ -102,8 +102,9 @@ describe('persistComplianceManifest', () => {
       })
     );
 
+    const validTenant = '11111111-1111-4111-8111-111111111111';
     const result = await persistComplianceManifest(makeSecretEnv(), {
-      tenant_id: 'acme-uae',
+      tenant_id: validTenant,
       sha256_manifest: SAMPLE_HASH,
       invoice_number: 'INV-2026-0001',
       doc_type: 'PINT_AE_INVOICE',
@@ -132,7 +133,7 @@ describe('persistComplianceManifest', () => {
 
     const body = JSON.parse(String(init?.body));
     expect(body).toMatchObject({
-      tenant_id: 'acme-uae',
+      tenant_id: validTenant,
       sha256_manifest: SAMPLE_HASH,
       invoice_number: 'INV-2026-0001',
       doc_type: 'PINT_AE_INVOICE',

@@ -19,7 +19,11 @@ import {
 import { routeCorridorPacks, type CorridorMetadata } from '../../../../packages/core/src/corridorRouter';
 import { jcsSha256Hex } from '../../../../packages/core/src/jcs';
 import type { MerkleCheckpoint, InclusionProof } from '../../../../packages/core/src/transparencyLog';
-import type { LedgerEnv } from '../ledger';
+import {
+  fetchAgentTaskRecord,
+  persistAgentTaskRecord,
+  type LedgerEnv,
+} from '../ledger';
 import {
   CONFIDENCE_KILL_SWITCH_THRESHOLD,
   LoopDetector,
@@ -196,6 +200,13 @@ function storeTask(record: AgentTaskRecord): void {
   taskStore.set(record.taskId, record);
 }
 
+/**
+ * Resets isolate-local agent L1 cache between automated tests.
+ */
+export function resetAgentStoreForTests(): void {
+  taskStore.clear();
+}
+
 function resolveTenant(input: AgentRunInput): string | null {
   const raw = input.tenantId ?? input.tenant_id;
   if (isValidTenantUuid(raw)) {
@@ -215,6 +226,86 @@ export function getAgentTask(taskId: string, tenantId?: string): AgentTaskRecord
     if (task.tenantId !== tenantId.trim().toLowerCase()) return null;
   }
   return task;
+}
+
+async function persistTaskToLedger(record: AgentTaskRecord, env: AgentEnv | undefined): Promise<void> {
+  const escalationReason =
+    record.inputRequired && typeof record.inputRequired.reason === 'string'
+      ? record.inputRequired.reason
+      : record.guardrailEvents[0]?.reason ?? null;
+
+  await persistAgentTaskRecord(env, {
+    taskId: record.taskId,
+    tenantId: record.tenantId,
+    status: record.status,
+    goal: record.originalInput.goal ?? record.packId,
+    packId: record.packId,
+    modelUsed: record.modelUsed,
+    stepCount: record.stepsExecuted,
+    maxSteps: MAX_AGENT_STEPS,
+    minConfidence: record.minConfidence,
+    escalationReason,
+    inputSanitized: {
+      taskId: record.taskId,
+      packId: record.packId,
+      hasDocument: Boolean(record.originalInput.document || record.originalInput.invoice || record.originalInput.packet),
+    },
+    resultJson: record as unknown as Record<string, unknown>,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    steps: record.trace.map((s) => {
+      const g = record.guardrailEvents.find((ev) => ev.step === s.step);
+      return {
+        step: s.step,
+        tool: s.tool,
+        callHash: s.callHash,
+        durationMs: s.durationMs,
+        summary: s.summary,
+        guardrailTriggered: Boolean(g),
+        guardrailReason: g?.reason ?? null,
+      };
+    }),
+  });
+}
+
+/**
+ * Retrieves an agent task using L1 in-memory cache with Supabase L2 read-through fallback.
+ */
+export async function getAgentTaskAsync(
+  taskId: string,
+  env: AgentEnv | undefined,
+  tenantId?: string
+): Promise<AgentTaskRecord | null> {
+  const cached = getAgentTask(taskId, tenantId);
+  if (cached) return cached;
+
+  // If tenantId was passed in invalid format, reject immediately without querying DB.
+  if (tenantId !== undefined && tenantId.trim().length > 0 && !isValidTenantUuid(tenantId)) {
+    return null;
+  }
+
+  // Only hit DB when L1 didn't have the task at all (avoid leaking cross-tenant cached tasks).
+  if (taskStore.has(taskId)) {
+    return null;
+  }
+
+  const fetched = await fetchAgentTaskRecord(env, taskId);
+  if (!fetched) return null;
+
+  const candidate = fetched.resultJson as unknown as AgentTaskRecord;
+  if (!candidate || typeof candidate.taskId !== 'string') return null;
+
+  const resolvedTenant = candidate.tenantId ?? fetched.tenantId ?? null;
+  candidate.tenantId = resolvedTenant;
+
+  if (tenantId !== undefined && tenantId.trim().length > 0) {
+    if (resolvedTenant !== tenantId.trim().toLowerCase()) {
+      return null;
+    }
+  }
+
+  storeTask(candidate);
+  return candidate;
 }
 
 /**
@@ -962,6 +1053,7 @@ export async function runAgentTask(
   };
 
   storeTask(record);
+  await persistTaskToLedger(record, env);
 
   emit('agent.complete', step, {
     status: record.status,
@@ -1029,7 +1121,7 @@ export async function resumeAgentTask(
   env: AgentEnv = {},
   opts: AgentRunOptions = {}
 ): Promise<{ ok: true; task: AgentTaskRecord } | { ok: false; status: 404 | 403; error: string }> {
-  const existing = taskStore.get(taskId);
+  const existing = await getAgentTaskAsync(taskId, env);
   if (!existing) {
     return { ok: false, status: 404, error: `Agent task "${taskId}" not found.` };
   }
@@ -1063,6 +1155,7 @@ export async function resumeAgentTask(
   const resumed = await runAgentTask(merged, env, opts);
   resumed.resumeCount = existing.resumeCount + 1;
   storeTask(resumed);
+  await persistTaskToLedger(resumed, env);
 
   return { ok: true, task: resumed };
 }
@@ -1110,14 +1203,14 @@ export function createAgentRouter() {
     return c.json({ ok: true, ...res.task }, 200);
   });
 
-  router.get('/v1/agent/runs/:id', (c) => {
+  router.get('/v1/agent/runs/:id', async (c) => {
     const id = c.req.param('id');
     const tenantId =
       c.req.query('tenantId') ??
       c.req.query('tenant_id') ??
       c.req.header('X-Tenant-Id') ??
       undefined;
-    const task = getAgentTask(id, tenantId);
+    const task = await getAgentTaskAsync(id, c.env, tenantId);
     if (!task) {
       return c.json({ ok: false, error: `Agent run "${id}" not found.` }, 404);
     }

@@ -65,7 +65,16 @@ import {
   type CounterVerifyResult,
 } from './counterVerify';
 import type { ExtractedSixTuple, ExtractorEnv } from './extract';
-import { buildSupabaseHeaders, type LedgerEnv } from './ledger';
+import {
+  buildSupabaseHeaders,
+  fetchClearingRunSnapshotById,
+  fetchClearingRunSnapshotByShareToken,
+  fetchLatestTransparencyCheckpoint,
+  persistClearingRunSnapshot,
+  persistRunEvents,
+  persistTransparencyCheckpoint,
+  type LedgerEnv,
+} from './ledger';
 
 export const CLEARING_DISCLAIMER =
   'Automated invoice verification, cryptographic archiving, and factual draft generation only — NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.' as const;
@@ -468,6 +477,41 @@ async function tryPersistSupabaseRow(
   }
 }
 
+function hydrateStoredRun(candidate: unknown, fallbackTenantId: string | null): StoredRun | null {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
+    return null;
+  }
+  const run = candidate as StoredRun;
+  if (typeof run.id !== 'string' || !run.id || typeof run.shareToken !== 'string' || !run.shareToken) {
+    return null;
+  }
+  if (!run.tenantId && fallbackTenantId) {
+    run.tenantId = fallbackTenantId;
+  }
+  runsById.set(run.id, run);
+  runIdByShareToken.set(run.shareToken, run.id);
+  return run;
+}
+
+async function loadRunById(env: ClearingEnv | undefined, id: string): Promise<StoredRun | null> {
+  const cached = runsById.get(id);
+  if (cached) return cached;
+  const loaded = await fetchClearingRunSnapshotById(env, id);
+  if (!loaded) return null;
+  return hydrateStoredRun(loaded.storedRun, loaded.tenantId);
+}
+
+async function loadRunByShareToken(env: ClearingEnv | undefined, token: string): Promise<StoredRun | null> {
+  const cachedId = runIdByShareToken.get(token);
+  if (cachedId) {
+    const cached = runsById.get(cachedId);
+    if (cached) return cached;
+  }
+  const loaded = await fetchClearingRunSnapshotByShareToken(env, token);
+  if (!loaded) return null;
+  return hydrateStoredRun(loaded.storedRun, loaded.tenantId);
+}
+
 async function commitAndStoreRun(params: {
   env: ClearingEnv;
   packId: PolicyPackId;
@@ -665,24 +709,46 @@ async function commitAndStoreRun(params: {
   runsById.set(runId, stored);
   runIdByShareToken.set(shareToken, runId);
 
-  // Best-effort zero-PII record to compliance_passports if Supabase is bound.
-  void tryPersistSupabaseRow(env, 'compliance_passports', {
-    tenant_id: tenantId ?? 'default',
-    sha256_manifest: leafHash,
-    invoice_number:
-      typeof redactedPayload.invoice_number === 'string'
-        ? redactedPayload.invoice_number
-        : typeof redactedPayload.invoiceNumber === 'string'
-          ? redactedPayload.invoiceNumber
-          : runId,
-    doc_type: packId,
-    status: evaluation.verdict === 'PASS' ? 'PASS' : 'FAIL',
-    penalty_exposure_aed: evaluation.currency === 'AED' ? evaluation.totalExposure : 0,
-    cpu_ms: evaluation.cpu_ms,
-    source: 'clearing',
-    manifest_payload: leafPayload,
-    created_at: createdAt,
-  });
+  // Write-through L2 persistence across Cloudflare isolates (awaited with bounded timeout).
+  const invoiceNumber =
+    typeof redactedPayload.invoice_number === 'string'
+      ? redactedPayload.invoice_number
+      : typeof redactedPayload.invoiceNumber === 'string'
+        ? redactedPayload.invoiceNumber
+        : runId;
+  await Promise.allSettled([
+    persistClearingRunSnapshot(env, {
+      runId,
+      shareToken,
+      tenantId,
+      packId,
+      invoiceNumber,
+      status: evaluation.verdict === 'PASS' ? 'PASS' : 'FAIL',
+      penaltyExposureAed: evaluation.currency === 'AED' ? evaluation.totalExposure : 0,
+      cpuMs: evaluation.cpu_ms,
+      sha256Manifest: leafHash,
+      merkleRoot: checkpoint.rootHash,
+      leafPayload,
+      storedRun: stored,
+      createdAt,
+    }),
+    persistRunEvents(env, {
+      runId,
+      tenantId,
+      policyVersion: packId,
+      events,
+    }),
+    persistTransparencyCheckpoint(env, {
+      tenantId,
+      treeSize: checkpoint.treeSize,
+      merkleRoot: checkpoint.rootHash,
+      signatureScheme: checkpoint.signatureScheme,
+      signature: checkpoint.signature ?? null,
+      publicKeyThumbprint: checkpoint.keyId ?? null,
+      checkpointJson: checkpoint as unknown as Record<string, unknown>,
+      createdAt: checkpoint.timestamp,
+    }),
+  ]);
 
   return stored;
 }
@@ -1554,7 +1620,7 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
   // 9. Zero-LLM-cost Shadow Policy Diff Replay
   router.post('/v1/runs/:id/replay', async (c) => {
     const id = c.req.param('id');
-    const run = runsById.get(id);
+    const run = await loadRunById(c.env, id);
     if (!run) {
       return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
     }
@@ -1616,9 +1682,9 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
   });
 
   // 10. Standalone self-verifying offline HTML5 Evidence Certificate
-  router.get('/v1/runs/:id/certificate.html', (c) => {
+  router.get('/v1/runs/:id/certificate.html', async (c) => {
     const id = c.req.param('id');
-    const run = runsById.get(id);
+    const run = await loadRunById(c.env, id);
     if (!run) {
       return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
     }
@@ -1645,7 +1711,7 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
   // 11. Full JSON evidence export
   router.get('/v1/runs/:id/export', async (c) => {
     const id = c.req.param('id');
-    const run = runsById.get(id);
+    const run = await loadRunById(c.env, id);
     if (!run) {
       return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
     }
@@ -1731,19 +1797,18 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
   });
 
   // 13. Redacted shareable proof views
-  router.get('/verify/:id', (c) => {
+  router.get('/verify/:id', async (c) => {
     const id = c.req.param('id');
-    const run = runsById.get(id);
+    const run = await loadRunById(c.env, id);
     if (!run) {
       return c.json({ ok: false, error: `Proof "${id}" not found` }, 404);
     }
     return respondWithShareableProof(c, run);
   });
 
-  router.get('/r/:token', (c) => {
+  router.get('/r/:token', async (c) => {
     const token = c.req.param('token');
-    const runId = runIdByShareToken.get(token);
-    const run = runId ? runsById.get(runId) : undefined;
+    const run = await loadRunByShareToken(c.env, token);
     if (!run) {
       return c.json({ ok: false, error: 'Share token not found' }, 404);
     }
@@ -1752,6 +1817,20 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
 
   // 14. Transparency log checkpoint & consistency verification
   router.get('/v1/transparency/checkpoint', async (c) => {
+    if (leafHistory.length === 0) {
+      const persistedCp = await fetchLatestTransparencyCheckpoint(c.env);
+      if (persistedCp) {
+        return c.json({
+          ok: true,
+          tree_size: persistedCp.tree_size,
+          root_hash: persistedCp.merkle_root,
+          checkpoint: persistedCp.checkpoint_json,
+          signed_mode: persistedCp.signature_scheme,
+          source: 'supabase',
+        });
+      }
+    }
+
     const tree = await buildMerkleTree(leafHistory);
     const privateKeyJwk = parseSigningKeyJwk(c.env);
     const checkpoint = await createCheckpoint(tree.treeSize, tree.rootHash, {
