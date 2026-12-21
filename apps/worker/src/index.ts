@@ -526,7 +526,8 @@ app.use('*', async (c, next) => {
   timing.mark('total', performance.now() - t0);
   c.header('X-Request-Id', reqId);
   c.header('Server-Timing', timing.toHeader());
-  applySecurityHeaders(c);
+  const routeCsp = c.res.headers.get('Content-Security-Policy');
+  applySecurityHeaders(c, routeCsp ? { 'Content-Security-Policy': routeCsp } : undefined);
 });
 app.use('/v1/validate', firewallMiddleware);
 app.use('/api/v1/precheck', firewallMiddleware);

@@ -562,7 +562,7 @@ def run_api_probes(rec: Recorder) -> dict[str, Any]:
         and has_cta
         and not has_inline_onclick
     )
-    if proof_ok:
+    if r_proof["status"] == 200 and chosen_proof_path:
         ctx["branded_proof_url"] = f"{BASE_URL}{chosen_proof_path}"
     rec.check(
         "api.branded_proof_html",

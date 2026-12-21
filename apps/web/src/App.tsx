@@ -230,15 +230,15 @@ function WorkbenchShell() {
       {/* Desktop Left Rail (244px) */}
       <aside
         className={`no-print hidden lg:flex flex-col border-e border-border bg-surface shrink-0 transition-[width] duration-200 ${
-          collapsed ? 'w-[64px]' : 'w-[244px]'
+          collapsed ? 'w-[64px]' : 'w-[252px]'
         }`}
       >
-        <div className="h-14 px-3.5 border-b border-border flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <div className="h-14 px-3 border-b border-border flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-2 min-w-0">
             <SentinelLogo className="w-5 h-5 shrink-0 text-fg" />
             {!collapsed ? (
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="text-[13px] font-semibold tracking-[-0.02em] text-fg truncate">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[13px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
                   {t.appName}
                 </span>
                 <span className="ltr-pin px-1.5 py-0.5 rounded bg-elevated text-[10px] font-mono text-fg-dim shrink-0">
