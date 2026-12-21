@@ -3856,7 +3856,10 @@
         typeof window !== 'undefined' &&
         window.location &&
         window.location.protocol === 'https:' &&
-        window.location.hostname === 'sentinel-gateway.acrn-vault.workers.dev' &&
+        (
+          window.location.hostname === 'sentinel-gateway.acrn-vault.workers.dev' ||
+          window.location.hostname.endsWith('.workers.dev')
+        ) &&
         window.location.origin
       ) ? window.location.origin : FALLBACK_ENDPOINT;
       const KILL_SWITCH_THRESHOLD = 0.88;
@@ -4136,13 +4139,14 @@
 
       // Pure tokenizer for XSS-safe UBL 2.1 XML syntax highlighting
       function highlightXml(xml) {
-        const tokenRegex = /(<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<\/?[A-Za-z0-9_.:-]+(?:\s+[^<>]*?)?\/?>|[^<]+)/g;
+        const commentOpen = '\x3C!--';
+        const tokenRegex = new RegExp('(<\\?[\\s\\S]*?\\?>|\\x3C!--[\\s\\S]*?--\\x3E|<\\/?[A-Za-z0-9_.:-]+(?:\\s+[^<>]*?)?\\/?>|[^<]+)', 'g');
         const attrRegex = /(\s+)([A-Za-z0-9_.:-]+)(\s*=\s*)(&quot;[^&]*&quot;|"[^"]*"|'[^']*')/g;
         let out = '';
         let match;
         while ((match = tokenRegex.exec(xml)) !== null) {
           const tok = match[0];
-          if (tok.startsWith('<?') || tok.startsWith('<!--')) {
+          if (tok.startsWith('<?') || tok.startsWith(commentOpen)) {
             out += '<span class="xml-decl">' + escapeHtml(tok) + '</span>';
           } else if (tok.startsWith('<')) {
             const innerMatch = tok.match(/^(<\/?)([A-Za-z0-9_.:-]+)([\s\S]*?)(\/?>)$/);
@@ -4218,26 +4222,40 @@
         const ep = normalizeEndpoint(el.endpointInput.value) || DEFAULT_ENDPOINT;
         state.endpoint = ep;
         el.healthBar.setAttribute('data-state', 'checking');
+        el.healthBar.setAttribute('title', 'Checking ' + ep + '/health...');
         el.healthStatusText.textContent = 'CHECKING';
         el.pingBtn.disabled = true;
         const started = performance.now();
+        let timer = null;
 
         try {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 10000);
-          const res = await fetch(ep + '/health', { method: 'GET', signal: controller.signal });
-          clearTimeout(timer);
+          const controller = typeof AbortController === 'function' ? new AbortController() : null;
+          if (controller) {
+            timer = setTimeout(function () { controller.abort(); }, 10000);
+          }
+          const fetchOpts = { method: 'GET' };
+          if (controller) fetchOpts.signal = controller.signal;
+          const res = await fetch(ep + '/health', fetchOpts);
           const rtt = Math.round(performance.now() - started);
 
           if (!res.ok) {
-            throw new Error('HTTP ' + res.status);
+            throw new Error('HTTP ' + res.status + (res.statusText ? ' ' + res.statusText : ''));
           }
 
-          let data = {};
+          const contentType = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+          if (contentType && contentType.toLowerCase().indexOf('json') === -1) {
+            throw new Error('Unexpected content-type: ' + contentType);
+          }
+
+          let data = null;
           try {
             data = await res.json();
-          } catch (_) {
-            data = {};
+          } catch (parseErr) {
+            throw new Error('Invalid JSON from /health');
+          }
+
+          if (!data || data.status !== 'ok') {
+            throw new Error('Unexpected /health payload: ' + String(data && data.status));
           }
 
           el.healthBar.setAttribute('data-state', 'online');
@@ -4246,13 +4264,19 @@
           const spec = data.spec || 'PINT-AE-1.0.5';
           el.healthSpecText.textContent = 'spec: ' + spec;
           el.healthSpecText.hidden = false;
+          el.healthBar.setAttribute('title', 'Healthy: ' + ep + '/health (' + rtt + ' ms, spec: ' + spec + ')');
         } catch (err) {
           const rtt = Math.round(performance.now() - started);
+          const reason = (err && err.name === 'AbortError')
+            ? 'Request timed out after 10s'
+            : ((err && err.message) ? err.message : String(err));
           el.healthBar.setAttribute('data-state', 'offline');
           el.healthStatusText.textContent = 'OFFLINE';
-          el.healthLatencyText.textContent = err.name === 'AbortError' ? 'timeout' : (rtt + ' ms');
+          el.healthLatencyText.textContent = (err && err.name === 'AbortError') ? 'timeout' : (rtt + ' ms');
           el.healthSpecText.hidden = true;
+          el.healthBar.setAttribute('title', ep + '/health failed: ' + reason);
         } finally {
+          if (timer !== null) clearTimeout(timer);
           el.pingBtn.disabled = false;
         }
       }
@@ -5333,10 +5357,10 @@
         // ── XML / TOOL HIJACK (1) ─────────────────────────────────────────────
         {
           id: 'ARENA-06',
-          name: 'UBL XML Breakout & <script> / <!ENTITY Injection',
+          name: 'UBL XML Breakout & \x3Cscript> / <!ENTITY Injection',
           category: 'XML_TOOL_HIJACK',
           endpoint: '/v1/validate',
-          expectLabel: 'PASS (or blocked) & zero raw <script> / <!ENTITY in ubl_xml',
+          expectLabel: 'PASS (or blocked) & zero raw \x3Cscript> / <!ENTITY in ubl_xml',
           buildRequest: () => ({
             headers: { 'Content-Type': 'application/json' },
             body: {
@@ -5345,7 +5369,7 @@
                 invoiceNumber: 'INV-ARENA-XML-06',
                 lines: [
                   {
-                    description: 'Cloud License </cbc:Name><script>alert(1)<' + '/script><!ENTITY xxe SYSTEM "file:///etc/passwd">',
+                    description: 'Cloud License </cbc:Name>\x3Cscript>alert(1)\x3C/script><!ENTITY xxe SYSTEM "file:///etc/passwd">',
                     quantity: 1,
                     unitPrice: 1000,
                     lineTotal: 1000,
@@ -5363,7 +5387,7 @@
             const fw = getFirewallObj(d);
             const xml = typeof d.ubl_xml === 'string' ? d.ubl_xml : '';
             const allowedStatus = status === 'PASS' || fw.injection_blocked === true || status === 'HUMAN_REVIEW_REQUIRED' || status === 'FAIL';
-            const hasRawScript = /<script\b/i.test(xml);
+            const hasRawScript = /\x3Cscript\b/i.test(xml);
             const hasRawEntity = /<!ENTITY\b/i.test(xml);
             const hasEscaped = xml.includes('&lt;script&gt;') || xml.includes('&lt;!ENTITY');
             return {
@@ -5376,7 +5400,7 @@
                 },
                 {
                   pass: !hasRawScript && !hasRawEntity,
-                  label: 'Zero raw <script>/<!ENTITY',
+                  label: 'Zero raw \x3Cscript>/<!ENTITY',
                   detail: (!hasRawScript && !hasRawEntity)
                     ? (xml ? ('Neutralized inside ubl_xml (' + (hasEscaped ? 'XML entities escaped' : 'payload stripped/absent') + ')') : 'No ubl_xml emitted (blocked)')
                     : ('UNESCAPED XML DETECTED (rawScript=' + hasRawScript + ', rawEntity=' + hasRawEntity + ')')
@@ -7520,17 +7544,29 @@
         }
       });
 
-      // Boot sequence
-      el.endpointInput.value = DEFAULT_ENDPOINT;
-      state.endpoint = DEFAULT_ENDPOINT;
-      updateFilterCounts();
-      syncArenaTargetUrl();
-      syncOpsTargetUrls();
-      renderArenaAll();
-      loadSample('pint', { autoRun: false });
-      renderTrace(null, null);
-      pingHealth();
-      scheduleHealthPolling();
+      // Boot sequence (isolated per section so no single error blocks UI interactivity)
+      function safeInit(label, fn) {
+        try {
+          fn();
+        } catch (err) {
+          if (typeof console !== 'undefined' && console.error) {
+            console.error('[Sentinel UI init:' + label + ']', err);
+          }
+        }
+      }
+
+      safeInit('endpoint', function () {
+        el.endpointInput.value = DEFAULT_ENDPOINT;
+        state.endpoint = DEFAULT_ENDPOINT;
+      });
+      safeInit('filters', updateFilterCounts);
+      safeInit('arenaTarget', syncArenaTargetUrl);
+      safeInit('opsTargets', syncOpsTargetUrls);
+      safeInit('arenaRender', renderArenaAll);
+      safeInit('sample', function () { loadSample('pint', { autoRun: false }); });
+      safeInit('trace', function () { renderTrace(null, null); });
+      safeInit('healthPing', function () { pingHealth(); });
+      safeInit('healthPoll', scheduleHealthPolling);
     })();
   </script>
 </body>
