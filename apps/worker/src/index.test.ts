@@ -259,8 +259,8 @@ describe('Sentinel Gateway Worker', () => {
     expect(haHeaders.Authorization).toBeUndefined();
 
     const loggedBody = JSON.parse(String(haInit?.body));
+    expect(loggedBody.tenant_id).toBeUndefined();
     expect(loggedBody).toMatchObject({
-      tenant_id: 'default',
       invoice_number: doc.invoiceNumber,
       doc_type: doc.docType,
       min_confidence: 0.72,
@@ -584,12 +584,13 @@ describe('Sentinel Gateway Worker', () => {
     expect(unboundRes.status).toBe(503);
     expect(await unboundRes.json()).toMatchObject({ ok: false, reason: 'env_not_bound' });
 
+    const tenantUuid = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify([
           {
             id: 'ha-100',
-            tenant_id: 'acme',
+            tenant_id: tenantUuid,
             invoice_number: 'INV-100',
             doc_type: 'PINT_AE_INVOICE',
             min_confidence: 0.72,
@@ -608,7 +609,7 @@ describe('Sentinel Gateway Worker', () => {
     );
 
     const res = await app.request(
-      '/v1/approvals?status=PENDING&tenantId=acme',
+      `/v1/approvals?status=PENDING&tenantId=${tenantUuid}`,
       { method: 'GET' },
       { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_list_fixture' }
     );
@@ -618,7 +619,7 @@ describe('Sentinel Gateway Worker', () => {
     expect(data.items).toHaveLength(1);
     expect((fetchSpy.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBeUndefined();
     expect(String(fetchSpy.mock.calls[0][0])).toContain('status=eq.PENDING');
-    expect(String(fetchSpy.mock.calls[0][0])).toContain('tenant_id=eq.acme');
+    expect(String(fetchSpy.mock.calls[0][0])).toContain(`tenant_id=eq.${tenantUuid}`);
   });
 
   it('POST /v1/approvals/:id/decide approves hold with sanitized note and SHA-256 receipt', async () => {

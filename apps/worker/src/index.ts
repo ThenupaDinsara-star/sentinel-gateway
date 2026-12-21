@@ -850,7 +850,12 @@ app.get('/v1/approvals', async (c) => {
   });
 
   if (!result.ok) {
-    const httpCode = result.reason === 'env_not_bound' ? 503 : 502;
+    const httpCode =
+      result.reason === 'env_not_bound'
+        ? 503
+        : result.reason === 'invalid_decision'
+          ? 400
+          : 502;
     return c.json(result, httpCode);
   }
 

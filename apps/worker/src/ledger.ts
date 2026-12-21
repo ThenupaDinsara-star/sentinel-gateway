@@ -68,7 +68,7 @@ export interface HumanApprovalInsertRecord {
 
 export interface HumanApprovalRow {
   id: string;
-  tenant_id: string;
+  tenant_id: string | null;
   invoice_number: string;
   doc_type: string;
   min_confidence: number;
@@ -142,6 +142,7 @@ const HUMAN_APPROVAL_SELECT = [
 ].join(',');
 
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_APPROVAL_STATUSES = new Set<string>(['PENDING', 'APPROVED', 'REJECTED']);
 const MAX_ERROR_LEN = 240;
 
@@ -362,8 +363,9 @@ export async function insertHumanApproval(
     };
   }
 
+  const rawTenantId = record.tenant_id?.trim();
   const body = {
-    tenant_id: record.tenant_id?.trim() || 'default',
+    ...(rawTenantId && UUID_PATTERN.test(rawTenantId) ? { tenant_id: rawTenantId } : {}),
     invoice_number: record.invoice_number,
     doc_type: record.doc_type,
     min_confidence: record.min_confidence,
@@ -463,6 +465,16 @@ export async function listHumanApprovals(
   }
   const tenantId = options.tenantId?.trim();
   if (tenantId) {
+    if (!UUID_PATTERN.test(tenantId)) {
+      return {
+        ok: false,
+        persisted: false,
+        items: [],
+        http_status: 400,
+        reason: 'invalid_decision',
+        error: 'tenantId must be a valid UUID for human_approvals',
+      };
+    }
     params.set('tenant_id', `eq.${tenantId}`);
   }
 
@@ -545,6 +557,15 @@ export async function decideHumanApproval(
   }
 
   const tenantId = decision.tenantId?.trim();
+  if (tenantId && !UUID_PATTERN.test(tenantId)) {
+    return {
+      ok: false,
+      persisted: false,
+      http_status: 400,
+      reason: 'invalid_decision',
+      error: 'tenantId must be a valid UUID for human_approvals',
+    };
+  }
   const lookupParams = new URLSearchParams();
   lookupParams.set('id', `eq.${trimmedId}`);
   lookupParams.set('select', 'id,status,sha256_manifest,tenant_id,invoice_number');

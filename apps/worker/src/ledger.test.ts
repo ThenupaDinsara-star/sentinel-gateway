@@ -16,6 +16,7 @@ const LEGACY_JWT =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.signature123';
 const SAMPLE_HASH = 'a'.repeat(64);
 const SAMPLE_ID = '11111111-2222-4333-8444-555555555555';
+const SAMPLE_TENANT_UUID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 
 function makeSecretEnv(): LedgerEnv {
   return {
@@ -34,7 +35,7 @@ function makeJwtEnv(): LedgerEnv {
 function makeSampleApprovalRow(overrides: Partial<HumanApprovalRow> = {}): HumanApprovalRow {
   return {
     id: SAMPLE_ID,
-    tenant_id: 'acme-uae',
+    tenant_id: SAMPLE_TENANT_UUID,
     invoice_number: 'INV-2026-0099',
     doc_type: 'PINT_AE_INVOICE',
     min_confidence: 0.72,
@@ -272,6 +273,32 @@ describe('insertHumanApproval & logHumanApproval', () => {
     expect(secondHeaders.apikey).toBe(LEGACY_JWT);
     expect(secondHeaders.Authorization).toBe(`Bearer ${LEGACY_JWT}`);
   });
+
+  it('omits non-UUID tenant_id and preserves valid UUID tenant_id on human_approvals insert', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'approval-3' }]), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'approval-4' }]), { status: 201 }));
+
+    const base = {
+      invoice_number: 'INV-2026-0011',
+      doc_type: 'PINT_AE_INVOICE',
+      min_confidence: 0.7,
+      sha256_manifest: SAMPLE_HASH,
+      injection_blocked: false,
+      redacted_count: 0,
+      redacted_payload: {},
+      reason: 'Low confidence',
+    };
+
+    await insertHumanApproval(makeSecretEnv(), { ...base, tenant_id: 'default' });
+    await insertHumanApproval(makeSecretEnv(), { ...base, tenant_id: SAMPLE_TENANT_UUID });
+
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    expect(firstBody.tenant_id).toBeUndefined();
+    expect(secondBody.tenant_id).toBe(SAMPLE_TENANT_UUID);
+  });
 });
 
 describe('listHumanApprovals', () => {
@@ -286,7 +313,7 @@ describe('listHumanApprovals', () => {
 
     const result = await listHumanApprovals(makeSecretEnv(), {
       status: 'PENDING',
-      tenantId: 'acme-uae',
+      tenantId: SAMPLE_TENANT_UUID,
       limit: 25,
     });
 
@@ -303,7 +330,7 @@ describe('listHumanApprovals', () => {
     expect(parsedUrl.searchParams.get('order')).toBe('created_at.desc');
     expect(parsedUrl.searchParams.get('limit')).toBe('25');
     expect(parsedUrl.searchParams.get('status')).toBe('eq.PENDING');
-    expect(parsedUrl.searchParams.get('tenant_id')).toBe('eq.acme-uae');
+    expect(parsedUrl.searchParams.get('tenant_id')).toBe(`eq.${SAMPLE_TENANT_UUID}`);
     const select = parsedUrl.searchParams.get('select') ?? '';
     expect(select).toContain('redacted_payload');
     expect(select).toContain('decision_receipt_sha256');
@@ -312,6 +339,18 @@ describe('listHumanApprovals', () => {
     const headers = init?.headers as Record<string, string>;
     expect(headers.apikey).toBe(SECRET_KEY);
     expect(headers.Authorization).toBeUndefined();
+  });
+
+  it('rejects non-UUID tenantId filter without calling fetch', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const result = await listHumanApprovals(makeSecretEnv(), { tenantId: 'not-a-uuid' });
+    expect(result).toMatchObject({
+      ok: false,
+      persisted: false,
+      http_status: 400,
+      reason: 'invalid_decision',
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('omits status filter when status is ALL', async () => {
@@ -384,7 +423,7 @@ describe('decideHumanApproval', () => {
       action: 'APPROVE',
       note: 'Verified against original TRN certificate',
       decidedBy: 'compliance-officer@acme.ae',
-      tenantId: 'acme-uae',
+      tenantId: SAMPLE_TENANT_UUID,
     });
 
     expect(result.ok).toBe(true);
@@ -400,7 +439,7 @@ describe('decideHumanApproval', () => {
     expect(patchInit?.method).toBe('PATCH');
     expect(patchUrl.searchParams.get('id')).toBe(`eq.${SAMPLE_ID}`);
     expect(patchUrl.searchParams.get('status')).toBe('eq.PENDING');
-    expect(patchUrl.searchParams.get('tenant_id')).toBe('eq.acme-uae');
+    expect(patchUrl.searchParams.get('tenant_id')).toBe(`eq.${SAMPLE_TENANT_UUID}`);
 
     const patchBody = JSON.parse(String(patchInit?.body));
     expect(patchBody.status).toBe('APPROVED');
