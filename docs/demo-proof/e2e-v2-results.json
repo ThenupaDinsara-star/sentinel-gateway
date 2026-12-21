@@ -1,11 +1,12 @@
 {
   "schema": "sentinel-e2e-v2/1",
+  "release": "v2.1.0-final",
   "base_url": "https://sentinel-gateway.acrn-vault.workers.dev",
-  "started_at": "2026-12-21T11:34:11.642150+00:00",
-  "finished_at": "2026-12-21T11:34:36.082531+00:00",
-  "total_checks": 44,
-  "passed": 42,
-  "failed": 2,
+  "started_at": "2026-12-21T16:26:21.427136+00:00",
+  "finished_at": "2026-12-21T16:27:10.957161+00:00",
+  "total_checks": 47,
+  "passed": 47,
+  "failed": 0,
   "checks": [
     {
       "name": "api.health",
@@ -20,7 +21,7 @@
     {
       "name": "api.scan_fmc541_teaser",
       "passed": true,
-      "detail": "HTTP 200 mode=teaser locked=None run_id=run_7775b521-2af2-40bc-88a6-45f54a6426a8"
+      "detail": "HTTP 200 mode=teaser locked=None run_id=run_e2e42ba8-31ff-472f-8a37-96804a0a8c07"
     },
     {
       "name": "api.scan_fmc541_full",
@@ -35,12 +36,12 @@
     {
       "name": "api.agent_run_json",
       "passed": true,
-      "detail": "HTTP 200 status=INPUT_REQUIRED taskId=98b78641-8628-4f5d-92af-681011d78257"
+      "detail": "HTTP 200 status=INPUT_REQUIRED taskId=279a91f3-de43-4362-976d-a1a79016eb5c"
     },
     {
       "name": "api.agent_resume",
       "passed": true,
-      "detail": "HTTP 404 status=None error=Agent task \"98b78641-8628-4f5d-92af-681011d78257\" not found."
+      "detail": "HTTP 200 status=COMPLETED error=None"
     },
     {
       "name": "api.agent_run_sse",
@@ -100,32 +101,37 @@
     {
       "name": "api.transparency_checkpoint",
       "passed": true,
-      "detail": "HTTP 200 tree_size=0 mode=unsigned-checkpoint-sha256"
+      "detail": "HTTP 200 tree_size=1 mode=unsigned-checkpoint-sha256"
     },
     {
       "name": "api.run_replay",
       "passed": true,
-      "detail": "HTTP 404 run_id=run_473c2171-665a-4dee-8d39-a17d42342e92"
+      "detail": "HTTP 200 run_id=run_e031f461-c973-4850-b0e8-3b11afaac8dc"
     },
     {
       "name": "api.run_certificate",
-      "passed": false,
-      "detail": "GET HTTP 404 (source=none)"
+      "passed": true,
+      "detail": "GET HTTP 200 (source=GET /v1/runs/:id/certificate.html)"
+    },
+    {
+      "name": "api.branded_proof_html",
+      "passed": true,
+      "detail": "path=/r/shr_6af24f7485115ea1ccaa3a1f HTTP 200 csp=True brand=True banner=True cta=True onclick=False"
     },
     {
       "name": "api.validate_pass",
       "passed": true,
-      "detail": "HTTP 200 ledger={\"persisted\": true, \"table\": \"compliance_passports\", \"http_status\": 201, \"id\": \"d0463763-0330-4915-871e-b9d494d96191\"}"
+      "detail": "HTTP 200 ledger={\"persisted\": true, \"table\": \"compliance_passports\", \"http_status\": 201, \"id\": \"1b372e5a-5daf-4181-8f49-3592356bda0f\"}"
     },
     {
       "name": "api.validate_kill_switch",
       "passed": true,
-      "detail": "HTTP 200 ledger={\"persisted\": true, \"table\": \"compliance_passports\", \"http_status\": 201, \"id\": \"34108a23-71e6-44d7-98b3-a6cf1a99a14f\"}"
+      "detail": "HTTP 200 ledger={\"persisted\": true, \"table\": \"compliance_passports\", \"http_status\": 201, \"id\": \"95e5a37f-119c-43ae-83df-12122f385f3a\"}"
     },
     {
       "name": "api.approvals_roundtrip",
       "passed": true,
-      "detail": "HTTP 200 persisted=True receipt=0b97fdbff321f90f..."
+      "detail": "HTTP 200 persisted=True receipt=ac1c7bc08fccc240..."
     },
     {
       "name": "api.audit",
@@ -145,52 +151,22 @@
     {
       "name": "api.extract_honest",
       "passed": true,
-      "detail": "HTTP 200 model=gemini-helium fallback=False code=None rtt=5680.6ms"
+      "detail": "HTTP 200 model=gemini-3.5-flash-lite fallback=True code=None rtt=20553.9ms"
     },
     {
       "name": "ui.boot",
       "passed": true,
-      "detail": "title=Sentinel Gateway \u2014 Trade Compliance Workbench"
-    },
-    {
-      "name": "ui.ws_clearing",
-      "passed": true,
-      "detail": "FMC 541 & Clearing Desk"
+      "detail": "title=Sentinel Gateway \u2014 Trade Compliance Clearinghouse"
     },
     {
       "name": "ui.ws_mission",
       "passed": true,
-      "detail": "Agent Mission Control"
+      "detail": "Autonomous Agent"
     },
     {
-      "name": "ui.ws_vision",
+      "name": "ui.no_preset_truncation",
       "passed": true,
-      "detail": "Vision Evidence Extractor"
-    },
-    {
-      "name": "ui.ws_studio",
-      "passed": true,
-      "detail": "Batch, Patterns & Policy IR"
-    },
-    {
-      "name": "ui.ws_merkle",
-      "passed": true,
-      "detail": "Merkle Transparency"
-    },
-    {
-      "name": "ui.ws_lab",
-      "passed": true,
-      "detail": "HITL, Arena & Protocol Lab"
-    },
-    {
-      "name": "ui.ws_audit",
-      "passed": true,
-      "detail": "Audit Ledger, SLA & Docs"
-    },
-    {
-      "name": "ui.command_palette",
-      "passed": true,
-      "detail": "visible=True"
+      "detail": "cards=5 truncated=[]"
     },
     {
       "name": "ui.theme_toggle",
@@ -198,14 +174,54 @@
       "detail": "light=True dark_again=True"
     },
     {
+      "name": "ui.ws_clearing",
+      "passed": true,
+      "detail": "Clearing Desk"
+    },
+    {
+      "name": "ui.ws_vision",
+      "passed": true,
+      "detail": "Vision Extractor"
+    },
+    {
+      "name": "ui.ws_studio",
+      "passed": true,
+      "detail": "Fleet Batch & Policy IR"
+    },
+    {
+      "name": "ui.ws_merkle",
+      "passed": true,
+      "detail": "Cryptographic Proofs"
+    },
+    {
+      "name": "ui.ws_lab",
+      "passed": true,
+      "detail": "Approvals & Red-Team"
+    },
+    {
+      "name": "ui.ws_audit",
+      "passed": true,
+      "detail": "Audit, SLA & Developer"
+    },
+    {
+      "name": "ui.command_palette",
+      "passed": true,
+      "detail": "visible=True"
+    },
+    {
       "name": "ui.rtl_arabic",
       "passed": true,
-      "detail": "dir=rtl ltr_pins=27"
+      "detail": "dir=rtl ltr_pins=31 non_ltr=0"
     },
     {
       "name": "ui.mobile_clearing",
       "passed": true,
-      "detail": "viewport=390x844"
+      "detail": "viewport=390x844 Clearing Desk"
+    },
+    {
+      "name": "ui.mobile_no_overflow",
+      "passed": true,
+      "detail": "home=390/390 clearing=390/390"
     },
     {
       "name": "ui.embed_route",
@@ -214,13 +230,13 @@
     },
     {
       "name": "ui.offline_cert_verify",
-      "passed": false,
-      "detail": "No live certificate.html available from /v1/runs/:id/certificate.html"
+      "passed": true,
+      "detail": "offline=true len=2494"
     },
     {
       "name": "ui.runtime_page_errors",
       "passed": true,
-      "detail": "page_errors=0"
+      "detail": "page_errors=0 []"
     },
     {
       "name": "ui.runtime_console_errors",
@@ -232,247 +248,266 @@
     {
       "label": "GET /health",
       "status": 200,
-      "latency_ms": 99.9,
+      "latency_ms": 128.0,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "GET /v1/packs",
       "status": 200,
-      "latency_ms": 46.5,
+      "latency_ms": 68.5,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/scan/fmc541 (teaser)",
       "status": 200,
-      "latency_ms": 54.6,
-      "server_timing": "total;dur=0.000",
+      "latency_ms": 955.6,
+      "server_timing": "total;dur=860.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/scan/fmc541 (full)",
       "status": 200,
-      "latency_ms": 48.0,
-      "server_timing": "total;dur=0.000",
+      "latency_ms": 811.1,
+      "server_timing": "total;dur=686.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/clear/auto",
       "status": 200,
-      "latency_ms": 59.0,
-      "server_timing": "total;dur=0.000",
+      "latency_ms": 770.7,
+      "server_timing": "total;dur=672.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/agent/run (JSON)",
       "status": 200,
-      "latency_ms": 293.5,
-      "server_timing": "total;dur=222.000",
+      "latency_ms": 841.8,
+      "server_timing": "total;dur=705.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/agent/runs/:id/resume",
-      "status": 404,
-      "latency_ms": 78.4,
-      "server_timing": "total;dur=0.000",
+      "status": 200,
+      "latency_ms": 1988.7,
+      "server_timing": "total;dur=1866.000",
       "expected": "200/404"
     },
     {
       "label": "POST /v1/agent/run (SSE)",
       "status": 200,
-      "latency_ms": 383.4,
+      "latency_ms": 734.8,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "GET /.well-known/agent-card.json",
       "status": 200,
-      "latency_ms": 50.9,
+      "latency_ms": 49.5,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "POST /a2a SendMessage",
       "status": 200,
-      "latency_ms": 532.0,
-      "server_timing": "total;dur=425.000",
+      "latency_ms": 974.3,
+      "server_timing": "total;dur=893.000",
       "expected": "200"
     },
     {
       "label": "POST /mcp server/discover",
       "status": 200,
-      "latency_ms": 43.6,
+      "latency_ms": 78.9,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "POST /mcp missing version (-32022)",
       "status": 400,
-      "latency_ms": 34.0,
+      "latency_ms": 78.4,
       "server_timing": "total;dur=0.000",
       "expected": "400"
     },
     {
       "label": "POST /mcp header mismatch (-32020)",
       "status": 400,
-      "latency_ms": 38.0,
+      "latency_ms": 57.3,
       "server_timing": "total;dur=0.000",
       "expected": "400"
     },
     {
       "label": "POST /mcp ui://sentinel/clearing-receipt",
       "status": 200,
-      "latency_ms": 41.2,
+      "latency_ms": 48.6,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "POST /mcp tools/call validate_trade_document",
       "status": 200,
-      "latency_ms": 49.0,
+      "latency_ms": 65.0,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "GET /mcp",
       "status": 405,
-      "latency_ms": 64.7,
+      "latency_ms": 48.0,
       "server_timing": "total;dur=0.000",
       "expected": "405"
     },
     {
       "label": "POST /v1/proofs/verify (valid)",
       "status": 200,
-      "latency_ms": 62.6,
+      "latency_ms": 76.7,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/proofs/verify (1-byte tamper)",
       "status": 200,
-      "latency_ms": 55.1,
+      "latency_ms": 50.8,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "GET /v1/transparency/checkpoint",
       "status": 200,
-      "latency_ms": 48.2,
+      "latency_ms": 62.3,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/runs/:id/replay",
-      "status": 404,
-      "latency_ms": 47.7,
-      "server_timing": "total;dur=0.000",
+      "status": 200,
+      "latency_ms": 326.6,
+      "server_timing": "total;dur=234.000",
       "expected": "200/404"
     },
     {
       "label": "GET /v1/runs/:id/certificate.html",
-      "status": 404,
-      "latency_ms": 57.2,
-      "server_timing": "total;dur=0.000",
+      "status": 200,
+      "latency_ms": 255.4,
+      "server_timing": "total;dur=202.000",
       "expected": "200/404"
+    },
+    {
+      "label": "GET /r/shr_6af24f7485115ea1ccaa3a1f (Accept: text/html)",
+      "status": 200,
+      "latency_ms": 51.7,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
     },
     {
       "label": "POST /v1/validate (PASS)",
       "status": 200,
-      "latency_ms": 1182.2,
-      "server_timing": "total;dur=1108.000",
+      "latency_ms": 245.4,
+      "server_timing": "total;dur=191.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/validate (HOLD C=0.72)",
       "status": 200,
-      "latency_ms": 524.7,
-      "server_timing": "total;dur=456.000",
+      "latency_ms": 946.6,
+      "server_timing": "total;dur=869.000",
       "expected": "200"
     },
     {
       "label": "GET /v1/approvals?status=PENDING",
       "status": 200,
-      "latency_ms": 963.0,
-      "server_timing": "total;dur=852.000",
+      "latency_ms": 291.7,
+      "server_timing": "total;dur=202.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/approvals/:id/decide",
       "status": 200,
-      "latency_ms": 982.8,
-      "server_timing": "total;dur=943.000",
+      "latency_ms": 430.6,
+      "server_timing": "total;dur=370.000",
       "expected": "200"
     },
     {
       "label": "GET /v1/audit",
       "status": 200,
-      "latency_ms": 58.5,
+      "latency_ms": 49.7,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "GET /v1/sla/alerts",
       "status": 200,
-      "latency_ms": 53.3,
+      "latency_ms": 105.5,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "GET /v1/openapi.json",
       "status": 200,
-      "latency_ms": 49.2,
+      "latency_ms": 28.2,
       "server_timing": "total;dur=0.000",
       "expected": "200"
     },
     {
       "label": "POST /v1/extract",
       "status": 200,
-      "latency_ms": 5680.6,
-      "server_timing": "total;dur=5635.000",
+      "latency_ms": 20553.9,
+      "server_timing": "total;dur=20492.000",
       "expected": "200/429/502/503"
     }
   ],
   "screenshots": [
     {
-      "file": "v2-02-clearing-desk.png",
-      "bytes": 163392
+      "file": "v2-01-mission-control.png",
+      "bytes": 242319
     },
     {
-      "file": "v2-01-mission-control.png",
-      "bytes": 173636
+      "file": "v2-13-light-mode.png",
+      "bytes": 250820
+    },
+    {
+      "file": "v2-02-clearing-desk.png",
+      "bytes": 151592
     },
     {
       "file": "v2-03-vision-extractor.png",
-      "bytes": 166900
+      "bytes": 181885
     },
     {
       "file": "v2-04-batch-policy.png",
-      "bytes": 155172
+      "bytes": 156302
     },
     {
       "file": "v2-05-merkle-verifier.png",
-      "bytes": 156979
+      "bytes": 146073
     },
     {
       "file": "v2-06-hitl-arena-protocols.png",
-      "bytes": 89980
+      "bytes": 145023
     },
     {
       "file": "v2-07-audit-sla-docs.png",
-      "bytes": 172984
+      "bytes": 170042
     },
     {
       "file": "v2-09-rtl-arabic.png",
-      "bytes": 169079
+      "bytes": 164706
     },
     {
       "file": "v2-08-mobile-clearing.png",
-      "bytes": 60517
+      "bytes": 65240
     },
     {
       "file": "v2-10-embed.png",
-      "bytes": 38297
+      "bytes": 45697
+    },
+    {
+      "file": "v2-12-branded-proof.png",
+      "bytes": 327243
+    },
+    {
+      "file": "v2-11-offline-cert.png",
+      "bytes": 110993
     }
   ],
   "page_errors": [],
