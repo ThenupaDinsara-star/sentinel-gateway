@@ -1,0 +1,48 @@
+{
+  "synthetic": true,
+  "sample_id": "05-pint-ae-v105-invoice",
+  "description": "Synthetic UAE Peppol PINT AE v1.0.5 compliant tax invoice (typeCode 380, UAE +04:00 issueTime, synthetic 15-digit TRNs, and synthetic IBAN metadata).",
+  "pack_id": "pint-ae",
+  "as_of_date": "2026-12-10",
+  "minConfidence": 0.99,
+  "synthetic_payment_reference": {
+    "iban": "AE000000000000000000001",
+    "note": "Synthetic non-routable placeholder IBAN for firewall redaction testing only."
+  },
+  "document": {
+    "docType": "PINT_AE_INVOICE",
+    "invoiceNumber": "INV-SYN-2026-0005",
+    "issueDate": "2026-12-01",
+    "issueTime": "14:30:00+04:00",
+    "dueDate": "2026-12-31",
+    "typeCode": "380",
+    "currency": "AED",
+    "sellerName": "Synthetic Al Noor Trading LLC",
+    "sellerTrn15": "100000000000001",
+    "buyerName": "Synthetic Emirates Logistics Co LLC",
+    "buyerTrn15": "100000000000002",
+    "buyerIsB2B": true,
+    "lines": [
+      {
+        "description": "Synthetic trade compliance software subscription (annual)",
+        "quantity": 1,
+        "unitPrice": 8000,
+        "lineTotal": 8000,
+        "vatRate": 5,
+        "vatCategory": "S"
+      },
+      {
+        "description": "Synthetic integration onboarding support",
+        "quantity": 2,
+        "unitPrice": 1000,
+        "lineTotal": 2000,
+        "vatRate": 5,
+        "vatCategory": "S"
+      }
+    ],
+    "netTotal": 10000,
+    "vatTotal": 500,
+    "grossTotal": 10500,
+    "taxTotalAed": 500
+  }
+}

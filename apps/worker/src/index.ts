@@ -877,6 +877,18 @@ app.post('/v1/approvals/:id/decide', async (c) => {
 });
 
 // 3. Outbound Signed Webhook Management (/v1/webhooks)
+function webhookStatusCode(
+  ok: boolean,
+  reason: string | undefined,
+  successCode: 200 | 201 = 200
+): 200 | 201 | 400 | 404 | 502 | 503 {
+  if (ok) return successCode;
+  if (reason === 'env_not_bound') return 503;
+  if (reason === 'not_found') return 404;
+  if (reason === 'http_error' || reason === 'network_error' || reason === 'delivery_failed') return 502;
+  return 400;
+}
+
 app.post('/v1/webhooks', async (c) => {
   let raw: Record<string, unknown>;
   try {
@@ -884,15 +896,14 @@ app.post('/v1/webhooks', async (c) => {
   } catch {
     return c.json({ ok: false, error: 'Invalid JSON payload' }, 400);
   }
-  const tenantId = String(raw.tenantId ?? raw.tenant_id ?? c.req.header('X-Tenant-Id') ?? '');
+  const tenantId = String(raw.tenantId ?? raw.tenant_id ?? c.req.header('X-Tenant-Id') ?? '').trim();
   const res = await registerWebhook(c.env, {
-    tenant_id: tenantId,
+    tenantId,
     url: String(raw.url ?? ''),
-    events: Array.isArray(raw.events) ? raw.events.map(String) : ['*'],
-    secret: typeof raw.secret === 'string' ? raw.secret : undefined,
+    events: Array.isArray(raw.events) ? raw.events.map(String) : undefined,
     description: typeof raw.description === 'string' ? raw.description : undefined,
   });
-  return c.json(res, (res.http_status ?? (res.ok ? 201 : 400)) as 200 | 201 | 400 | 502 | 503);
+  return c.json(res, webhookStatusCode(res.ok, res.reason, 201));
 });
 
 app.get('/v1/webhooks', async (c) => {
@@ -902,7 +913,7 @@ app.get('/v1/webhooks', async (c) => {
     c.req.header('X-Tenant-Id')?.trim() ||
     '';
   const res = await listWebhooks(c.env, tenantId);
-  return c.json(res, (res.http_status ?? (res.ok ? 200 : 400)) as 200 | 400 | 502 | 503);
+  return c.json(res, webhookStatusCode(res.ok, res.reason, 200));
 });
 
 app.delete('/v1/webhooks/:id', async (c) => {
@@ -912,7 +923,7 @@ app.delete('/v1/webhooks/:id', async (c) => {
     c.req.header('X-Tenant-Id')?.trim() ||
     '';
   const res = await deleteWebhook(c.env, tenantId, c.req.param('id'));
-  return c.json(res, (res.http_status ?? (res.ok ? 200 : 404)) as 200 | 400 | 404 | 502 | 503);
+  return c.json(res, webhookStatusCode(res.ok, res.reason, 200));
 });
 
 app.post('/v1/webhooks/:id/test', async (c) => {
@@ -922,9 +933,9 @@ app.post('/v1/webhooks/:id/test', async (c) => {
   } catch {
     raw = {};
   }
-  const tenantId = String(raw.tenantId ?? raw.tenant_id ?? c.req.header('X-Tenant-Id') ?? '');
+  const tenantId = String(raw.tenantId ?? raw.tenant_id ?? c.req.header('X-Tenant-Id') ?? '').trim();
   const res = await deliverWebhookTest(c.env, tenantId, c.req.param('id'));
-  return c.json(res, (res.http_status ?? (res.ok ? 200 : 400)) as 200 | 400 | 404 | 502 | 503);
+  return c.json(res, webhookStatusCode(res.ok, res.reason, 200));
 });
 
 // 4. Mount v2.0.0 Sub-Routers (Clearing, Autonomous Agent, Stateless MCP 2026-07-28, A2A v1.0)

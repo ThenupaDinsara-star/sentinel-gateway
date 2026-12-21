@@ -1,0 +1,12 @@
+{
+  "name": "sentinel-email-forwarder",
+  "version": "1.0.0",
+  "description": "Cloudflare Email Routing Worker template that forwards signed inbound trade invoices to Sentinel Gateway POST /v1/ingest/email.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "private": true,
+  "scripts": {
+    "typecheck": "tsc --noEmit --strict src/index.ts",
+    "deploy": "wrangler deploy"
+  }
+}

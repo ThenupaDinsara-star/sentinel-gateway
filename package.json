@@ -4,7 +4,8 @@
   "description": "Autonomous neuro-symbolic pre-flight compliance engine for UAE Peppol PINT AE 1.0.5 (UBL 2.1 XML) and UCP 600 trade finance.",
   "main": "index.js",
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:web": "npm run --workspace=apps/web build"
   },
   "repository": {
     "type": "git",

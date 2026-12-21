@@ -1,0 +1,57 @@
+{
+  "synthetic": true,
+  "sample_id": "02-fmc541-arithmetic-overcharge",
+  "description": "Synthetic demurrage invoice with daily rate x days arithmetic overcharge ($450 expected vs $750 billed) and missing § 541.6(d)(2) public dispute URL.",
+  "pack_id": "fmc541",
+  "as_of_date": "2026-12-10",
+  "expected_defects": [
+    "FMC-541-6-C3-DAILY-RATES-RECON",
+    "FMC-541-6-D2-URL"
+  ],
+  "invoice": {
+    "invoice_number": "DND-SYN-2026-0002",
+    "issuer_name": "Synthetic Atlantic Terminal Corp",
+    "issuer_role": "mto",
+    "billed_party_name": "Synthetic Meridian Retail Inc",
+    "billed_party_role": "consignee",
+    "shipment_direction": "import",
+    "charge_type": "demurrage",
+    "currency": "USD",
+    "container_count": 1,
+    "bol_number": "SYNU2026000002",
+    "container_number": "SYNU2000002",
+    "port_of_discharge": "USNYC",
+    "liability_basis": "Terminal Tariff MTO-SYN-2026 Sec 4.2",
+    "invoice_date": "2026-12-02",
+    "due_date": "2027-01-01",
+    "free_time_days_allowed": 5,
+    "free_time_start": "2026-11-18",
+    "free_time_end": "2026-11-22",
+    "availability_date": "2026-11-18",
+    "charged_dates": [
+      "2026-11-23",
+      "2026-11-24",
+      "2026-11-25"
+    ],
+    "total_amount_due": 750,
+    "rate_reference": "Terminal Tariff SYN-MTO-09",
+    "daily_rates": [
+      {
+        "start_date": "2026-11-23",
+        "end_date": "2026-11-25",
+        "days": 3,
+        "rate_per_day": 150,
+        "container_count": 1,
+        "line_total": 750,
+        "tier": "Tier 1",
+        "description": "Synthetic demurrage line with intentional arithmetic mismatch (3 x $150 = $450, billed $750)"
+      }
+    ],
+    "dispute_contact": "billing@example.invalid",
+    "dispute_timeframe_days": 30,
+    "cert_fmc_compliance": true,
+    "cert_fmc_compliance_text": "Charges are consistent with FMC demurrage and detention rules, including 46 CFR 545.5.",
+    "cert_performance_did_not_cause": true,
+    "last_charge_date": "2026-11-25"
+  }
+}

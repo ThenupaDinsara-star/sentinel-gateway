@@ -1,0 +1,59 @@
+{
+  "synthetic": true,
+  "sample_id": "01-fmc541-missing-cert-and-late",
+  "description": "Synthetic ocean carrier detention invoice violating 46 CFR § 541.6(e)(1)-(2) certifications and the § 541.7 30-calendar-day issuance clock (44 days elapsed).",
+  "pack_id": "fmc541",
+  "as_of_date": "2026-12-10",
+  "expected_defects": [
+    "FMC-541-6-E1-CERT-COMPLIANCE",
+    "FMC-541-6-E2-CERT-PERFORMANCE",
+    "FMC-541-7-ISSUANCE-CLOCK"
+  ],
+  "invoice": {
+    "invoice_number": "DND-SYN-2026-0001",
+    "issuer_name": "Synthetic Pacific Container Line",
+    "issuer_role": "ocean_carrier",
+    "billed_party_name": "Synthetic Harbor Imports LLC",
+    "billed_party_role": "consignee",
+    "shipment_direction": "import",
+    "charge_type": "detention",
+    "currency": "USD",
+    "container_count": 1,
+    "bol_number": "SYNU2026000001",
+    "container_number": "SYNU1000001",
+    "port_of_discharge": "USLAX",
+    "liability_basis": "Service Contract SC-SYN-2026-01, consignee detention responsibility",
+    "invoice_date": "2026-11-28",
+    "due_date": "2026-12-28",
+    "free_time_days_allowed": 4,
+    "free_time_start": "2026-10-08",
+    "free_time_end": "2026-10-11",
+    "availability_date": "2026-10-08",
+    "charged_dates": [
+      "2026-10-12",
+      "2026-10-13",
+      "2026-10-14",
+      "2026-10-15"
+    ],
+    "total_amount_due": 600,
+    "rate_reference": "Tariff SYN-FMC-001 Rule 12-D",
+    "daily_rates": [
+      {
+        "start_date": "2026-10-12",
+        "end_date": "2026-10-15",
+        "days": 4,
+        "rate_per_day": 150,
+        "container_count": 1,
+        "line_total": 600,
+        "tier": "Tier 1",
+        "description": "Synthetic detention charge days 1-4"
+      }
+    ],
+    "dispute_contact": "disputes@example.invalid",
+    "dispute_url": "https://disputes.example.invalid/fmc541/DND-SYN-2026-0001",
+    "dispute_timeframe_days": 30,
+    "cert_fmc_compliance": false,
+    "cert_performance_did_not_cause": false,
+    "last_charge_date": "2026-10-15"
+  }
+}

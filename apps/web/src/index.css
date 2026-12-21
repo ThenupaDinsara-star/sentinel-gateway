@@ -1,0 +1,129 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Dual-theme semantic tokens — strictly hex / rgba (no bare oklch). */
+:root {
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-elevated: #f1f5f9;
+  --color-subtle: #e2e8f0;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-fg: #0f172a;
+  --color-fg-muted: #475569;
+  --color-fg-dim: #64748b;
+}
+
+.dark {
+  --color-bg: #090b0e;
+  --color-surface: #0f1318;
+  --color-elevated: #161b22;
+  --color-subtle: #1c222b;
+  --color-border: #222934;
+  --color-border-strong: #303a48;
+  --color-fg: #e6edf3;
+  --color-fg-muted: #9aa6b2;
+  --color-fg-dim: #6e7b8a;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--color-bg);
+  color: var(--color-fg);
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.ltr-pin {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Subtle institutional scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-strong);
+  border-radius: 9999px;
+}
+
+/* Forensic Evidence Print Stylesheet */
+@media print {
+  :root,
+  .dark {
+    --color-bg: #ffffff !important;
+    --color-surface: #ffffff !important;
+    --color-elevated: #f8fafc !important;
+    --color-subtle: #f1f5f9 !important;
+    --color-border: #cbd5e1 !important;
+    --color-border-strong: #94a3b8 !important;
+    --color-fg: #0f172a !important;
+    --color-fg-muted: #334155 !important;
+    --color-fg-dim: #475569 !important;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+
+  .no-print,
+  nav,
+  aside,
+  header.app-header,
+  footer.app-footer {
+    display: none !important;
+  }
+
+  .print-full {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .print-card {
+    border: 1px solid #cbd5e1 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  pre,
+  code {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    color: #0f172a !important;
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+}
+
+.print-only {
+  display: none;
+}

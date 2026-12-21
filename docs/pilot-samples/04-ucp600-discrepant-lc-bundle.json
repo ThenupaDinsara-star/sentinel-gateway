@@ -1,0 +1,72 @@
+{
+  "synthetic": true,
+  "sample_id": "04-ucp600-discrepant-lc-bundle",
+  "description": "Synthetic UCP 600 / ISBP 821 Letter of Credit cross-document bundle containing intentional discrepancies across MT700, commercial invoice, and bill of lading.",
+  "pack_id": "ucp600",
+  "as_of_date": "2026-12-10",
+  "expected_discrepancies": [
+    "Amount exceeds LC limit",
+    "Late shipment past MT700 latest_shipment_date",
+    "Port of discharge mismatch",
+    "Claused (unclean) Bill of Lading"
+  ],
+  "packet": {
+    "presentation_date": "2026-12-08",
+    "mt700": {
+      "lc_number": "LC-SYN-2026-0042",
+      "issue_date": "2026-10-15",
+      "expiry_date": "2026-12-20",
+      "currency": "USD",
+      "amount": 100000,
+      "tolerance_pct": 0,
+      "latest_shipment_date": "2026-11-25",
+      "presentation_period_days": 21,
+      "port_of_loading": "JEBEL ALI, UAE",
+      "port_of_discharge": "ROTTERDAM, NETHERLANDS",
+      "applicant_name": "Synthetic Euro Textiles BV",
+      "applicant_country": "NL",
+      "beneficiary_name": "Synthetic Gulf Apparel FZE",
+      "beneficiary_country": "AE",
+      "goods_description": "100% Cotton Woven Apparel Garments, HS 6205",
+      "quantity": 5000,
+      "quantity_exact": true,
+      "incoterm": "FOB",
+      "allow_charter_party": false,
+      "allow_on_deck": false,
+      "insurance_required": false
+    },
+    "commercial_invoice": {
+      "invoice_number": "CI-SYN-2026-0042",
+      "issuer_name": "Synthetic Gulf Apparel FZE",
+      "billed_to": "Synthetic Euro Textiles BV",
+      "billed_to_country": "NL",
+      "issuer_country": "AE",
+      "issue_date": "2026-11-28",
+      "currency": "USD",
+      "amount": 108500,
+      "goods_description": "100% Cotton Woven Apparel Garments, HS 6205",
+      "quantity": 5000,
+      "gross_weight_kg": 4200,
+      "lc_reference": "LC-SYN-2026-0042"
+    },
+    "bill_of_lading": {
+      "bl_number": "BL-SYN-2026-0042",
+      "carrier_name": "Synthetic Ocean Carrier Ltd",
+      "issuer_name": "Synthetic Ocean Carrier Ltd",
+      "issue_date": "2026-11-29",
+      "on_board_date": "2026-11-29",
+      "shipped_on_board": true,
+      "clean": false,
+      "charter_party": false,
+      "on_deck": false,
+      "port_of_loading": "JEBEL ALI, UAE",
+      "port_of_discharge": "ANTWERP, BELGIUM",
+      "consignee_country": "NL",
+      "shipper_country": "AE",
+      "goods_description": "Cotton Woven Apparel Garments",
+      "gross_weight_kg": 4150,
+      "quantity": 5000,
+      "lc_reference": "LC-SYN-2026-0042"
+    }
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "synthetic": true,
+  "sample_id": "03-fmc541-nvocc-passthrough",
+  "description": "Synthetic NVOCC pass-through invoice billed to a drayage carrier. Demonstrates the post-Sept 23, 2025 World Shipping Council v. FMC vacatur advisory on § 541.4 (non-voiding) alongside a missing § 541.6(a)(4) liability_basis statement.",
+  "pack_id": "fmc541",
+  "as_of_date": "2026-12-10",
+  "post_vacatur_note": "Per Sept 23, 2025 World Shipping Council v. FMC vacatur, 46 CFR § 541.4 consignee-only billing restriction is NOT enforced as a voiding defect; FMC-541-4-VACATED-PRIVITY emits an ADVISORY only.",
+  "expected_defects": [
+    "FMC-541-6-A4-LIABILITY"
+  ],
+  "expected_advisories": [
+    "FMC-541-4-VACATED-PRIVITY"
+  ],
+  "invoice": {
+    "invoice_number": "DND-SYN-2026-0003",
+    "issuer_name": "Synthetic Horizon NVOCC Inc",
+    "issuer_role": "nvocc",
+    "billed_party_name": "Synthetic Valley Drayage LLC",
+    "billed_party_role": "drayage",
+    "shipment_direction": "import",
+    "charge_type": "detention",
+    "currency": "USD",
+    "container_count": 1,
+    "bol_number": "SYNHBL2026000003",
+    "container_number": "SYNU3000003",
+    "port_of_discharge": "USSAV",
+    "invoice_date": "2026-12-05",
+    "due_date": "2027-01-04",
+    "free_time_days_allowed": 5,
+    "free_time_start": "2026-11-10",
+    "free_time_end": "2026-11-14",
+    "availability_date": "2026-11-10",
+    "charged_dates": [
+      "2026-11-15",
+      "2026-11-16"
+    ],
+    "total_amount_due": 360,
+    "rate_reference": "NVOCC Pass-Through Schedule SYN-2026",
+    "daily_rates": [
+      {
+        "start_date": "2026-11-15",
+        "end_date": "2026-11-16",
+        "days": 2,
+        "rate_per_day": 180,
+        "container_count": 1,
+        "line_total": 360,
+        "tier": "Pass-Through",
+        "description": "Synthetic NVOCC detention pass-through"
+      }
+    ],
+    "dispute_contact": "nvocc-disputes@example.invalid",
+    "dispute_url": "https://disputes.example.invalid/fmc541/DND-SYN-2026-0003",
+    "dispute_timeframe_days": 30,
+    "cert_fmc_compliance": true,
+    "cert_fmc_compliance_text": "Charges comply with applicable FMC rules including 46 CFR 545.5.",
+    "cert_performance_did_not_cause": true,
+    "underlying_invoice_received_date": "2026-11-20"
+  }
+}

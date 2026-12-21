@@ -1,0 +1,11 @@
+{
+  "name": "sentinel-email-forwarder",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  "vars": {
+    "SENTINEL_INGEST_URL": "https://sentinel-gateway.acrn-vault.workers.dev/v1/ingest/email"
+  }
+  // Configure secrets via `wrangler secret put` (never commit real secrets):
+  // - INGEST_WEBHOOK_SECRET (must match Sentinel Gateway worker secret)
+  // - SENTINEL_TENANT_ID (optional RFC 4122 UUID)
+}
