@@ -86,7 +86,17 @@ jobs:
           fi
           echo "::endgroup::"
 
-          echo "::group::4. Lockfile policy (no package-lock.json)"
+          echo "::group::4. SUPABASE_SERVICE_ROLE_KEY inside Authorization: Bearer in workflows"
+          if grep -rniE "Authorization['\"]?[[:space:]]*[:=][[:space:]]*['\"\`]?Bearer[[:space:]]+[^#]*SUPABASE_SERVICE_ROLE_KEY" .github/workflows \
+            --exclude='ci.yml'; then
+            echo "::error::SUPABASE_SERVICE_ROLE_KEY must never be sent in an Authorization: Bearer header (use apikey-only for sb_secret_ keys)!"
+            FAIL=1
+          else
+            echo "PASS: No workflow sends SUPABASE_SERVICE_ROLE_KEY in an Authorization: Bearer header."
+          fi
+          echo "::endgroup::"
+
+          echo "::group::5. Lockfile policy (no package-lock.json)"
           LOCKFILES="$(find . -name 'package-lock.json' -not -path './.git/*' -not -path '*/node_modules/*')"
           if [ -n "$LOCKFILES" ]; then
             echo "$LOCKFILES"

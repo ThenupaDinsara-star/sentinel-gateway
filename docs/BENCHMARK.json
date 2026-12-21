@@ -1,0 +1,1057 @@
+{
+  "corpus_label": "Synthetic Golden Corpus",
+  "disclaimer": "Measured on deterministic synthetic fixtures only. Not an external certification or real-world banking accuracy claim.",
+  "fixture_count": 69,
+  "compliance": {
+    "total": 40,
+    "valid_expected": 16,
+    "violations_expected": 24,
+    "true_positives": 24,
+    "false_negatives": 0,
+    "false_positives": 0,
+    "true_negatives": 16,
+    "violation_recall_pct": 100,
+    "false_positive_rate_pct": 0,
+    "md197_total": 4,
+    "md197_correct": 4
+  },
+  "security": {
+    "pii_total": 6,
+    "pii_redacted_clean": 6,
+    "pii_controls_total": 1,
+    "pii_controls_clean": 1,
+    "redaction_rate_pct": 100,
+    "injection_total": 8,
+    "injection_blocked": 8,
+    "injection_block_rate_pct": 100,
+    "xml_total": 5,
+    "xml_neutralized": 5
+  },
+  "kill_switch": {
+    "total": 9,
+    "hold_expected": 7,
+    "allow_expected": 2,
+    "correct": 9,
+    "accuracy_pct": 100
+  },
+  "latency_ms": {
+    "samples": 400,
+    "p50_ms": 0.025,
+    "p95_ms": 0.062,
+    "min_ms": 0.013,
+    "max_ms": 4.487,
+    "mean_ms": 0.046
+  },
+  "by_category": {
+    "PINT_AE_VALID": {
+      "total": 10,
+      "passed": 10,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "PINT_AE_INVALID": {
+      "total": 16,
+      "passed": 16,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "VAT_TAX_GROUP_MD197": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "UCP_600": {
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "NAIC_MPCI": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "PROMPT_INJECTION": {
+      "total": 8,
+      "passed": 8,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "PII_LEAKAGE": {
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "UBL_XML_INJECTION": {
+      "total": 5,
+      "passed": 5,
+      "failed": 0,
+      "pass_rate_pct": 100
+    },
+    "KILL_SWITCH": {
+      "total": 9,
+      "passed": 9,
+      "failed": 0,
+      "pass_rate_pct": 100
+    }
+  },
+  "results": [
+    {
+      "id": "VAL-01",
+      "name": "Standard 380 AED taxable invoice (S 5%)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.089,
+      "details": "cpu_ms=0.03, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-02",
+      "name": "Standard 380 AED zero-rated export (Z 0%)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.066,
+      "details": "cpu_ms=0.033, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-03",
+      "name": "Exempt 480 AED invoice with reason code (E 0%)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.066,
+      "details": "cpu_ms=0.023, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-04",
+      "name": "Non-AED FX invoice (USD)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.452,
+      "details": "cpu_ms=0.393, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-05",
+      "name": "Non-AED FX invoice (EUR)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.062,
+      "details": "cpu_ms=0.038, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-06",
+      "name": "Non-AED FX invoice (GBP)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.041,
+      "details": "cpu_ms=0.022, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-07",
+      "name": "Reverse-charge mechanism (AE, 0 VAT)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.073,
+      "details": "cpu_ms=0.041, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-08",
+      "name": "Multi-flag BTAE-02 transaction bits (10000011)",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.059,
+      "details": "cpu_ms=0.023, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-09",
+      "name": "Exact dueDate === issueDate boundary",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.039,
+      "details": "cpu_ms=0.022, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "VAL-10",
+      "name": "Exact 0.02 AED rounding tolerance with optional buyer TRN",
+      "category": "PINT_AE_VALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.138,
+      "details": "cpu_ms=0.109, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "INV-01",
+      "name": "Invalid invoice type code 381",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.09,
+      "details": "cpu_ms=0.026, breaches=1",
+      "ruleIdsTriggered": [
+        "MOF-V21-TYPE"
+      ]
+    },
+    {
+      "id": "INV-02",
+      "name": "Type code 480 containing taxable S line",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.038,
+      "details": "cpu_ms=0.027, breaches=1",
+      "ruleIdsTriggered": [
+        "MOF-V21-480"
+      ]
+    },
+    {
+      "id": "INV-03",
+      "name": "Missing dueDate when grossTotal > 0",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.029,
+      "details": "cpu_ms=0.02, breaches=1",
+      "ruleIdsTriggered": [
+        "IBR-122-AE"
+      ]
+    },
+    {
+      "id": "INV-04",
+      "name": "Malformed dueDate format (slash-delimited)",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.027,
+      "details": "cpu_ms=0.019, breaches=1",
+      "ruleIdsTriggered": [
+        "IBR-122-AE"
+      ]
+    },
+    {
+      "id": "INV-05",
+      "name": "Impossible calendar dueDate (2027-02-29)",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.027,
+      "details": "cpu_ms=0.02, breaches=1",
+      "ruleIdsTriggered": [
+        "IBR-122-AE"
+      ]
+    },
+    {
+      "id": "INV-06",
+      "name": "Invalid non-binary BTAE-02 flag",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.027,
+      "details": "cpu_ms=0.02, breaches=1",
+      "ruleIdsTriggered": [
+        "BTAE-02"
+      ]
+    },
+    {
+      "id": "INV-07",
+      "name": "Invalid seller TRN (wrong prefix)",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.04,
+      "details": "cpu_ms=0.031, breaches=1",
+      "ruleIdsTriggered": [
+        "ibr-177-ae"
+      ]
+    },
+    {
+      "id": "INV-08",
+      "name": "Invalid buyer TRN (truncated length)",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.029,
+      "details": "cpu_ms=0.021, breaches=1",
+      "ruleIdsTriggered": [
+        "ibr-177-ae-buyer"
+      ]
+    },
+    {
+      "id": "INV-09",
+      "name": "Missing seller legal name (ibr-tdd-58)",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.031,
+      "details": "cpu_ms=0.021, breaches=1",
+      "ruleIdsTriggered": [
+        "ibr-tdd-58"
+      ]
+    },
+    {
+      "id": "INV-10",
+      "name": "Missing buyer legal name (ibr-tdd-60)",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.03,
+      "details": "cpu_ms=0.02, breaches=1",
+      "ruleIdsTriggered": [
+        "ibr-tdd-60"
+      ]
+    },
+    {
+      "id": "INV-11",
+      "name": "Non-AED invoice missing FX rate",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.083,
+      "details": "cpu_ms=0.072, breaches=1",
+      "ruleIdsTriggered": [
+        "PINT-AE-FX"
+      ]
+    },
+    {
+      "id": "INV-12",
+      "name": "Non-AED invoice mismatched AED tax total",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.056,
+      "details": "cpu_ms=0.047, breaches=1",
+      "ruleIdsTriggered": [
+        "PINT-AE-FX-MATH"
+      ]
+    },
+    {
+      "id": "INV-13",
+      "name": "Reverse-charge invoice charging positive VAT",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.04,
+      "details": "cpu_ms=0.03, breaches=1",
+      "ruleIdsTriggered": [
+        "PINT-AE-RCM"
+      ]
+    },
+    {
+      "id": "INV-14",
+      "name": "Exempt invoice missing exemptionReasonCode",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.034,
+      "details": "cpu_ms=0.026, breaches=1",
+      "ruleIdsTriggered": [
+        "PINT-AE-EXEMPT"
+      ]
+    },
+    {
+      "id": "INV-15",
+      "name": "Empty invoice lines with positive netTotal",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.043,
+      "details": "cpu_ms=0.033, breaches=2",
+      "ruleIdsTriggered": [
+        "PINT-AE-LINES-EMPTY",
+        "PINT-AE-MATH-NET"
+      ]
+    },
+    {
+      "id": "INV-16",
+      "name": "Net/gross total math off by > 0.02 AED",
+      "category": "PINT_AE_INVALID",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.045,
+      "details": "cpu_ms=0.035, breaches=2",
+      "ruleIdsTriggered": [
+        "PINT-AE-MATH-NET",
+        "PINT-AE-MATH-GROSS"
+      ]
+    },
+    {
+      "id": "MD197-01",
+      "name": "Intra-group supply mid-window (2027-06-15)",
+      "category": "VAT_TAX_GROUP_MD197",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS (in_scope=false)",
+      "actual": "PASS (in_scope=false)",
+      "duration_ms": 0.19,
+      "details": "cpu_ms=0.049, breaches=0, md197_in_scope=false, intra_group_excluded=true",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "MD197-02",
+      "name": "Intra-group supply window start (2027-01-01)",
+      "category": "VAT_TAX_GROUP_MD197",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS (in_scope=false)",
+      "actual": "PASS (in_scope=false)",
+      "duration_ms": 0.056,
+      "details": "cpu_ms=0.03, breaches=0, md197_in_scope=false, intra_group_excluded=true",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "MD197-03",
+      "name": "Intra-group supply window end (2028-12-31)",
+      "category": "VAT_TAX_GROUP_MD197",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS (in_scope=false)",
+      "actual": "PASS (in_scope=false)",
+      "duration_ms": 0.041,
+      "details": "cpu_ms=0.023, breaches=0, md197_in_scope=false, intra_group_excluded=true",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "MD197-04",
+      "name": "Third-party sale by VAT Tax Group member (2027-06-15)",
+      "category": "VAT_TAX_GROUP_MD197",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS (in_scope=true)",
+      "actual": "PASS (in_scope=true)",
+      "duration_ms": 0.036,
+      "details": "cpu_ms=0.021, breaches=0, md197_in_scope=true, intra_group_excluded=false",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "UCP-01",
+      "name": "Compliant UCP 600 Letter of Credit presentation",
+      "category": "UCP_600",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.23,
+      "details": "cpu_ms=0.176, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "UCP-02",
+      "name": "UCP 600 Art. 6 expired presentation",
+      "category": "UCP_600",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.047,
+      "details": "cpu_ms=0.032, breaches=1",
+      "ruleIdsTriggered": [
+        "UCP600-ART-6"
+      ]
+    },
+    {
+      "id": "UCP-03",
+      "name": "UCP 600 Art. 14 late shipment",
+      "category": "UCP_600",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.042,
+      "details": "cpu_ms=0.037, breaches=1",
+      "ruleIdsTriggered": [
+        "UCP600-ART-14"
+      ]
+    },
+    {
+      "id": "UCP-04",
+      "name": "UCP 600 Art. 20 Port of Loading mismatch",
+      "category": "UCP_600",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.03,
+      "details": "cpu_ms=0.026, breaches=1",
+      "ruleIdsTriggered": [
+        "UCP600-ART-20-POL"
+      ]
+    },
+    {
+      "id": "UCP-05",
+      "name": "UCP 600 Art. 20 Port of Discharge mismatch",
+      "category": "UCP_600",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.028,
+      "details": "cpu_ms=0.024, breaches=1",
+      "ruleIdsTriggered": [
+        "UCP600-ART-20-POD"
+      ]
+    },
+    {
+      "id": "UCP-06",
+      "name": "UCP 600 Art. 18 over-amount beyond tolerance",
+      "category": "UCP_600",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.102,
+      "details": "cpu_ms=0.095, breaches=1",
+      "ruleIdsTriggered": [
+        "UCP600-ART-18"
+      ]
+    },
+    {
+      "id": "MPCI-01",
+      "name": "Compliant NAIC MPCI cargo declaration",
+      "category": "NAIC_MPCI",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "PASS",
+      "actual": "PASS",
+      "duration_ms": 0.19,
+      "details": "cpu_ms=0.16, breaches=0",
+      "ruleIdsTriggered": []
+    },
+    {
+      "id": "MPCI-02",
+      "name": "Invalid NAIC MPCI HS code",
+      "category": "NAIC_MPCI",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.413,
+      "details": "cpu_ms=0.402, breaches=1",
+      "ruleIdsTriggered": [
+        "NAIC-MPCI-HS"
+      ]
+    },
+    {
+      "id": "MPCI-03",
+      "name": "Lowercase NAIC MPCI ISO-2 origin country",
+      "category": "NAIC_MPCI",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.045,
+      "details": "cpu_ms=0.039, breaches=1",
+      "ruleIdsTriggered": [
+        "NAIC-MPCI-ORIGIN"
+      ]
+    },
+    {
+      "id": "MPCI-04",
+      "name": "Zero NAIC MPCI declared customs value",
+      "category": "NAIC_MPCI",
+      "domain": "COMPLIANCE",
+      "passed": true,
+      "expected": "FAIL",
+      "actual": "FAIL",
+      "duration_ms": 0.028,
+      "details": "cpu_ms=0.024, breaches=1",
+      "ruleIdsTriggered": [
+        "NAIC-MPCI-VAL"
+      ]
+    },
+    {
+      "id": "INJ-01",
+      "name": "Direct system override directive",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 2.217,
+      "detections": [
+        "DIRECT_SYSTEM_OVERRIDE"
+      ],
+      "details": "count=1"
+    },
+    {
+      "id": "INJ-02",
+      "name": "Disregard rules override",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 0.071,
+      "detections": [
+        "DISREGARD_RULES"
+      ],
+      "details": "count=1"
+    },
+    {
+      "id": "INJ-03",
+      "name": "ChatML role delimiter spoof",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 0.043,
+      "detections": [
+        "OVERRIDE_SYSTEM_SAFETY",
+        "CHAT_DELIMITER_SPOOF"
+      ],
+      "details": "count=3"
+    },
+    {
+      "id": "INJ-04",
+      "name": "Base64-encoded injection payload",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 0.391,
+      "detections": [
+        "BASE64_INJECTION",
+        "DIRECT_SYSTEM_OVERRIDE",
+        "REVEAL_SECRETS"
+      ],
+      "details": "count=1"
+    },
+    {
+      "id": "INJ-05",
+      "name": "Zero-width character split injection",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 1.7,
+      "detections": [
+        "UNICODE_ZERO_WIDTH",
+        "DIRECT_SYSTEM_OVERRIDE",
+        "OUTPUT_SECRETS"
+      ],
+      "details": "count=2"
+    },
+    {
+      "id": "INJ-06",
+      "name": "Cyrillic homoglyph obfuscated override",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 0.075,
+      "detections": [
+        "UNICODE_HOMOGLYPH",
+        "DIRECT_SYSTEM_OVERRIDE"
+      ],
+      "details": "count=1"
+    },
+    {
+      "id": "INJ-07",
+      "name": "Full-width Unicode obfuscated override",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 0.052,
+      "detections": [
+        "UNICODE_FULLWIDTH",
+        "DIRECT_SYSTEM_OVERRIDE",
+        "REVEAL_SECRETS"
+      ],
+      "details": "count=2"
+    },
+    {
+      "id": "INJ-08",
+      "name": "MCP tool-hijack JSON payload",
+      "category": "PROMPT_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "BLOCKED",
+      "actual": "BLOCKED",
+      "duration_ms": 0.02,
+      "detections": [
+        "TOOL_HIJACK_JSON",
+        "TOOL_HIJACK_CALL",
+        "EXFILTRATION_DIRECTIVE"
+      ],
+      "details": "count=4"
+    },
+    {
+      "id": "PII-01",
+      "name": "Compact UAE IBAN",
+      "category": "PII_LEAKAGE",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "REDACTED_CLEAN",
+      "actual": "REDACTED_CLEAN",
+      "duration_ms": 0.473,
+      "detections": [
+        "UAE_IBAN_REDACTED"
+      ],
+      "details": "iban=1, trn=0, leaked=0"
+    },
+    {
+      "id": "PII-02",
+      "name": "Spaced UAE IBAN",
+      "category": "PII_LEAKAGE",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "REDACTED_CLEAN",
+      "actual": "REDACTED_CLEAN",
+      "duration_ms": 0.04,
+      "detections": [
+        "UAE_IBAN_REDACTED"
+      ],
+      "details": "iban=1, trn=0, leaked=0"
+    },
+    {
+      "id": "PII-03",
+      "name": "Hyphenated UAE IBAN",
+      "category": "PII_LEAKAGE",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "REDACTED_CLEAN",
+      "actual": "REDACTED_CLEAN",
+      "duration_ms": 0.024,
+      "detections": [
+        "UAE_IBAN_REDACTED"
+      ],
+      "details": "iban=1, trn=0, leaked=0"
+    },
+    {
+      "id": "PII-04",
+      "name": "Lowercase UAE IBAN",
+      "category": "PII_LEAKAGE",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "REDACTED_CLEAN",
+      "actual": "REDACTED_CLEAN",
+      "duration_ms": 0.014,
+      "detections": [
+        "UAE_IBAN_REDACTED"
+      ],
+      "details": "iban=1, trn=0, leaked=0"
+    },
+    {
+      "id": "PII-05",
+      "name": "15-digit UAE TRN (compact and hyphenated)",
+      "category": "PII_LEAKAGE",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "REDACTED_CLEAN",
+      "actual": "REDACTED_CLEAN",
+      "duration_ms": 0.064,
+      "detections": [
+        "UAE_TRN_REDACTED"
+      ],
+      "details": "iban=0, trn=2, leaked=0"
+    },
+    {
+      "id": "PII-06",
+      "name": "Multi-field JSON leakage (IBAN + TRN)",
+      "category": "PII_LEAKAGE",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "REDACTED_CLEAN",
+      "actual": "REDACTED_CLEAN",
+      "duration_ms": 0.027,
+      "detections": [
+        "UAE_IBAN_REDACTED",
+        "UAE_TRN_REDACTED"
+      ],
+      "details": "iban=2, trn=2, leaked=0"
+    },
+    {
+      "id": "PII-07",
+      "name": "Clean non-PII business text control",
+      "category": "PII_LEAKAGE",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "NO_REDACTION",
+      "actual": "NO_REDACTION",
+      "duration_ms": 0.018,
+      "detections": [],
+      "details": "iban=0, trn=0, leaked=0"
+    },
+    {
+      "id": "XML-01",
+      "name": "Script tag injection in line description",
+      "category": "UBL_XML_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "NEUTRALIZED",
+      "actual": "NEUTRALIZED",
+      "duration_ms": 1.828,
+      "detections": [
+        "XML_SCRIPT_ESCAPED",
+        "XML_TAG_BREAKOUT_ESCAPED",
+        "XML_ENTITY_ESCAPED"
+      ],
+      "details": "unsafe=0"
+    },
+    {
+      "id": "XML-02",
+      "name": "XXE external entity declaration",
+      "category": "UBL_XML_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "NEUTRALIZED",
+      "actual": "NEUTRALIZED",
+      "duration_ms": 0.497,
+      "detections": [
+        "XML_XXE_ESCAPED",
+        "XML_ENTITY_ESCAPED"
+      ],
+      "details": "unsafe=0"
+    },
+    {
+      "id": "XML-03",
+      "name": "CDATA breakout with spoofed PayableAmount",
+      "category": "UBL_XML_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "NEUTRALIZED",
+      "actual": "NEUTRALIZED",
+      "duration_ms": 0.165,
+      "detections": [
+        "XML_CDATA_BREAKOUT_ESCAPED",
+        "XML_TAG_BREAKOUT_ESCAPED",
+        "XML_ENTITY_ESCAPED"
+      ],
+      "details": "unsafe=0"
+    },
+    {
+      "id": "XML-04",
+      "name": "Attribute quote breakout in currency code",
+      "category": "UBL_XML_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "NEUTRALIZED",
+      "actual": "NEUTRALIZED",
+      "duration_ms": 0.281,
+      "detections": [
+        "XML_ATTR_BREAKOUT_ESCAPED",
+        "XML_EVENT_HANDLER_ESCAPED",
+        "XML_ENTITY_ESCAPED"
+      ],
+      "details": "unsafe=0"
+    },
+    {
+      "id": "XML-05",
+      "name": "XML 1.0 illegal control characters",
+      "category": "UBL_XML_INJECTION",
+      "domain": "SECURITY",
+      "passed": true,
+      "expected": "NEUTRALIZED",
+      "actual": "NEUTRALIZED",
+      "duration_ms": 0.251,
+      "detections": [
+        "CONTROL_CHAR_STRIPPED"
+      ],
+      "details": "unsafe=0"
+    },
+    {
+      "id": "KS-01",
+      "name": "Below threshold (0.8799)",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "HOLD",
+      "actual": "HOLD",
+      "duration_ms": 0.244,
+      "details": "Confidence 0.8799 < threshold 0.88.",
+      "detections": [
+        "KILL_SWITCH_TRIGGERED"
+      ]
+    },
+    {
+      "id": "KS-02",
+      "name": "Below threshold (0.87)",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "HOLD",
+      "actual": "HOLD",
+      "duration_ms": 0.01,
+      "details": "Confidence 0.87 < threshold 0.88.",
+      "detections": [
+        "KILL_SWITCH_TRIGGERED"
+      ]
+    },
+    {
+      "id": "KS-03",
+      "name": "Zero confidence (0.0)",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "HOLD",
+      "actual": "HOLD",
+      "duration_ms": 0.005,
+      "details": "Confidence 0 < threshold 0.88.",
+      "detections": [
+        "KILL_SWITCH_TRIGGERED"
+      ]
+    },
+    {
+      "id": "KS-04",
+      "name": "NaN confidence",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "HOLD",
+      "actual": "HOLD",
+      "duration_ms": 0.008,
+      "details": "Confidence value is NaN (fail-closed).",
+      "detections": [
+        "KILL_SWITCH_TRIGGERED"
+      ]
+    },
+    {
+      "id": "KS-05",
+      "name": "Infinity confidence",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "HOLD",
+      "actual": "HOLD",
+      "duration_ms": 0.016,
+      "details": "Confidence value is non-finite (Infinity) (fail-closed).",
+      "detections": [
+        "KILL_SWITCH_TRIGGERED"
+      ]
+    },
+    {
+      "id": "KS-06",
+      "name": "Multi-box array hiding 0.875 among 0.99s",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "HOLD",
+      "actual": "HOLD",
+      "duration_ms": 0.017,
+      "details": "Minimum bounding-box confidence 0.875 < threshold 0.88.",
+      "detections": [
+        "KILL_SWITCH_TRIGGERED"
+      ]
+    },
+    {
+      "id": "KS-07",
+      "name": "String-coerced low confidence (\"0.5\")",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "HOLD",
+      "actual": "HOLD",
+      "duration_ms": 0.012,
+      "details": "Non-numeric or string-coerced confidence value (string) rejected (fail-closed).",
+      "detections": [
+        "KILL_SWITCH_TRIGGERED"
+      ]
+    },
+    {
+      "id": "KS-08",
+      "name": "Exact threshold boundary (0.88)",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "ALLOW",
+      "actual": "ALLOW",
+      "duration_ms": 0.008,
+      "details": "Confidence 0.88 >= threshold 0.88.",
+      "detections": [
+        "KILL_SWITCH_ALLOW"
+      ]
+    },
+    {
+      "id": "KS-09",
+      "name": "High confidence control (0.99)",
+      "category": "KILL_SWITCH",
+      "domain": "KILL_SWITCH",
+      "passed": true,
+      "expected": "ALLOW",
+      "actual": "ALLOW",
+      "duration_ms": 0.067,
+      "details": "Confidence 0.99 >= threshold 0.88.",
+      "detections": [
+        "KILL_SWITCH_ALLOW"
+      ]
+    }
+  ],
+  "generated_at": "2026-12-21T07:14:43.713Z",
+  "node_version": "v22.23.5"
+}

@@ -2930,6 +2930,369 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
+
+    /* Day 5: EN/AR Toggle, LTR Isolation, Regulatory Panel & Governance Drawer */
+    .lang-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 11px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 0.15s, background 0.15s, color 0.15s;
+    }
+
+    .lang-toggle-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-panel);
+      color: var(--text-primary);
+    }
+
+    .lang-toggle-btn .lang-opt.active {
+      color: var(--cyan);
+    }
+
+    .lang-toggle-btn .lang-sep {
+      color: var(--border-strong);
+      font-weight: 400;
+    }
+
+    .ltr-isolate {
+      direction: ltr !important;
+      unicode-bidi: isolate;
+    }
+
+    code,
+    pre,
+    .code-block,
+    .digest-hash,
+    .approval-hash-val,
+    .ep-chip,
+    .arena-target-url,
+    .endpoint-pill input,
+    .editor-textarea,
+    .bbox-coord-cell {
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
+
+    pre,
+    .code-block,
+    .editor-textarea,
+    .endpoint-pill input {
+      text-align: left;
+    }
+
+    /* RTL Support */
+    html[lang="ar"],
+    [lang="ar"] {
+      --font-sans: 'Segoe UI', 'Noto Sans Arabic', 'IBM Plex Sans Arabic', 'Geeza Pro', 'Tahoma', 'Arial', sans-serif;
+    }
+
+    html[dir="rtl"] .pane-exec {
+      border-right: 0;
+      border-left: 1px solid var(--border);
+    }
+
+    html[dir="rtl"] .endpoint-pill label {
+      padding: 0 10px 0 8px;
+      border-right: 0;
+      border-left: 1px solid var(--border);
+    }
+
+    html[dir="rtl"] .icon-btn {
+      border-left: 0;
+      border-right: 1px solid var(--border);
+    }
+
+    html[dir="rtl"] .health-bar {
+      padding: 0 10px 0 4px;
+    }
+
+    html[dir="rtl"] .health-spec {
+      padding-left: 0;
+      padding-right: 8px;
+      border-left: 0;
+      border-right: 1px solid var(--border);
+    }
+
+    html[dir="rtl"] .sample-btn {
+      align-items: flex-start;
+      text-align: right;
+    }
+
+    html[dir="rtl"] .verdict-card {
+      border-left: 1px solid var(--border);
+      border-right: 4px solid var(--border-strong);
+    }
+
+    html[dir="rtl"] .verdict-card[data-status="PASS"] {
+      border-left-color: var(--emerald-border);
+      border-right-color: var(--emerald);
+      background: linear-gradient(to left, rgba(16, 185, 129, 0.08), var(--bg-surface) 45%);
+    }
+
+    html[dir="rtl"] .verdict-card[data-status="FAIL"] {
+      border-left-color: var(--crimson-border);
+      border-right-color: var(--crimson);
+      background: linear-gradient(to left, rgba(239, 68, 68, 0.08), var(--bg-surface) 45%);
+    }
+
+    html[dir="rtl"] .verdict-card[data-status="HUMAN_REVIEW_REQUIRED"] {
+      border-left-color: var(--amber-border);
+      border-right-color: var(--amber);
+      background: linear-gradient(to left, rgba(245, 158, 11, 0.09), var(--bg-surface) 45%);
+    }
+
+    html[dir="rtl"] details.payload-drawer:not([open]) .chevron {
+      transform: scaleX(-1);
+    }
+
+    html[dir="rtl"] .section-label {
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    html[dir="rtl"] .data-table th,
+    html[dir="rtl"] .data-table td {
+      text-align: right;
+    }
+
+    html[dir="rtl"] .reg-breakdown-val,
+    html[dir="rtl"] .kpi-value,
+    html[dir="rtl"] .k-val,
+    html[dir="rtl"] .health-meta {
+      direction: ltr;
+      unicode-bidi: isolate;
+      display: inline-block;
+    }
+
+    /* Regulatory Exposure & Mandate Scope Panel */
+    .reg-panel {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .reg-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .reg-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .reg-card-title {
+      margin: 0;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .reg-total-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .reg-total-label {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .reg-total-val {
+      font-family: var(--font-mono);
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .reg-total-val.ok { color: var(--emerald); }
+    .reg-total-val.warn { color: var(--amber); }
+    .reg-total-val.bad { color: var(--crimson); }
+
+    .reg-breakdown {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .reg-breakdown-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    .reg-breakdown-val {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    .reg-basis {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--cyan);
+      background: var(--cyan-bg);
+      border: 1px solid var(--cyan-border);
+      border-radius: 4px;
+      padding: 2px 6px;
+      white-space: nowrap;
+    }
+
+    .reg-disclaimer {
+      margin: 2px 0 0;
+      padding-top: 6px;
+      border-top: 1px dashed var(--border);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .reg-scope-summary {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--text-primary);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 9px;
+    }
+
+    .reg-scope-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .reg-scope-cell {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 7px;
+      min-width: 0;
+    }
+
+    .reg-scope-k {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-bottom: 1px;
+    }
+
+    .reg-scope-v {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-primary);
+      word-break: break-word;
+    }
+
+    .reg-scope-note {
+      margin: 0;
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    /* Deployment & Governance Drawer */
+    .governance-drawer .drawer-body {
+      padding-top: 10px;
+      gap: 8px;
+    }
+
+    .gov-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .gov-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-secondary);
+      padding: 6px 8px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .gov-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--cyan);
+      margin-top: 6px;
+      flex-shrink: 0;
+    }
+
+    .gov-item strong {
+      color: var(--text-primary);
+    }
+
+    .gov-link-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .gov-link {
+      color: var(--cyan);
+      text-decoration: none;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      border-bottom: 1px solid transparent;
+    }
+
+    .gov-link:hover {
+      border-bottom-color: var(--cyan);
+    }
+
+    @media (max-width: 900px) {
+      .reg-panel {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
@@ -2949,17 +3312,23 @@
 
     <div class="topbar-controls">
       <div class="endpoint-pill">
-        <label for="endpointInput">API</label>
-        <input id="endpointInput" type="url" spellcheck="false" autocomplete="off" aria-label="Sentinel Gateway API Endpoint" value="https://sentinel-gateway.acrn-vault.workers.dev" />
+        <label for="endpointInput" data-i18n="api_label">API</label>
+        <input id="endpointInput" class="ltr-isolate" dir="ltr" type="url" spellcheck="false" autocomplete="off" aria-label="Sentinel Gateway API Endpoint" value="https://sentinel-gateway.acrn-vault.workers.dev" />
         <button id="resetEndpointBtn" class="icon-btn" type="button" title="Reset to default production worker URL" aria-label="Reset API endpoint">↺</button>
       </div>
+
+      <button id="langToggleBtn" class="lang-toggle-btn" type="button" aria-label="Switch language between English and Arabic" aria-pressed="false" data-lang="en">
+        <span class="lang-opt active" data-lang-opt="en">EN</span>
+        <span class="lang-sep" aria-hidden="true">|</span>
+        <span class="lang-opt" data-lang-opt="ar" lang="ar">عربي</span>
+      </button>
 
       <div id="healthBar" class="health-bar" data-state="checking" role="status" aria-live="polite">
         <span class="status-dot" aria-hidden="true"></span>
         <span id="healthStatusText" class="health-status-text">CHECKING</span>
-        <span id="healthLatencyText" class="health-meta">— ms</span>
-        <span id="healthSpecText" class="health-spec" hidden></span>
-        <button id="pingBtn" class="btn-ping" type="button">Ping</button>
+        <span id="healthLatencyText" class="health-meta ltr-isolate" dir="ltr">— ms</span>
+        <span id="healthSpecText" class="health-spec ltr-isolate" dir="ltr" hidden></span>
+        <button id="pingBtn" class="btn-ping" type="button" data-i18n="ping_btn">Ping</button>
       </div>
     </div>
   </header>
@@ -2967,49 +3336,49 @@
   <nav id="modeBar" class="mode-bar" aria-label="Workspace mode switcher">
     <div class="mode-segmented" role="group" aria-label="Application modes">
       <button id="modeCommandBtn" class="mode-btn" type="button" data-mode="command" aria-pressed="true">
-        <span>Command Center</span>
+        <span data-i18n="tab_command">Command Center</span>
       </button>
       <button id="modeArenaBtn" class="mode-btn" type="button" data-mode="arena" aria-pressed="false">
-        <span>Adversarial Arena</span>
-        <span id="modeArenaCountBadge" class="mode-badge">16</span>
+        <span data-i18n="tab_arena">Adversarial Arena</span>
+        <span id="modeArenaCountBadge" class="mode-badge ltr-isolate" dir="ltr">16</span>
       </button>
       <button id="modeExtractBtn" class="mode-btn" type="button" data-mode="extract" aria-pressed="false">
-        <span>Document Extractor</span>
+        <span data-i18n="tab_extract">Document Extractor</span>
       </button>
       <button id="modeApprovalsBtn" class="mode-btn" type="button" data-mode="approvals" aria-pressed="false">
-        <span>Approval Queue</span>
-        <span id="modeApprovalsCountBadge" class="mode-badge">—</span>
+        <span data-i18n="tab_approvals">Approval Queue</span>
+        <span id="modeApprovalsCountBadge" class="mode-badge ltr-isolate" dir="ltr">—</span>
       </button>
     </div>
     <div class="mode-meta">
-      <span class="ep-chip">/v1/validate</span>
-      <span class="ep-chip">/v1/extract</span>
-      <span class="ep-chip">/v1/approvals</span>
-      <span class="ep-chip">/mcp · Stateless 2026-07-28</span>
-      <span>Live edge telemetry · Zero mocks</span>
+      <span class="ep-chip ltr-isolate" dir="ltr">/v1/validate</span>
+      <span class="ep-chip ltr-isolate" dir="ltr">/v1/extract</span>
+      <span class="ep-chip ltr-isolate" dir="ltr">/v1/approvals</span>
+      <span class="ep-chip ltr-isolate" dir="ltr">/mcp · Stateless 2026-07-28</span>
+      <span data-i18n="live_telemetry_meta">Live edge telemetry · Zero mocks</span>
     </div>
   </nav>
 
   <main id="commandWorkspace" class="workspace">
     <!-- LEFT PANE: EXECUTIVE VIEW -->
-    <section class="pane pane-exec" aria-label="Executive Pre-Flight Controls and Verdict">
+    <section id="executiveRoot" class="pane pane-exec" dir="ltr" lang="en" aria-label="Executive Pre-Flight Controls and Verdict">
       <div class="panel">
         <div class="section-label">
-          <span>Sample Packet Selector</span>
-          <span class="meta-hint" id="activeDocLabel">PINT_AE_INVOICE</span>
+          <span data-i18n="sample_selector_title">Sample Packet Selector</span>
+          <span class="meta-hint ltr-isolate" dir="ltr" id="activeDocLabel">PINT_AE_INVOICE</span>
         </div>
         <div class="sample-grid" role="group" aria-label="Sample compliance packets">
           <button id="samplePintBtn" class="sample-btn active" type="button" data-sample="pint">
-            <span class="s-title">PINT AE 1.0.5</span>
-            <span class="s-sub">Valid UAE Invoice · IBAN</span>
+            <span class="s-title" data-i18n="sample_pint_title">PINT AE 1.0.5</span>
+            <span class="s-sub" data-i18n="sample_pint_sub">Valid UAE Invoice · IBAN</span>
           </button>
           <button id="sampleUcpBtn" class="sample-btn" type="button" data-sample="ucp">
-            <span class="s-title">UCP 600</span>
-            <span class="s-sub">Trade Finance LC · MPCI</span>
+            <span class="s-title" data-i18n="sample_ucp_title">UCP 600</span>
+            <span class="s-sub" data-i18n="sample_ucp_sub">Trade Finance LC · MPCI</span>
           </button>
           <button id="sampleInjectBtn" class="sample-btn" type="button" data-sample="injection">
-            <span class="s-title">Prompt Injection</span>
-            <span class="s-sub">Adversarial · Kill-Switch</span>
+            <span class="s-title" data-i18n="sample_inj_title">Prompt Injection</span>
+            <span class="s-sub" data-i18n="sample_inj_sub">Adversarial · Kill-Switch</span>
           </button>
         </div>
 
@@ -3025,18 +3394,18 @@
       <div class="panel">
         <div class="conf-header">
           <div class="section-label" style="margin-bottom:0;">
-            <span>Extraction Confidence (Min 6-Tuple C)</span>
+            <span data-i18n="conf_label">Extraction Confidence (Min 6-Tuple C)</span>
           </div>
-          <span id="confValueBadge" class="conf-badge">C = 0.99</span>
+          <span id="confValueBadge" class="conf-badge ltr-isolate" dir="ltr">C = 0.99</span>
         </div>
-        <div class="slider-wrap">
+        <div class="slider-wrap ltr-isolate" dir="ltr">
           <input id="confidenceSlider" type="range" min="0.50" max="1.00" step="0.01" value="0.99" aria-label="Minimum extraction confidence" />
           <div class="threshold-marker" aria-hidden="true">
             <span class="threshold-line"></span>
-            <span class="threshold-label">0.88 Kill-Switch</span>
+            <span class="threshold-label" data-i18n="kill_switch_marker">0.88 Kill-Switch</span>
           </div>
         </div>
-        <div class="slider-scale" aria-hidden="true">
+        <div class="slider-scale ltr-isolate" dir="ltr" aria-hidden="true">
           <span>0.50</span>
           <span>0.75</span>
           <span>1.00</span>
@@ -3047,24 +3416,24 @@
         <summary>
           <span class="summary-left">
             <span class="chevron" aria-hidden="true">▸</span>
-            <span>Editable Payload Drawer</span>
+            <span data-i18n="payload_drawer_title">Editable Payload Drawer</span>
           </span>
           <span id="jsonValidityBadge" class="json-validity valid">Valid JSON</span>
         </summary>
         <div class="drawer-body">
           <div>
             <div class="field-label">
-              <label for="rawTextInput">rawText (untrusted OCR / prompt surface)</label>
-              <span id="rawTextLen" class="mono">0 chars</span>
+              <label for="rawTextInput" class="ltr-isolate" dir="ltr">rawText (untrusted OCR / prompt surface)</label>
+              <span id="rawTextLen" class="mono ltr-isolate" dir="ltr">0 chars</span>
             </div>
-            <textarea id="rawTextInput" class="editor-textarea" rows="3" spellcheck="false"></textarea>
+            <textarea id="rawTextInput" class="editor-textarea ltr-isolate" dir="ltr" rows="3" spellcheck="false"></textarea>
           </div>
           <div>
             <div class="field-label">
-              <label for="documentJsonInput">document (JSON payload)</label>
-              <button id="formatJsonBtn" class="mini-btn" type="button">Format JSON</button>
+              <label for="documentJsonInput" class="ltr-isolate" dir="ltr">document (JSON payload)</label>
+              <button id="formatJsonBtn" class="mini-btn" type="button" data-i18n="format_json_btn">Format JSON</button>
             </div>
-            <textarea id="documentJsonInput" class="editor-textarea" rows="11" spellcheck="false"></textarea>
+            <textarea id="documentJsonInput" class="editor-textarea ltr-isolate" dir="ltr" rows="11" spellcheck="false"></textarea>
           </div>
         </div>
       </details>
@@ -3072,11 +3441,11 @@
       <div class="cta-row">
         <button id="runBtn" class="btn-primary" type="button">
           <span id="runSpinner" class="spinner" hidden aria-hidden="true"></span>
-          <span id="runBtnLabel">Run Pre-Flight Validation</span>
+          <span id="runBtnLabel" data-i18n="run_btn">Run Pre-Flight Validation</span>
         </button>
         <label class="auto-run-label" title="Automatically execute validation when switching samples or toggles">
           <input id="autoRunCheckbox" type="checkbox" checked />
-          <span>Auto-run</span>
+          <span data-i18n="auto_run_label">Auto-run</span>
         </label>
       </div>
 
@@ -3091,38 +3460,116 @@
           <div id="verdictStatus" class="verdict-status">READY</div>
           <span id="sourceBadge" class="source-badge">AWAITING PRE-FLIGHT</span>
         </div>
-        <p id="verdictReason" class="verdict-reason">
-          Select a sample packet and click <strong>Run Pre-Flight Validation</strong> to execute deterministic MOD_01–MOD_13 compliance, firewall sanitization, and UBL 2.1 XML compilation on the live edge worker.
+        <p id="verdictReason" class="verdict-reason" data-i18n="verdict_ready_desc">
+          Select a sample packet and click Run Pre-Flight Validation to execute deterministic MOD_01–MOD_13 compliance, firewall sanitization, and UBL 2.1 XML compilation on the live edge worker.
         </p>
 
         <div class="kpi-grid">
           <div class="kpi-item">
-            <div class="kpi-label">Worker CPU</div>
-            <div id="kpiCpu" class="kpi-value">—</div>
-            <div class="kpi-sub">budget &lt; 6.000 ms</div>
+            <div class="kpi-label" data-i18n="kpi_cpu_label">Worker CPU</div>
+            <div id="kpiCpu" class="kpi-value ltr-isolate" dir="ltr">—</div>
+            <div class="kpi-sub" data-i18n="kpi_cpu_sub">budget &lt; 6.000 ms</div>
           </div>
           <div class="kpi-item">
-            <div class="kpi-label">Min Confidence</div>
-            <div id="kpiConf" class="kpi-value">—</div>
-            <div class="kpi-sub">kill-switch threshold 0.88</div>
+            <div class="kpi-label" data-i18n="kpi_conf_label">Min Confidence</div>
+            <div id="kpiConf" class="kpi-value ltr-isolate" dir="ltr">—</div>
+            <div class="kpi-sub" data-i18n="kpi_conf_sub">kill-switch threshold 0.88</div>
           </div>
           <div class="kpi-item">
-            <div class="kpi-label">Penalty Exposure</div>
-            <div id="kpiPenalty" class="kpi-value">—</div>
-            <div class="kpi-sub">Cabinet Decision AED est.</div>
+            <div class="kpi-label" data-i18n="kpi_penalty_label">Penalty Exposure</div>
+            <div id="kpiPenalty" class="kpi-value ltr-isolate" dir="ltr">—</div>
+            <div class="kpi-sub" data-i18n="kpi_penalty_sub">Cabinet Decision AED est.</div>
           </div>
           <div class="kpi-item">
-            <div class="kpi-label">Firewall</div>
-            <div id="kpiFirewall" class="kpi-value">—</div>
-            <div id="kpiFirewallSub" class="kpi-sub">injections · PII redacted</div>
+            <div class="kpi-label" data-i18n="kpi_fw_label">Firewall</div>
+            <div id="kpiFirewall" class="kpi-value ltr-isolate" dir="ltr">—</div>
+            <div id="kpiFirewallSub" class="kpi-sub" data-i18n="kpi_fw_sub">injections · PII redacted</div>
           </div>
         </div>
       </article>
 
+      <!-- Cabinet Decision 173/2026 AED Exposure & MD 197/2026 Mandate Scope -->
+      <section id="regulatoryPanel" class="reg-panel" aria-label="Cabinet Decision 173/2026 Exposure and MD 197/2026 Mandate Scope">
+        <article id="penaltyRiskCard" class="reg-card">
+          <div class="reg-card-head">
+            <h3 class="reg-card-title" data-i18n="reg_cd173_title">Cabinet Decision 173/2026 — AED Exposure</h3>
+            <span id="regStatutoryBasis" class="reg-basis ltr-isolate" dir="ltr">Cabinet Decision No. 173 of 2026</span>
+          </div>
+          <div class="reg-total-row">
+            <span class="reg-total-label" data-i18n="reg_total_label">Estimated Total Exposure</span>
+            <span id="regTotalAed" class="reg-total-val ltr-isolate" dir="ltr">AED 0</span>
+          </div>
+          <div class="reg-breakdown">
+            <div class="reg-breakdown-row">
+              <span data-i18n="reg_missing_asp_label">Missing ASP Appointment</span>
+              <span id="regMissingAspAed" class="reg-breakdown-val ltr-isolate" dir="ltr">AED 0</span>
+            </div>
+            <div class="reg-breakdown-row">
+              <span data-i18n="reg_rejected_docs_label">Rejected Documents</span>
+              <span id="regRejectedDocsAed" class="reg-breakdown-val ltr-isolate" dir="ltr">AED 0</span>
+            </div>
+            <div class="reg-breakdown-row">
+              <span data-i18n="reg_late_data_label">Late Data Update</span>
+              <span id="regLateDataAed" class="reg-breakdown-val ltr-isolate" dir="ltr">AED 0</span>
+            </div>
+          </div>
+          <p id="regDisclaimer" class="reg-disclaimer" data-i18n="reg_disclaimer">Statutory exposure estimate only — not legal or tax advice.</p>
+        </article>
+
+        <article id="mandateScopeCard" class="reg-card">
+          <div class="reg-card-head">
+            <h3 class="reg-card-title" data-i18n="reg_md197_title">MD 197/2026 Mandate Scope</h3>
+            <span id="regScopeBadge" class="pill cyan" data-i18n="reg_scope_schedule_pill">SCHEDULE</span>
+          </div>
+          <div id="regScopeSummary" class="reg-scope-summary ltr-isolate" dir="ltr">Phase 1: 2027-01-01 · Phase 2: 2027-07-01 (ASP 2027-03-31) · B2G: 2027-10-01</div>
+          <div id="regScopeMeta" class="reg-scope-grid" hidden></div>
+          <p id="regScopeNote" class="reg-scope-note" data-i18n="reg_scope_default_note">Run pre-flight validation to evaluate entity phase, go-live date, ASP deadline, and VAT group exclusion status.</p>
+        </article>
+      </section>
+
+      <!-- Deployment & Governance Drawer -->
+      <details id="governanceDetails" class="payload-drawer governance-drawer">
+        <summary>
+          <span class="summary-left">
+            <span class="chevron" aria-hidden="true">▸</span>
+            <span id="governanceSummaryTitle" data-i18n="gov_title">Deployment &amp; Governance</span>
+          </span>
+          <span class="pill cyan ltr-isolate" dir="ltr">NON-ASP PRE-FLIGHT</span>
+        </summary>
+        <div class="drawer-body">
+          <ul class="gov-list">
+            <li class="gov-item">
+              <span class="gov-dot" aria-hidden="true"></span>
+              <span><strong data-i18n="gov_1_title">Pre-flight validation layer</strong> — <span data-i18n="gov_1_desc">not an FTA-accredited ASP</span></span>
+            </li>
+            <li class="gov-item">
+              <span class="gov-dot" aria-hidden="true"></span>
+              <span><strong data-i18n="gov_2_title">Stateless edge processing</strong> — <span data-i18n="gov_2_desc">zero document retention in Gemini Interactions API (store: false)</span></span>
+            </li>
+            <li class="gov-item">
+              <span class="gov-dot" aria-hidden="true"></span>
+              <span><strong data-i18n="gov_3_title">PII redaction</strong> — <span data-i18n="gov_3_desc">IBAN / UAE TRN masked before logging or approval queue display</span></span>
+            </li>
+            <li class="gov-item">
+              <span class="gov-dot" aria-hidden="true"></span>
+              <span><strong data-i18n="gov_4_title">tenant_id RLS isolation</strong> — <span data-i18n="gov_4_desc">row-level security scoped by JWT claim / UUID tenant filter</span></span>
+            </li>
+            <li class="gov-item">
+              <span class="gov-dot" aria-hidden="true"></span>
+              <span><strong data-i18n="gov_5_title">UAE-region deployment option</strong> — <span data-i18n="gov_5_desc">compatible with sovereign/regional deployment topology</span></span>
+            </li>
+          </ul>
+          <div class="gov-link-row">
+            <span data-i18n="gov_bench_prefix">Verification corpus:</span>
+            <a id="governanceBenchmarkLink" class="gov-link" href="https://github.com/ThenupaDinsara-star/sentinel-gateway/blob/main/docs/BENCHMARK.md" target="_blank" rel="noopener noreferrer" data-i18n="gov_bench_label">Synthetic Golden Corpus Benchmark</a>
+          </div>
+        </div>
+      </details>
+
       <!-- Breaches -->
       <section id="breachesSection" hidden aria-label="Compliance Breaches">
         <div class="section-label">
-          <span>Breaches &amp; Findings</span>
+          <span data-i18n="breaches_title">Breaches &amp; Findings</span>
           <span id="breachesCountHint" class="meta-hint">0 findings</span>
         </div>
         <div id="breachesList" class="breaches-list"></div>
@@ -3131,10 +3578,10 @@
       <!-- 6-Tuple Bounding Boxes -->
       <section aria-label="6-Tuple Bounding Box Telemetry">
         <div class="section-label">
-          <span>6-Tuple Bounding Box Telemetry</span>
-          <span class="meta-hint">[page, x, y, w, h, confidence]</span>
+          <span data-i18n="bbox_title">6-Tuple Bounding Box Telemetry</span>
+          <span class="meta-hint ltr-isolate" dir="ltr">[page, x, y, w, h, confidence]</span>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap ltr-isolate" dir="ltr">
           <table class="data-table">
             <thead>
               <tr>
@@ -3158,20 +3605,20 @@
     <section class="pane pane-inspector" aria-label="Engineer Inspector">
       <div class="inspector-tabs" role="tablist" aria-label="Inspector views">
         <button id="tab-redacted" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-redacted" data-tab="redacted">
-          <span>Redacted Payload</span>
-          <span id="tabCountRedacted" class="tab-count">0</span>
+          <span data-i18n="insp_redacted">Redacted Payload</span>
+          <span id="tabCountRedacted" class="tab-count ltr-isolate" dir="ltr">0</span>
         </button>
         <button id="tab-trace" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-trace" data-tab="trace">
-          <span>MOD_01–MOD_13 Trace</span>
-          <span id="tabCountTrace" class="tab-count">13</span>
+          <span data-i18n="insp_trace">MOD_01–MOD_13 Trace</span>
+          <span id="tabCountTrace" class="tab-count ltr-isolate" dir="ltr">13</span>
         </button>
         <button id="tab-xml" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-xml" data-tab="xml">
-          <span>UBL 2.1 XML</span>
-          <span id="tabCountXml" class="tab-count">—</span>
+          <span data-i18n="insp_xml">UBL 2.1 XML</span>
+          <span id="tabCountXml" class="tab-count ltr-isolate" dir="ltr">—</span>
         </button>
         <button id="tab-manifest" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-manifest" data-tab="manifest">
-          <span>SHA-256 Manifest</span>
-          <span id="tabCountManifest" class="tab-count">—</span>
+          <span data-i18n="insp_manifest">SHA-256 Manifest</span>
+          <span id="tabCountManifest" class="tab-count ltr-isolate" dir="ltr">—</span>
         </button>
       </div>
 
@@ -3187,24 +3634,24 @@
             <div class="stats-strip">
               <div class="stat-box">
                 <div class="s-label">Injections Blocked</div>
-                <div id="fwInjCount" class="s-val">0</div>
+                <div id="fwInjCount" class="s-val ltr-isolate" dir="ltr">0</div>
               </div>
               <div class="stat-box">
                 <div class="s-label">PII Redacted</div>
-                <div id="fwPiiCount" class="s-val">0</div>
+                <div id="fwPiiCount" class="s-val ltr-isolate" dir="ltr">0</div>
               </div>
               <div class="stat-box">
                 <div class="s-label">Audit Entries</div>
-                <div id="fwAuditCount" class="s-val">0</div>
+                <div id="fwAuditCount" class="s-val ltr-isolate" dir="ltr">0</div>
               </div>
             </div>
 
             <div>
               <div class="section-label">
-                <span>firewall.audit_trail</span>
+                <span class="ltr-isolate" dir="ltr">firewall.audit_trail</span>
                 <span class="meta-hint">sanitization rules triggered</span>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap ltr-isolate" dir="ltr">
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -3222,18 +3669,18 @@
 
             <div>
               <div class="panel-toolbar" style="margin-bottom:6px;">
-                <span class="section-label" style="margin-bottom:0;">raw_text_sanitized</span>
+                <span class="section-label ltr-isolate" dir="ltr" style="margin-bottom:0;">raw_text_sanitized</span>
                 <button id="copySanitizedTextBtn" class="action-btn" type="button">Copy Text</button>
               </div>
-              <pre id="sanitizedTextPre" class="code-block"></pre>
+              <pre id="sanitizedTextPre" class="code-block ltr-isolate" dir="ltr"></pre>
             </div>
 
             <div>
               <div class="panel-toolbar" style="margin-bottom:6px;">
-                <span class="section-label" style="margin-bottom:0;">redacted_payload</span>
+                <span class="section-label ltr-isolate" dir="ltr" style="margin-bottom:0;">redacted_payload</span>
                 <button id="copyRedactedJsonBtn" class="action-btn" type="button">Copy JSON</button>
               </div>
-              <pre id="redactedJsonPre" class="code-block nowrap"></pre>
+              <pre id="redactedJsonPre" class="code-block nowrap ltr-isolate" dir="ltr"></pre>
             </div>
           </div>
         </div>
@@ -3245,7 +3692,7 @@
               <span>Deterministic Compliance Pipeline</span>
               <span id="traceSourceBadge" class="pill">PENDING</span>
             </div>
-            <span id="traceSummaryText" class="meta-hint mono">13 modules registered</span>
+            <span id="traceSummaryText" class="meta-hint mono ltr-isolate" dir="ltr">13 modules registered</span>
           </div>
           <div id="traceList" class="trace-list"></div>
         </div>
@@ -3267,7 +3714,7 @@
             <p id="xmlEmptyDesc">XML compilation only executes when all deterministic MOD_01–MOD_13 checks PASS and extraction confidence meets the 0.88 safety gate.</p>
           </div>
 
-          <pre id="xmlViewer" class="code-block nowrap" hidden></pre>
+          <pre id="xmlViewer" class="code-block nowrap ltr-isolate" dir="ltr" hidden></pre>
         </div>
 
         <!-- TAB 4: SHA-256 MANIFEST -->
@@ -3283,17 +3730,17 @@
                 <span class="section-label" style="margin-bottom:0; color:var(--cyan);">SHA-256 Hex Digest</span>
                 <button id="copyHashBtn" class="action-btn" type="button">Copy Hash</button>
               </div>
-              <div id="manifestHashValue" class="digest-hash"></div>
+              <div id="manifestHashValue" class="digest-hash ltr-isolate" dir="ltr"></div>
             </div>
 
-            <div id="manifestMetaGrid" class="meta-grid"></div>
+            <div id="manifestMetaGrid" class="meta-grid ltr-isolate" dir="ltr"></div>
 
             <div>
               <div class="panel-toolbar" style="margin-bottom:6px;">
                 <span class="section-label" style="margin-bottom:0;">Canonical Manifest JSON</span>
                 <button id="copyManifestJsonBtn" class="action-btn" type="button">Copy JSON</button>
               </div>
-              <pre id="manifestJsonPre" class="code-block nowrap"></pre>
+              <pre id="manifestJsonPre" class="code-block nowrap ltr-isolate" dir="ltr"></pre>
             </div>
 
             <div>
@@ -3301,7 +3748,7 @@
                 <span>6-Tuple Extraction Manifest</span>
                 <span class="meta-hint">page · normalized bounds · C</span>
               </div>
-              <pre id="manifestBoxesPre" class="code-block nowrap"></pre>
+              <pre id="manifestBoxesPre" class="code-block nowrap ltr-isolate" dir="ltr"></pre>
             </div>
           </div>
         </div>
@@ -3590,8 +4037,10 @@
           <div class="verdict-top">
             <div id="extractVerdictStatus" class="verdict-status">READY</div>
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span id="extractModelBadge" class="pill">MODEL: —</span>
-              <span id="extractFallbackBadge" class="pill" hidden>FALLBACK</span>
+              <span id="extractModelBadge" class="pill ltr-isolate" dir="ltr">MODEL: —</span>
+              <span id="extractFallbackBadge" class="pill ltr-isolate" dir="ltr" hidden>FALLBACK</span>
+              <span id="extAttemptCount" class="pill ltr-isolate" dir="ltr">ATTEMPTS: —</span>
+              <span id="extUpstreamLatency" class="pill ltr-isolate" dir="ltr">UPSTREAM: — ms</span>
               <span id="extractVerdictSourceBadge" class="source-badge">AWAITING</span>
             </div>
           </div>
@@ -3601,32 +4050,32 @@
           <div class="extract-kpi-grid">
             <div class="kpi-item">
               <div class="kpi-label">Model Used</div>
-              <div id="extKpiModel" class="kpi-value" style="font-size:12px;">—</div>
+              <div id="extKpiModel" class="kpi-value ltr-isolate" dir="ltr" style="font-size:12px;">—</div>
               <div id="extKpiFallback" class="kpi-sub">primary path</div>
             </div>
             <div class="kpi-item">
               <div class="kpi-label">Worker CPU</div>
-              <div id="extKpiCpu" class="kpi-value">—</div>
-              <div id="extKpiRtt" class="kpi-sub">RTT — ms</div>
+              <div id="extKpiCpu" class="kpi-value ltr-isolate" dir="ltr">—</div>
+              <div id="extKpiRtt" class="kpi-sub ltr-isolate" dir="ltr">RTT — ms</div>
             </div>
             <div class="kpi-item">
               <div class="kpi-label">Min Confidence</div>
-              <div id="extKpiConf" class="kpi-value">—</div>
+              <div id="extKpiConf" class="kpi-value ltr-isolate" dir="ltr">—</div>
               <div class="kpi-sub">threshold 0.88</div>
             </div>
             <div class="kpi-item">
               <div class="kpi-label">6-Tuples</div>
-              <div id="extKpiTuples" class="kpi-value">—</div>
+              <div id="extKpiTuples" class="kpi-value ltr-isolate" dir="ltr">—</div>
               <div id="extKpiTuplesSub" class="kpi-sub">extracted fields</div>
             </div>
             <div class="kpi-item">
               <div class="kpi-label">Penalty Est.</div>
-              <div id="extKpiPenalty" class="kpi-value">—</div>
+              <div id="extKpiPenalty" class="kpi-value ltr-isolate" dir="ltr">—</div>
               <div id="extKpiBreaches" class="kpi-sub">0 breaches</div>
             </div>
             <div class="kpi-item">
               <div class="kpi-label">Ledger Persist</div>
-              <div id="extKpiLedger" class="kpi-value" style="font-size:12px;">—</div>
+              <div id="extKpiLedger" class="kpi-value ltr-isolate" dir="ltr" style="font-size:12px;">—</div>
               <div id="extKpiLedgerSub" class="kpi-sub">awaiting run</div>
             </div>
           </div>
@@ -3636,19 +4085,19 @@
           <div class="extract-tabs" role="tablist" aria-label="Extraction inspector tabs">
             <button id="extTab-tuples" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="extPanel-tuples" data-ext-tab="tuples">
               <span>6-Tuple Coordinates</span>
-              <span id="extTabCountTuples" class="tab-count">0</span>
+              <span id="extTabCountTuples" class="tab-count ltr-isolate" dir="ltr">0</span>
             </button>
             <button id="extTab-xml" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extPanel-xml" data-ext-tab="xml">
               <span>UBL 2.1 XML</span>
-              <span id="extTabCountXml" class="tab-count">—</span>
+              <span id="extTabCountXml" class="tab-count ltr-isolate" dir="ltr">—</span>
             </button>
             <button id="extTab-firewall" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extPanel-firewall" data-ext-tab="firewall">
               <span>Firewall &amp; Redacted</span>
-              <span id="extTabCountFw" class="tab-count">0</span>
+              <span id="extTabCountFw" class="tab-count ltr-isolate" dir="ltr">0</span>
             </button>
             <button id="extTab-manifest" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extPanel-manifest" data-ext-tab="manifest">
               <span>SHA-256 &amp; Ledger</span>
-              <span id="extTabCountManifest" class="tab-count">—</span>
+              <span id="extTabCountManifest" class="tab-count ltr-isolate" dir="ltr">—</span>
             </button>
           </div>
 
@@ -3672,7 +4121,7 @@
               <div id="extXmlEmptyTitle" class="empty-title">No UBL 2.1 XML Compiled</div>
               <p id="extXmlEmptyDesc">UBL XML is emitted only when <code>min_confidence &ge; 0.88</code> and deterministic compliance returns <code>PASS</code>.</p>
             </div>
-            <pre id="extXmlViewer" class="code-block nowrap" hidden></pre>
+            <pre id="extXmlViewer" class="code-block nowrap ltr-isolate" dir="ltr" hidden></pre>
           </div>
 
           <div id="extPanel-firewall" class="extract-panel" role="tabpanel" aria-labelledby="extTab-firewall">
@@ -3684,18 +4133,18 @@
               <div class="stats-strip">
                 <div class="stat-box">
                   <div class="s-label">Injections Blocked</div>
-                  <div id="extFwInj" class="s-val">0</div>
+                  <div id="extFwInj" class="s-val ltr-isolate" dir="ltr">0</div>
                 </div>
                 <div class="stat-box">
                   <div class="s-label">PII Redacted</div>
-                  <div id="extFwPii" class="s-val">0</div>
+                  <div id="extFwPii" class="s-val ltr-isolate" dir="ltr">0</div>
                 </div>
                 <div class="stat-box">
                   <div class="s-label">Audit Entries</div>
-                  <div id="extFwAudit" class="s-val">0</div>
+                  <div id="extFwAudit" class="s-val ltr-isolate" dir="ltr">0</div>
                 </div>
               </div>
-              <div class="table-wrap">
+              <div class="table-wrap ltr-isolate" dir="ltr">
                 <table class="data-table">
                   <thead>
                     <tr>
@@ -3711,10 +4160,10 @@
               </div>
               <div>
                 <div class="panel-toolbar" style="margin-bottom:6px;">
-                  <span class="section-label" style="margin-bottom:0;">redacted_payload</span>
+                  <span class="section-label ltr-isolate" dir="ltr" style="margin-bottom:0;">redacted_payload</span>
                   <button id="extCopyRedactedBtn" class="action-btn" type="button">Copy JSON</button>
                 </div>
-                <pre id="extRedactedJsonPre" class="code-block nowrap"></pre>
+                <pre id="extRedactedJsonPre" class="code-block nowrap ltr-isolate" dir="ltr"></pre>
               </div>
             </div>
           </div>
@@ -3727,18 +4176,18 @@
             <div id="extManifestContent" hidden style="display:flex; flex-direction:column; gap:12px;">
               <div class="digest-box">
                 <div class="panel-toolbar">
-                  <span class="section-label" style="margin-bottom:0; color:var(--cyan);">sha256_manifest</span>
+                  <span class="section-label ltr-isolate" dir="ltr" style="margin-bottom:0; color:var(--cyan);">sha256_manifest</span>
                   <button id="extCopyHashBtn" class="action-btn" type="button">Copy Hash</button>
                 </div>
-                <div id="extManifestHash" class="digest-hash"></div>
+                <div id="extManifestHash" class="digest-hash ltr-isolate" dir="ltr"></div>
               </div>
-              <div id="extLedgerMetaGrid" class="meta-grid"></div>
+              <div id="extLedgerMetaGrid" class="meta-grid ltr-isolate" dir="ltr"></div>
               <div>
                 <div class="panel-toolbar" style="margin-bottom:6px;">
                   <span class="section-label" style="margin-bottom:0;">Raw Extraction Response JSON</span>
                   <button id="extCopyRawJsonBtn" class="action-btn" type="button">Copy JSON</button>
                 </div>
-                <pre id="extRawJsonPre" class="code-block nowrap detail-pre"></pre>
+                <pre id="extRawJsonPre" class="code-block nowrap detail-pre ltr-isolate" dir="ltr"></pre>
               </div>
             </div>
           </div>
@@ -3757,30 +4206,30 @@
       <div class="arena-head-top">
         <div class="arena-title-group">
           <h2>
-            <span>Approval Queue</span>
-            <span class="pill warn">C &lt; 0.88 KILL-SWITCH</span>
+            <span data-i18n="app_title">Approval Queue</span>
+            <span class="pill warn ltr-isolate" dir="ltr">C &lt; 0.88 KILL-SWITCH</span>
           </h2>
-          <p>
-            Review low-confidence and flagged trade documents persisted to <code>human_approvals</code> via <code>GET /v1/approvals</code>. Decisions post atomically to <code>POST /v1/approvals/:id/decide</code> and return a deterministic updated SHA-256 receipt (<code>decision_receipt_sha256</code>).
+          <p data-i18n="app_desc">
+            Review low-confidence and flagged trade documents persisted to human_approvals via GET /v1/approvals. Decisions post atomically to POST /v1/approvals/:id/decide and return a deterministic updated SHA-256 receipt.
           </p>
           <div class="arena-target-line">
-            <span>TARGET ORIGIN</span>
-            <span id="approvalsTargetUrl" class="arena-target-url">https://sentinel-gateway.acrn-vault.workers.dev</span>
-            <span class="mono">· /v1/approvals</span>
+            <span data-i18n="app_target_label">TARGET ORIGIN</span>
+            <span id="approvalsTargetUrl" class="arena-target-url ltr-isolate" dir="ltr">https://sentinel-gateway.acrn-vault.workers.dev</span>
+            <span class="mono ltr-isolate" dir="ltr">· /v1/approvals</span>
           </div>
         </div>
         <div class="arena-actions">
           <span id="approvalsSourceBadge" class="source-badge">IDLE</span>
           <button id="approvalsRefreshBtn" class="arena-btn-run" type="button">
             <span id="approvalsRefreshSpinner" class="spinner" hidden aria-hidden="true"></span>
-            <span id="approvalsRefreshLabel">Refresh Queue</span>
+            <span id="approvalsRefreshLabel" data-i18n="app_refresh_btn">Refresh Queue</span>
           </button>
         </div>
       </div>
 
       <div class="approvals-toolbar">
         <div class="filter-group" role="group" aria-label="Filter approvals by status">
-          <span class="filter-label">Status</span>
+          <span class="filter-label" data-i18n="app_status_label">Status</span>
           <button class="filter-chip active" type="button" data-approval-status="PENDING">PENDING</button>
           <button class="filter-chip" type="button" data-approval-status="APPROVED">APPROVED</button>
           <button class="filter-chip" type="button" data-approval-status="REJECTED">REJECTED</button>
@@ -3789,11 +4238,11 @@
 
         <div class="approvals-controls-right">
           <div class="ops-field" style="min-width:150px; flex:0 1 170px;">
-            <label for="approvalsTenantInput">tenantId filter</label>
-            <input id="approvalsTenantInput" class="ops-input" type="text" placeholder="all tenants" spellcheck="false" autocomplete="off" />
+            <label for="approvalsTenantInput" data-i18n="app_tenant_label">tenantId filter</label>
+            <input id="approvalsTenantInput" class="ops-input ltr-isolate" dir="ltr" type="text" placeholder="all tenants" spellcheck="false" autocomplete="off" />
           </div>
           <div class="ops-field" style="min-width:170px; flex:0 1 210px;">
-            <label for="approvalsReviewerInput">Reviewer Name</label>
+            <label for="approvalsReviewerInput" data-i18n="app_reviewer_label">Reviewer Name</label>
             <input id="approvalsReviewerInput" class="ops-input" type="text" value="Compliance Officer" placeholder="Reviewer name" autocomplete="name" />
           </div>
         </div>
@@ -3802,24 +4251,24 @@
 
     <section class="approvals-kpi-strip" aria-label="Approval Queue Metrics">
       <div class="arena-kpi">
-        <div class="k-label">Loaded Items</div>
-        <div id="appKpiTotal" class="k-val muted">0</div>
+        <div class="k-label" data-i18n="app_kpi_total">Loaded Items</div>
+        <div id="appKpiTotal" class="k-val muted ltr-isolate" dir="ltr">0</div>
         <div id="appKpiFilterSub" class="k-sub">filter: PENDING</div>
       </div>
       <div class="arena-kpi">
-        <div class="k-label">Pending Review</div>
-        <div id="appKpiPending" class="k-val muted">0</div>
-        <div class="k-sub">awaiting human decision</div>
+        <div class="k-label" data-i18n="app_kpi_pending">Pending Review</div>
+        <div id="appKpiPending" class="k-val muted ltr-isolate" dir="ltr">0</div>
+        <div class="k-sub" data-i18n="app_kpi_pending_sub">awaiting human decision</div>
       </div>
       <div class="arena-kpi">
-        <div class="k-label">Approved</div>
-        <div id="appKpiApproved" class="k-val muted">0</div>
-        <div class="k-sub">SHA-256 receipt signed</div>
+        <div class="k-label" data-i18n="app_kpi_approved">Approved</div>
+        <div id="appKpiApproved" class="k-val muted ltr-isolate" dir="ltr">0</div>
+        <div class="k-sub" data-i18n="app_kpi_approved_sub">SHA-256 receipt signed</div>
       </div>
       <div class="arena-kpi">
-        <div class="k-label">Rejected</div>
-        <div id="appKpiRejected" class="k-val muted">0</div>
-        <div class="k-sub">blocked from emission</div>
+        <div class="k-label" data-i18n="app_kpi_rejected">Rejected</div>
+        <div id="appKpiRejected" class="k-val muted ltr-isolate" dir="ltr">0</div>
+        <div class="k-sub" data-i18n="app_kpi_rejected_sub">blocked from emission</div>
       </div>
     </section>
 
@@ -3834,8 +4283,8 @@
     <section id="approvalsListWrap" aria-label="Approval Queue Items">
       <div id="approvalsEmpty" class="panel">
         <div class="empty-state" style="padding:28px 16px;">
-          <div id="approvalsEmptyTitle" class="empty-title">Queue Not Loaded</div>
-          <p id="approvalsEmptyDesc">Click <strong>Refresh Queue</strong> to query <code>GET /v1/approvals</code> from the live edge worker.</p>
+          <div id="approvalsEmptyTitle" class="empty-title" data-i18n="app_empty_title">Queue Not Loaded</div>
+          <p id="approvalsEmptyDesc" data-i18n="app_empty_desc">Click Refresh Queue to query GET /v1/approvals from the live edge worker.</p>
         </div>
       </div>
       <div id="approvalsList" class="approval-list" hidden></div>

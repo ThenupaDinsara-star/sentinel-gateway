@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
+import { evaluateRegulatoryContext } from '../../../packages/core/src/regulatory';
 import { parseExtractInput, executeExtraction } from './extract';
 import {
   buildSupabaseHeaders,
@@ -633,6 +634,32 @@ function resolveTenantId(value: unknown): string {
   return 'default';
 }
 
+function buildDocRegulatoryContext(
+  document: Partial<TradeDocument> | Record<string, unknown> | undefined,
+  body: Record<string, unknown> | undefined,
+  breachCount: number
+) {
+  const d = (document ?? {}) as Record<string, unknown>;
+  const b = (body ?? {}) as Record<string, unknown>;
+  const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+
+  return evaluateRegulatoryContext(
+    {
+      issueDate: typeof d.issueDate === 'string' ? d.issueDate : undefined,
+      monthlyVolume: num(d.monthlyVolume) ?? num(b.monthlyVolume),
+      vat_tax_group_intra_group: bool(d.vat_tax_group_intra_group) ?? bool(b.vat_tax_group_intra_group),
+      annualRevenueAed: num(d.annualRevenueAed) ?? num(b.annualRevenueAed),
+      isB2G: bool(d.isB2G) ?? bool(b.isB2G),
+      missingAsp: bool(d.missingAsp) ?? bool(b.missingAsp),
+      missingAspMonths: num(d.missingAspMonths) ?? num(b.missingAspMonths),
+      lateDataUpdateDays: num(d.lateDataUpdateDays) ?? num(b.lateDataUpdateDays),
+      rejectedOrMissingDocs: num(d.rejectedOrMissingDocs) ?? num(b.rejectedOrMissingDocs),
+    },
+    breachCount
+  );
+}
+
 async function executeValidationPipeline(
   document: TradeDocument,
   body: ValidateRequestBody,
@@ -653,6 +680,7 @@ async function executeValidationPipeline(
   // Strict Human-in-the-Loop Kill-Switch (C < 0.88)
   if (minConfidence < KILL_SWITCH_THRESHOLD) {
     const manifest = await buildManifest(document, 'HUMAN_REVIEW_REQUIRED', timestamp);
+    const regulatory = buildDocRegulatoryContext(document, body, 0);
     const reason = `Extraction confidence (${minConfidence}) is below ${KILL_SWITCH_THRESHOLD} safety threshold.`;
     const cpu_ms = Number((performance.now() - startTime).toFixed(3));
     const human_approval_logged = await logHumanApproval(env, {
@@ -700,6 +728,8 @@ async function executeValidationPipeline(
         breaches: [] as unknown[],
         module_trace: [] as unknown[],
         penalty_exposure_aed: 0,
+        penalty_risk: regulatory.penalty_risk,
+        mandate_scope: regulatory.mandate_scope,
         ubl_xml: null,
         cpu_ms,
         spec: SENTINEL_SPEC,
@@ -710,6 +740,7 @@ async function executeValidationPipeline(
   // Deterministic Compliance Evaluation on the unmutated document
   const result = evaluateCompliance(document);
   const manifest = await buildManifest(document, result.status, timestamp);
+  const regulatory = buildDocRegulatoryContext(document, body, result.breaches.length);
   const ledger = await persistComplianceManifest(env, {
     tenant_id,
     sha256_manifest: manifest.hash,
@@ -738,6 +769,8 @@ async function executeValidationPipeline(
       manifest,
       ledger,
       human_approval_logged: null,
+      penalty_risk: regulatory.penalty_risk,
+      mandate_scope: regulatory.mandate_scope,
       spec: SENTINEL_SPEC,
     },
   };
@@ -783,6 +816,11 @@ app.post('/v1/extract', async (c) => {
 
   const p = extracted;
   const tenant_id = resolveTenantId(parsed.input.tenantId);
+  const regulatory = buildDocRegulatoryContext(
+    (p.document_redacted as Record<string, unknown> | undefined) ?? undefined,
+    undefined,
+    Array.isArray(p.breaches) ? p.breaches.length : 0
+  );
   c.header('X-Sentinel-Injection-Blocked', p.firewall.injection_blocked ? 'true' : 'false');
 
   const timestamp = p.manifest?.timestamp ?? new Date().toISOString();
@@ -820,6 +858,8 @@ app.post('/v1/extract', async (c) => {
 
   return c.json({
     ...p,
+    penalty_risk: regulatory.penalty_risk,
+    mandate_scope: regulatory.mandate_scope,
     ledger,
     human_approval_logged,
   });

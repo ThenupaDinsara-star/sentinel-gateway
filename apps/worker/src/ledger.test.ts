@@ -602,3 +602,155 @@ describe('decideHumanApproval', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('cross-tenant isolation', () => {
+  const TENANT_A_UUID = 'aaaaaaaa-1111-4111-8111-111111111111';
+  const TENANT_B_UUID = 'bbbbbbbb-2222-4222-8222-222222222222';
+  const TENANT_B_APPROVAL_ID = '22222222-3333-4444-8555-666666666666';
+
+  it('listHumanApprovals scopes query to tenant_id=eq.<tenantA> and never leaks Tenant B records when filtered', async () => {
+    const tenantARow = makeSampleApprovalRow({
+      id: SAMPLE_ID,
+      tenant_id: TENANT_A_UUID,
+      invoice_number: 'INV-TENANT-A-001',
+    });
+    const tenantBRow = makeSampleApprovalRow({
+      id: TENANT_B_APPROVAL_ID,
+      tenant_id: TENANT_B_UUID,
+      invoice_number: 'INV-TENANT-B-001',
+    });
+    const db = [tenantARow, tenantBRow];
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async (input) => {
+      const parsed = new URL(String(input));
+      const tenantFilter = parsed.searchParams.get('tenant_id');
+      const filtered = tenantFilter?.startsWith('eq.')
+        ? db.filter((row) => row.tenant_id === tenantFilter.slice(3))
+        : db;
+      return new Response(JSON.stringify(filtered), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const result = await listHumanApprovals(makeSecretEnv(), {
+      status: 'PENDING',
+      tenantId: TENANT_A_UUID,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const parsedUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(parsedUrl.searchParams.get('tenant_id')).toBe(`eq.${TENANT_A_UUID}`);
+    expect(result.ok).toBe(true);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].tenant_id).toBe(TENANT_A_UUID);
+    expect(result.items.some((r) => r.tenant_id === TENANT_B_UUID)).toBe(false);
+  });
+
+  it('decideHumanApproval scopes GET lookup to tenant_id=eq.<tenantA> and returns 404 not_found with no PATCH mutation for Tenant B approval', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+
+    const result = await decideHumanApproval(makeSecretEnv(), TENANT_B_APPROVAL_ID, {
+      action: 'APPROVE',
+      decidedBy: 'tenant-a-reviewer',
+      note: 'Cross-tenant attempt',
+      tenantId: TENANT_A_UUID,
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      persisted: false,
+      http_status: 404,
+      reason: 'not_found',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const getUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('GET');
+    expect(getUrl.searchParams.get('id')).toBe(`eq.${TENANT_B_APPROVAL_ID}`);
+    expect(getUrl.searchParams.get('tenant_id')).toBe(`eq.${TENANT_A_UUID}`);
+  });
+
+  it('decideHumanApproval enforces tenant_id=eq.<tenantA> on BOTH GET lookup and PATCH update', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: TENANT_B_APPROVAL_ID,
+              status: 'PENDING',
+              sha256_manifest: SAMPLE_HASH,
+              tenant_id: TENANT_A_UUID,
+              invoice_number: 'INV-TENANT-A-002',
+            },
+          ]),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }));
+
+    const result = await decideHumanApproval(makeSecretEnv(), TENANT_B_APPROVAL_ID, {
+      action: 'REJECT',
+      decidedBy: 'tenant-a-reviewer',
+      tenantId: TENANT_A_UUID,
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      persisted: false,
+      http_status: 409,
+      reason: 'already_decided',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const getUrl = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(fetchMock.mock.calls[0][1]?.method).toBe('GET');
+    expect(getUrl.searchParams.get('tenant_id')).toBe(`eq.${TENANT_A_UUID}`);
+
+    const patchUrl = new URL(String(fetchMock.mock.calls[1][0]));
+    expect(fetchMock.mock.calls[1][1]?.method).toBe('PATCH');
+    expect(patchUrl.searchParams.get('id')).toBe(`eq.${TENANT_B_APPROVAL_ID}`);
+    expect(patchUrl.searchParams.get('status')).toBe('eq.PENDING');
+    expect(patchUrl.searchParams.get('tenant_id')).toBe(`eq.${TENANT_A_UUID}`);
+  });
+
+  it('rejects non-UUID tenantId values with 400 invalid_decision without issuing unscoped queries', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    const badTenants = [
+      'tenant-a',
+      'default',
+      'not-a-uuid',
+      `${TENANT_A_UUID}&or=(true)`,
+      `eq.${TENANT_A_UUID}`,
+    ];
+
+    for (const badTenant of badTenants) {
+      const listRes = await listHumanApprovals(makeSecretEnv(), { tenantId: badTenant });
+      expect(listRes).toMatchObject({
+        ok: false,
+        persisted: false,
+        http_status: 400,
+        reason: 'invalid_decision',
+      });
+
+      const decideRes = await decideHumanApproval(makeSecretEnv(), SAMPLE_ID, {
+        action: 'APPROVE',
+        tenantId: badTenant,
+      });
+      expect(decideRes).toMatchObject({
+        ok: false,
+        persisted: false,
+        http_status: 400,
+        reason: 'invalid_decision',
+      });
+    }
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+

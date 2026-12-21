@@ -6,6 +6,8 @@ import {
   DEFAULT_GEMINI_API_BASE,
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
+  MIN_ATTEMPT_BUDGET_MS,
+  TOTAL_WALL_CLOCK_BUDGET_MS,
   executeExtraction,
   extractTextFromInteractionResponse,
   normalizeExtractedTuples,
@@ -138,6 +140,7 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
     const headers = init?.headers as Record<string, string>;
     expect(headers['x-goog-api-key']).toBe('test-gemini-key-fixture');
     expect(headers['Content-Type']).toBe('application/json');
+    expect(init?.signal).toBeInstanceOf(AbortSignal);
 
     const sentBody = JSON.parse(init?.body as string);
     expect(sentBody.model).toBe('gemini-helium');
@@ -155,7 +158,10 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
     expect(result.threshold).toBe(0.88);
     expect(result.min_confidence).toBe(0.97);
     expect(result.model_used).toBe('gemini-helium');
+    expect(result.attempt_count).toBe(1);
     expect(result.fallback_triggered).toBe(false);
+    expect(result.upstream_latency_ms).toBeGreaterThanOrEqual(0);
+    expect(result.upstream_error).toBeUndefined();
     expect(result.spec).toBe('PINT-AE-1.0.5');
     expect(result.ubl_xml).toContain('urn:peppol:pint:billing-1@ae-1:1.0.5');
     expect(result.breaches).toEqual([]);
@@ -245,28 +251,46 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
     });
   });
 
-  it('4. falls back cleanly to gemini-3.5-flash-lite when primary returns 429', async () => {
+  it('4. retries primary once on 429 then falls back cleanly to gemini-3.5-flash-lite', async () => {
     const doc = makeValidDoc();
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
-        new Response('rate limited', { status: 429, headers: { 'Retry-After': '3' } })
+        new Response('rate limited #1', { status: 429, headers: { 'Retry-After': '3' } })
+      )
+      .mockResolvedValueOnce(
+        new Response('rate limited #2', { status: 429, headers: { 'Retry-After': '5' } })
       )
       .mockResolvedValueOnce(makeStepsResponse(doc, makeValidTuples(0.93)));
 
-    const result = await executeExtraction({ rawText: 'Invoice INV-2026-0881' }, makeEnv());
+    const result = await executeExtraction(
+      { rawText: 'Invoice INV-2026-0881' },
+      makeEnv(),
+      { retryDelayMs: 0 }
+    );
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string).model).toBe(DEFAULT_GEMINI_MODEL);
-    expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string).model).toBe(
+    expect(JSON.parse(fetchMock.mock.calls[1][1]?.body as string).model).toBe(DEFAULT_GEMINI_MODEL);
+    expect(JSON.parse(fetchMock.mock.calls[2][1]?.body as string).model).toBe(
       DEFAULT_GEMINI_FALLBACK_MODEL
     );
+    const sig0 = fetchMock.mock.calls[0][1]?.signal;
+    const sig1 = fetchMock.mock.calls[1][1]?.signal;
+    const sig2 = fetchMock.mock.calls[2][1]?.signal;
+    expect(sig0).toBeInstanceOf(AbortSignal);
+    expect(sig1).toBeInstanceOf(AbortSignal);
+    expect(sig2).toBeInstanceOf(AbortSignal);
+    expect(sig0).not.toBe(sig1);
+    expect(sig1).not.toBe(sig2);
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.status).toBe('PASS');
     expect(result.model_used).toBe('gemini-3.5-flash-lite');
+    expect(result.attempt_count).toBe(3);
     expect(result.fallback_triggered).toBe(true);
+    expect(result.upstream_latency_ms).toBeGreaterThanOrEqual(0);
   });
 
   it('5. holds low-confidence extraction (C = 0.84 < 0.88) as HUMAN_REVIEW_REQUIRED with ubl_xml null', async () => {
@@ -380,47 +404,90 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('9. returns structured 429 GEMINI_RATE_LIMITED when both primary and fallback are rate-limited, preserving Retry-After', async () => {
+  it('9. fails closed to HUMAN_REVIEW_REQUIRED with GEMINI_RATE_LIMITED when primary retry and fallback are rate-limited, preserving Retry-After', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
-        new Response('quota exceeded', { status: 429, headers: { 'Retry-After': '12' } })
+        new Response('quota exceeded #1', { status: 429, headers: { 'Retry-After': '12' } })
+      )
+      .mockResolvedValueOnce(
+        new Response('quota exceeded #2', { status: 429, headers: { 'Retry-After': '18' } })
       )
       .mockResolvedValueOnce(
         new Response('still rate limited', { status: 429, headers: { 'Retry-After': '30' } })
       );
 
-    const result = await executeExtraction({ rawText: 'Invoice' }, makeEnv());
+    const result = await executeExtraction(
+      { rawText: `Invoice TRN ${VALID_TRN}` },
+      makeEnv(),
+      { retryDelayMs: 0 }
+    );
 
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.status).toBe(429);
-    expect(result.code).toBe('GEMINI_RATE_LIMITED');
-    expect(result.upstream_status).toBe(429);
-    expect(result.model_attempted).toBe('gemini-3.5-flash-lite');
-    expect(result.retry_after).toBe('30');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.status).toBe('HUMAN_REVIEW_REQUIRED');
+    expect(result.kill_switch_triggered).toBe(true);
+    expect(result.min_confidence).toBe(0);
+    expect(result.threshold).toBe(0.88);
+    expect(result.ubl_xml).toBeNull();
+    expect(result.breaches).toEqual([]);
+    expect(result.module_trace).toEqual([]);
+    expect(result.penalty_exposure_aed).toBe(0);
+    expect(result.sha256_manifest).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.manifest.status).toBe('HUMAN_REVIEW_REQUIRED');
+    expect(result.model_used).toBe('gemini-3.5-flash-lite');
+    expect(result.attempt_count).toBe(3);
+    expect(result.fallback_triggered).toBe(true);
+    expect(result.upstream_latency_ms).toBeGreaterThanOrEqual(0);
+    expect(result.upstream_error).toMatchObject({
+      code: 'GEMINI_RATE_LIMITED',
+      upstream_status: 429,
+      retry_after: '30',
+    });
+    expect(result.firewall.raw_text_sanitized).not.toContain(VALID_TRN);
+    expect(result.firewall.raw_text_sanitized).toContain('[REDACTED_TRN]');
   });
 
-  it('10. returns structured 502 on upstream 500 failure or invalid JSON output', async () => {
+  it('10. fails closed to HUMAN_REVIEW_REQUIRED on upstream 500/503 failure or invalid JSON output', async () => {
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response('internal error', { status: 500 }))
       .mockResolvedValueOnce(new Response('bad gateway', { status: 503 }));
 
-    const upstreamFail = await executeExtraction({ rawText: 'Invoice' }, makeEnv());
-    expect(upstreamFail.ok).toBe(false);
-    if (!upstreamFail.ok) {
-      expect(upstreamFail.status).toBe(502);
-      expect(upstreamFail.code).toBe('GEMINI_UPSTREAM_ERROR');
-      expect(upstreamFail.upstream_status).toBe(503);
+    const upstreamFail = await executeExtraction({ rawText: 'Invoice' }, makeEnv(), {
+      retryDelayMs: 0,
+    });
+    expect(upstreamFail.ok).toBe(true);
+    if (upstreamFail.ok) {
+      expect(upstreamFail.status).toBe('HUMAN_REVIEW_REQUIRED');
+      expect(upstreamFail.kill_switch_triggered).toBe(true);
+      expect(upstreamFail.ubl_xml).toBeNull();
+      expect(upstreamFail.sha256_manifest).toMatch(/^[a-f0-9]{64}$/);
+      expect(upstreamFail.model_used).toBe('gemini-3.5-flash-lite');
+      expect(upstreamFail.attempt_count).toBe(2);
+      expect(upstreamFail.fallback_triggered).toBe(true);
+      expect(upstreamFail.upstream_latency_ms).toBeGreaterThanOrEqual(0);
+      expect(upstreamFail.upstream_error).toMatchObject({
+        code: 'GEMINI_UPSTREAM_ERROR',
+        upstream_status: 503,
+      });
     }
 
     vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(JSON.stringify({ output_text: '{not valid json' }), { status: 200 })
     );
     const invalidJson = await executeExtraction({ rawText: 'Invoice' }, makeEnv());
-    expect(invalidJson.ok).toBe(false);
-    if (!invalidJson.ok) {
-      expect(invalidJson.status).toBe(502);
-      expect(invalidJson.code).toBe('GEMINI_INVALID_OUTPUT');
+    expect(invalidJson.ok).toBe(true);
+    if (invalidJson.ok) {
+      expect(invalidJson.status).toBe('HUMAN_REVIEW_REQUIRED');
+      expect(invalidJson.kill_switch_triggered).toBe(true);
+      expect(invalidJson.ubl_xml).toBeNull();
+      expect(invalidJson.sha256_manifest).toMatch(/^[a-f0-9]{64}$/);
+      expect(invalidJson.model_used).toBe('gemini-helium');
+      expect(invalidJson.attempt_count).toBe(1);
+      expect(invalidJson.fallback_triggered).toBe(false);
+      expect(invalidJson.upstream_latency_ms).toBeGreaterThanOrEqual(0);
+      expect(invalidJson.upstream_error).toMatchObject({
+        code: 'GEMINI_INVALID_OUTPUT',
+      });
     }
 
     // Defensive output_text / outputs parser check

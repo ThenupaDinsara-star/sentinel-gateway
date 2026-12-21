@@ -21,6 +21,12 @@ export const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite' as const;
 export const DEFAULT_GEMINI_API_BASE =
   'https://generativelanguage.googleapis.com/v1/interactions' as const;
 export const MAX_EXTRACT_BYTES = 10 * 1024 * 1024; // 10 MiB decoded binary / text ceiling
+export const PRIMARY_TIMEOUT_MS = 15_000 as const;
+export const FALLBACK_TIMEOUT_MS = 12_000 as const;
+export const TOTAL_WALL_CLOCK_BUDGET_MS = 30_000 as const;
+export const MIN_ATTEMPT_BUDGET_MS = 250 as const;
+export const RETRY_DELAY_MIN_MS = 150 as const;
+export const RETRY_DELAY_MAX_MS = 400 as const;
 
 export type SupportedMimeType =
   | 'application/pdf'
@@ -78,6 +84,19 @@ export interface ParsedExtractInput {
   byteLength?: number;
 }
 
+export type UpstreamErrorCode =
+  | 'GEMINI_TIMEOUT'
+  | 'GEMINI_RATE_LIMITED'
+  | 'GEMINI_UPSTREAM_ERROR'
+  | 'GEMINI_INVALID_OUTPUT';
+
+export interface UpstreamErrorInfo {
+  code: UpstreamErrorCode;
+  upstream_status?: number;
+  message: string;
+  retry_after?: string;
+}
+
 export type ExtractErrorCode =
   | 'INVALID_JSON'
   | 'EMPTY_INPUT'
@@ -86,9 +105,7 @@ export type ExtractErrorCode =
   | 'INVALID_BASE64'
   | 'PAYLOAD_TOO_LARGE'
   | 'GEMINI_KEY_MISSING'
-  | 'GEMINI_RATE_LIMITED'
-  | 'GEMINI_UPSTREAM_ERROR'
-  | 'GEMINI_INVALID_OUTPUT';
+  | UpstreamErrorCode;
 
 export interface ExtractErrorPayload {
   ok: false;
@@ -123,7 +140,10 @@ export interface ExtractSuccessPayload {
   sha256_manifest: string;
   manifest: ManifestRecord;
   model_used: string;
+  attempt_count: number;
   fallback_triggered: boolean;
+  upstream_latency_ms: number;
+  upstream_error?: UpstreamErrorInfo;
   cpu_ms: number;
   spec: typeof PINT_AE_SPEC;
   tenant_id: string;
@@ -136,6 +156,11 @@ export type ExecuteExtractionResult = ExtractSuccessPayload | ExtractErrorPayloa
 export interface ExtractDeps {
   fetchImpl?: typeof fetch;
   now?: () => string;
+  nowMs?: () => number;
+  primaryTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
+  totalBudgetMs?: number;
+  retryDelayMs?: number;
 }
 
 export const EXTRACTION_SYSTEM_INSTRUCTION = [
@@ -886,8 +911,48 @@ function normalizeExtractedDocument(
   };
 }
 
-function shouldTriggerFallback(status: number): boolean {
-  return status === 404 || status === 429 || status >= 500;
+type UpstreamFailure =
+  | { ok: false; kind: 'http'; status: number; retryAfter?: string; detail: string }
+  | { ok: false; kind: 'timeout'; detail: string }
+  | { ok: false; kind: 'network'; detail: string }
+  | { ok: false; kind: 'invalid_json'; detail: string };
+
+function shouldRetryPrimary(result: UpstreamFailure): boolean {
+  return result.kind === 'http' && (result.status === 429 || result.status === 503);
+}
+
+function shouldFallbackFromPrimary(result: UpstreamFailure): boolean {
+  if (result.kind === 'timeout' || result.kind === 'network') return true;
+  return result.kind === 'http' && (result.status === 404 || result.status === 429 || result.status >= 500);
+}
+
+function isTimeoutError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const name = (err as { name?: unknown }).name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
+function computeRetryDelayMs(overrideMs: number | undefined, remainingMs: number): number {
+  const base =
+    overrideMs !== undefined && Number.isFinite(overrideMs)
+      ? clamp(overrideMs, 0, RETRY_DELAY_MAX_MS)
+      : RETRY_DELAY_MIN_MS + Math.floor(Math.random() * (RETRY_DELAY_MAX_MS - RETRY_DELAY_MIN_MS + 1));
+  const maxSleep = Math.max(0, Math.floor(remainingMs - MIN_ATTEMPT_BUDGET_MS));
+  return Math.min(base, maxSleep);
+}
+
+function sleepMs(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function sanitizeUpstreamMessage(message: string, apiKey: string): string {
+  if (apiKey.length >= 8 && message.includes(apiKey)) {
+    return message.replaceAll(apiKey, '[REDACTED]');
+  }
+  return message;
 }
 
 async function callInteractionsApi(
@@ -895,13 +960,13 @@ async function callInteractionsApi(
   apiKey: string,
   model: string,
   inputParts: Array<Record<string, unknown>>,
-  fetchImpl: typeof fetch
-): Promise<
-  | { ok: true; data: unknown }
-  | { ok: false; kind: 'http'; status: number; retryAfter?: string; detail: string }
-  | { ok: false; kind: 'network'; detail: string }
-  | { ok: false; kind: 'invalid_json'; detail: string }
-> {
+  fetchImpl: typeof fetch,
+  timeoutMs: number
+): Promise<{ ok: true; data: unknown } | UpstreamFailure> {
+  const boundedTimeoutMs = Math.max(1, Math.floor(timeoutMs));
+  // Strictly per-attempt AbortSignal created inside the request handler (never module scope).
+  const signal = AbortSignal.timeout(boundedTimeoutMs);
+
   let response: Response;
   try {
     response = await fetchImpl(endpoint, {
@@ -910,6 +975,7 @@ async function callInteractionsApi(
         'Content-Type': 'application/json',
         'x-goog-api-key': apiKey,
       },
+      signal,
       body: JSON.stringify({
         model,
         store: false,
@@ -923,10 +989,18 @@ async function callInteractionsApi(
       }),
     });
   } catch (err) {
+    const rawDetail = err instanceof Error ? err.message : String(err);
+    if (isTimeoutError(err)) {
+      return {
+        ok: false,
+        kind: 'timeout',
+        detail: `Gemini API request timed out after ${boundedTimeoutMs}ms (${model}): ${sanitizeUpstreamMessage(rawDetail, apiKey)}`,
+      };
+    }
     return {
       ok: false,
       kind: 'network',
-      detail: err instanceof Error ? err.message : String(err),
+      detail: sanitizeUpstreamMessage(rawDetail, apiKey),
     };
   }
 
@@ -936,7 +1010,7 @@ async function callInteractionsApi(
     try {
       const text = await response.text();
       if (text.trim().length > 0) {
-        detail = `${detail}: ${text.trim().slice(0, 240)}`;
+        detail = `${detail}: ${sanitizeUpstreamMessage(text.trim().slice(0, 240), apiKey)}`;
       }
     } catch {
       // Ignore body read failures on error responses.
@@ -962,6 +1036,94 @@ async function callInteractionsApi(
   }
 }
 
+async function buildFailClosedUpstreamResponse(params: {
+  input: ParsedExtractInput;
+  upstreamError: UpstreamErrorInfo;
+  modelUsed: string;
+  attemptCount: number;
+  fallbackTriggered: boolean;
+  upstreamLatencyMs: number;
+  timestamp: string;
+  startMs: number;
+  getNowMs: () => number;
+}): Promise<ExtractSuccessPayload> {
+  const {
+    input,
+    upstreamError,
+    modelUsed,
+    attemptCount,
+    fallbackTriggered,
+    upstreamLatencyMs,
+    timestamp,
+    startMs,
+    getNowMs,
+  } = params;
+
+  const firewallInput: Record<string, unknown> = {
+    extracted_tuples: [],
+    upstream_error_code: upstreamError.code,
+  };
+  if (input.rawText !== undefined) {
+    firewallInput.rawText = input.rawText;
+  }
+  if (input.filename !== undefined) {
+    firewallInput.filename = input.filename;
+  }
+
+  const firewall = runEdgeFirewall(firewallInput);
+  const redactedRecord = (firewall.redacted_payload ?? {}) as Record<string, unknown>;
+  const placeholderDoc: TradeDocument = {
+    docType: input.docType ?? 'PINT_AE_INVOICE',
+    invoiceNumber: '',
+    issueDate: '',
+    typeCode: '',
+    currency: '',
+    sellerName: '',
+    sellerTrn15: '',
+    buyerName: '',
+    lines: [],
+    netTotal: 0,
+    vatTotal: 0,
+    grossTotal: 0,
+  };
+
+  const manifest = await createSha256Manifest(
+    placeholderDoc,
+    'HUMAN_REVIEW_REQUIRED',
+    timestamp
+  );
+  const cpu_ms = Number(Math.max(0, getNowMs() - startMs).toFixed(3));
+
+  return {
+    ok: true,
+    status: 'HUMAN_REVIEW_REQUIRED',
+    kill_switch_triggered: true,
+    threshold: KILL_SWITCH_THRESHOLD,
+    min_confidence: 0,
+    reason: upstreamError.message,
+    extracted_tuples: [],
+    bounding_boxes_6tuple: [],
+    document_redacted: redactedRecord.document ?? null,
+    firewall,
+    redacted_payload: firewall.redacted_payload,
+    breaches: [],
+    module_trace: [],
+    penalty_exposure_aed: 0,
+    ubl_xml: null,
+    sha256_manifest: manifest.hash,
+    manifest,
+    model_used: modelUsed,
+    attempt_count: attemptCount,
+    fallback_triggered: fallbackTriggered,
+    upstream_latency_ms: upstreamLatencyMs,
+    upstream_error: upstreamError,
+    cpu_ms,
+    spec: SENTINEL_SPEC,
+    tenant_id: input.tenantId ?? 'default',
+    malformed_tuple_count: 0,
+  };
+}
+
 /**
  * Executes stateless Gemini Interactions extraction, Edge Security Firewall redaction,
  * strict C < 0.88 fail-closed kill-switch gating, deterministic MOD_01-MOD_13 compliance,
@@ -972,7 +1134,8 @@ export async function executeExtraction(
   env: ExtractorEnv,
   deps: ExtractDeps = {}
 ): Promise<ExecuteExtractionResult> {
-  const start = performance.now();
+  const getNowMs = deps.nowMs ?? (() => performance.now());
+  const startMs = getNowMs();
   const apiKey = env?.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
@@ -986,84 +1149,229 @@ export async function executeExtraction(
   const now = deps.now ?? (() => new Date().toISOString());
   const inputParts = buildInteractionsInput(input);
 
+  const primaryTimeoutMs = Math.max(
+    1,
+    Math.min(
+      PRIMARY_TIMEOUT_MS,
+      deps.primaryTimeoutMs !== undefined && Number.isFinite(deps.primaryTimeoutMs)
+        ? deps.primaryTimeoutMs
+        : PRIMARY_TIMEOUT_MS
+    )
+  );
+  const fallbackTimeoutMs = Math.max(
+    1,
+    Math.min(
+      FALLBACK_TIMEOUT_MS,
+      deps.fallbackTimeoutMs !== undefined && Number.isFinite(deps.fallbackTimeoutMs)
+        ? deps.fallbackTimeoutMs
+        : FALLBACK_TIMEOUT_MS
+    )
+  );
+  const totalBudgetMs = Math.max(
+    0,
+    Math.min(
+      TOTAL_WALL_CLOCK_BUDGET_MS,
+      deps.totalBudgetMs !== undefined && Number.isFinite(deps.totalBudgetMs)
+        ? deps.totalBudgetMs
+        : TOTAL_WALL_CLOCK_BUDGET_MS
+    )
+  );
+
+  const upstreamStartMs = getNowMs();
+  const getRemainingMs = () => Math.max(0, totalBudgetMs - (getNowMs() - upstreamStartMs));
+  const getUpstreamLatencyMs = () => Number(Math.max(0, getNowMs() - upstreamStartMs).toFixed(3));
+
   let modelUsed = primaryModel;
+  let attemptCount = 0;
   let fallbackTriggered = false;
   let retryAfter: string | undefined;
+  let budgetExhausted = false;
 
-  let upstream = await callInteractionsApi(endpoint, apiKey, primaryModel, inputParts, fetchImpl);
+  const initialRemaining = getRemainingMs();
+  if (initialRemaining < MIN_ATTEMPT_BUDGET_MS) {
+    return buildFailClosedUpstreamResponse({
+      input,
+      upstreamError: {
+        code: 'GEMINI_TIMEOUT',
+        message: `Total extraction wall-clock budget (${totalBudgetMs}ms) exhausted before starting attempt.`,
+      },
+      modelUsed,
+      attemptCount,
+      fallbackTriggered,
+      upstreamLatencyMs: getUpstreamLatencyMs(),
+      timestamp: now(),
+      startMs,
+      getNowMs,
+    });
+  }
 
-  if (
-    !upstream.ok &&
-    upstream.kind === 'http' &&
-    shouldTriggerFallback(upstream.status) &&
-    fallbackModel !== primaryModel
-  ) {
+  // Attempt 1: primary model with bounded timeout clamped to remaining budget.
+  attemptCount = 1;
+  let upstream = await callInteractionsApi(
+    endpoint,
+    apiKey,
+    primaryModel,
+    inputParts,
+    fetchImpl,
+    Math.min(primaryTimeoutMs, initialRemaining)
+  );
+  if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
     retryAfter = upstream.retryAfter;
-    fallbackTriggered = true;
-    modelUsed = fallbackModel;
-    upstream = await callInteractionsApi(endpoint, apiKey, fallbackModel, inputParts, fetchImpl);
-    if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
-      retryAfter = upstream.retryAfter;
+  }
+
+  // Attempt 2 (optional): 1 transient retry on primary for HTTP 429 or 503 only.
+  if (!upstream.ok && shouldRetryPrimary(upstream)) {
+    const remainingBeforeSleep = getRemainingMs();
+    if (remainingBeforeSleep >= MIN_ATTEMPT_BUDGET_MS) {
+      const delayMs = computeRetryDelayMs(deps.retryDelayMs, remainingBeforeSleep);
+      await sleepMs(delayMs);
+      const remainingForRetry = getRemainingMs();
+      if (remainingForRetry >= MIN_ATTEMPT_BUDGET_MS) {
+        attemptCount++;
+        upstream = await callInteractionsApi(
+          endpoint,
+          apiKey,
+          primaryModel,
+          inputParts,
+          fetchImpl,
+          Math.min(primaryTimeoutMs, remainingForRetry)
+        );
+        if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
+          retryAfter = upstream.retryAfter;
+        }
+      } else {
+        budgetExhausted = true;
+      }
+    } else {
+      budgetExhausted = true;
     }
   }
 
-  if (!upstream.ok) {
-    if (upstream.kind === 'http' && upstream.status === 429) {
-      return makeError(
-        429,
-        'GEMINI_RATE_LIMITED',
-        upstream.detail,
-        {
-          upstream_status: 429,
-          model_attempted: modelUsed,
-          ...(retryAfter ? { retry_after: retryAfter } : {}),
-        }
+  // Fallback model on primary timeout / network error / 404 / exhausted 429 or 503 / 5xx.
+  if (
+    !upstream.ok &&
+    shouldFallbackFromPrimary(upstream) &&
+    fallbackModel !== primaryModel
+  ) {
+    const remainingForFallback = getRemainingMs();
+    if (remainingForFallback >= MIN_ATTEMPT_BUDGET_MS) {
+      fallbackTriggered = true;
+      modelUsed = fallbackModel;
+      attemptCount++;
+      upstream = await callInteractionsApi(
+        endpoint,
+        apiKey,
+        fallbackModel,
+        inputParts,
+        fetchImpl,
+        Math.min(fallbackTimeoutMs, remainingForFallback)
       );
-    }
-    if (upstream.kind === 'invalid_json') {
-      return makeError(502, 'GEMINI_INVALID_OUTPUT', upstream.detail, {
-        model_attempted: modelUsed,
-      });
-    }
-    return makeError(
-      502,
-      'GEMINI_UPSTREAM_ERROR',
-      upstream.detail,
-      {
-        ...(upstream.kind === 'http' ? { upstream_status: upstream.status } : {}),
-        model_attempted: modelUsed,
+      if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
+        retryAfter = upstream.retryAfter;
       }
-    );
+    } else {
+      budgetExhausted = true;
+    }
+  }
+
+  const upstreamLatencyMs = getUpstreamLatencyMs();
+  const timestamp = now();
+
+  if (!upstream.ok) {
+    const suffix = budgetExhausted
+      ? ` (total wall-clock budget ${totalBudgetMs}ms exhausted; skipped remaining attempt)`
+      : '';
+    let upstreamError: UpstreamErrorInfo;
+    if (upstream.kind === 'http' && upstream.status === 429) {
+      upstreamError = {
+        code: 'GEMINI_RATE_LIMITED',
+        upstream_status: 429,
+        message: `${upstream.detail}${suffix}`,
+        ...(retryAfter ? { retry_after: retryAfter } : {}),
+      };
+    } else if (upstream.kind === 'timeout') {
+      upstreamError = {
+        code: 'GEMINI_TIMEOUT',
+        message: `${upstream.detail}${suffix}`,
+      };
+    } else if (upstream.kind === 'invalid_json') {
+      upstreamError = {
+        code: 'GEMINI_INVALID_OUTPUT',
+        message: `${upstream.detail}${suffix}`,
+      };
+    } else {
+      upstreamError = {
+        code: 'GEMINI_UPSTREAM_ERROR',
+        ...(upstream.kind === 'http' ? { upstream_status: upstream.status } : {}),
+        message: `${upstream.detail}${suffix}`,
+        ...(retryAfter ? { retry_after: retryAfter } : {}),
+      };
+    }
+    return buildFailClosedUpstreamResponse({
+      input,
+      upstreamError,
+      modelUsed,
+      attemptCount,
+      fallbackTriggered,
+      upstreamLatencyMs,
+      timestamp,
+      startMs,
+      getNowMs,
+    });
   }
 
   const outputText = extractTextFromInteractionResponse(upstream.data);
   if (!outputText) {
-    return makeError(
-      502,
-      'GEMINI_INVALID_OUTPUT',
-      'Gemini response did not contain model output text.',
-      { model_attempted: modelUsed }
-    );
+    return buildFailClosedUpstreamResponse({
+      input,
+      upstreamError: {
+        code: 'GEMINI_INVALID_OUTPUT',
+        message: 'Gemini response did not contain model output text.',
+      },
+      modelUsed,
+      attemptCount,
+      fallbackTriggered,
+      upstreamLatencyMs,
+      timestamp,
+      startMs,
+      getNowMs,
+    });
   }
 
   const parsedModel = parseModelJsonPayload(outputText);
   if (!parsedModel.ok) {
-    return makeError(
-      502,
-      'GEMINI_INVALID_OUTPUT',
-      'Gemini model output was not valid JSON.',
-      { model_attempted: modelUsed }
-    );
+    return buildFailClosedUpstreamResponse({
+      input,
+      upstreamError: {
+        code: 'GEMINI_INVALID_OUTPUT',
+        message: 'Gemini model output was not valid JSON.',
+      },
+      modelUsed,
+      attemptCount,
+      fallbackTriggered,
+      upstreamLatencyMs,
+      timestamp,
+      startMs,
+      getNowMs,
+    });
   }
 
   const extractedDocument = normalizeExtractedDocument(parsedModel.value.document, input.docType);
   if (!extractedDocument) {
-    return makeError(
-      502,
-      'GEMINI_INVALID_OUTPUT',
-      'Gemini model output is missing a valid "document" object.',
-      { model_attempted: modelUsed }
-    );
+    return buildFailClosedUpstreamResponse({
+      input,
+      upstreamError: {
+        code: 'GEMINI_INVALID_OUTPUT',
+        message: 'Gemini model output is missing a valid "document" object.',
+      },
+      modelUsed,
+      attemptCount,
+      fallbackTriggered,
+      upstreamLatencyMs,
+      timestamp,
+      startMs,
+      getNowMs,
+    });
   }
 
   const {
@@ -1084,7 +1392,6 @@ export async function executeExtraction(
   const firewall = runEdgeFirewall(firewallInput);
   const redactedRecord = (firewall.redacted_payload ?? {}) as Record<string, unknown>;
   const document_redacted = redactedRecord.document ?? null;
-  const timestamp = now();
   const tenant_id = input.tenantId ?? 'default';
 
   // Strict fail-closed human kill-switch (C < 0.88).
@@ -1094,7 +1401,7 @@ export async function executeExtraction(
       'HUMAN_REVIEW_REQUIRED',
       timestamp
     );
-    const cpu_ms = Number((performance.now() - start).toFixed(3));
+    const cpu_ms = Number(Math.max(0, getNowMs() - startMs).toFixed(3));
     return {
       ok: true,
       status: 'HUMAN_REVIEW_REQUIRED',
@@ -1119,7 +1426,9 @@ export async function executeExtraction(
       sha256_manifest: manifest.hash,
       manifest,
       model_used: modelUsed,
+      attempt_count: attemptCount,
       fallback_triggered: fallbackTriggered,
+      upstream_latency_ms: upstreamLatencyMs,
       cpu_ms,
       spec: SENTINEL_SPEC,
       tenant_id,
@@ -1134,7 +1443,7 @@ export async function executeExtraction(
     compliance.status,
     timestamp
   );
-  const cpu_ms = Number((performance.now() - start).toFixed(3));
+  const cpu_ms = Number(Math.max(0, getNowMs() - startMs).toFixed(3));
 
   return {
     ok: true,
@@ -1155,7 +1464,9 @@ export async function executeExtraction(
     sha256_manifest: manifest.hash,
     manifest,
     model_used: modelUsed,
+    attempt_count: attemptCount,
     fallback_triggered: fallbackTriggered,
+    upstream_latency_ms: upstreamLatencyMs,
     cpu_ms,
     spec: SENTINEL_SPEC,
     tenant_id,
