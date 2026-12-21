@@ -6,7 +6,9 @@ import {
   DEFAULT_GEMINI_API_BASE,
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
+  FALLBACK_TIMEOUT_MS,
   MIN_ATTEMPT_BUDGET_MS,
+  PRIMARY_TIMEOUT_MS,
   TOTAL_WALL_CLOCK_BUDGET_MS,
   executeExtraction,
   extractTextFromInteractionResponse,
@@ -145,6 +147,7 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
     const sentBody = JSON.parse(init?.body as string);
     expect(sentBody.model).toBe('gemini-helium');
     expect(sentBody.store).toBe(false);
+    expect(sentBody.generation_config).toEqual({ thinking_level: 'minimal' });
     expect(typeof sentBody.system_instruction).toBe('string');
     expect(sentBody.response_format?.type).toBe('text');
     expect(sentBody.response_format?.mime_type).toBe('application/json');
@@ -161,6 +164,8 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
     expect(result.attempt_count).toBe(1);
     expect(result.fallback_triggered).toBe(false);
     expect(result.upstream_latency_ms).toBeGreaterThanOrEqual(0);
+    expect(result.thinking_level).toBe('minimal');
+    expect(result.zdr_mode).toBe(true);
     expect(result.upstream_error).toBeUndefined();
     expect(result.spec).toBe('PINT-AE-1.0.5');
     expect(result.ubl_xml).toContain('urn:peppol:pint:billing-1@ae-1:1.0.5');
@@ -471,9 +476,13 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
       });
     }
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ output_text: '{not valid json' }), { status: 200 })
-    );
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ output_text: '{not valid json' }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ output_text: '{still not valid json' }), { status: 200 })
+      );
     const invalidJson = await executeExtraction({ rawText: 'Invoice' }, makeEnv());
     expect(invalidJson.ok).toBe(true);
     if (invalidJson.ok) {
@@ -482,8 +491,10 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
       expect(invalidJson.ubl_xml).toBeNull();
       expect(invalidJson.sha256_manifest).toMatch(/^[a-f0-9]{64}$/);
       expect(invalidJson.model_used).toBe('gemini-helium');
-      expect(invalidJson.attempt_count).toBe(1);
+      expect(invalidJson.attempt_count).toBe(2);
       expect(invalidJson.fallback_triggered).toBe(false);
+      expect(invalidJson.thinking_level).toBe('low');
+      expect(invalidJson.zdr_mode).toBe(true);
       expect(invalidJson.upstream_latency_ms).toBeGreaterThanOrEqual(0);
       expect(invalidJson.upstream_error).toMatchObject({
         code: 'GEMINI_INVALID_OUTPUT',
@@ -576,15 +587,57 @@ describe('Sentinel Gateway Gemini Extraction Pipeline', () => {
     }
   });
 
-  it('13. uses gemini-helium & gemini-3.5-flash-lite and contains zero deprecated 2.5 model identifiers', () => {
+  it('13. uses gemini-helium & gemini-3.5-flash-lite and contains zero deprecated model identifiers', () => {
     const extractSource = readFileSync(resolve(__dirname, 'extract.ts'), 'utf8');
     const testSource = readFileSync(resolve(__dirname, 'extract.test.ts'), 'utf8');
     const deprecatedPrefix = 'gemini-' + '2.5';
+    const deprecatedArgon = 'gemini-' + '4-argon';
 
     expect(extractSource).toContain('gemini-helium');
     expect(extractSource).toContain('gemini-3.5-flash-lite');
     expect(extractSource).toContain('store: false');
+    expect(PRIMARY_TIMEOUT_MS).toBe(14_000);
+    expect(FALLBACK_TIMEOUT_MS).toBe(10_000);
+    expect(TOTAL_WALL_CLOCK_BUDGET_MS).toBeLessThanOrEqual(30_000);
+    expect(MIN_ATTEMPT_BUDGET_MS).toBeGreaterThan(0);
     expect(extractSource.toLowerCase()).not.toContain(deprecatedPrefix);
     expect(testSource.toLowerCase()).not.toContain(deprecatedPrefix);
+    expect(extractSource.toLowerCase()).not.toContain(deprecatedArgon);
+    expect(testSource.toLowerCase()).not.toContain(deprecatedArgon);
+  });
+
+  it('14. escalates thinking_level from minimal to low once on malformed JSON and succeeds within 30s budget', async () => {
+    const doc = makeValidDoc();
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ output_text: '{truncated-json' }), { status: 200 })
+      )
+      .mockResolvedValueOnce(makeStepsResponse(doc, makeValidTuples(0.95)));
+
+    const result = await executeExtraction(
+      { rawText: 'Tax Invoice INV-2026-0881 Total AED 1050.00' },
+      makeEnv(),
+      { totalBudgetMs: 30_000 }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const body0 = JSON.parse(fetchMock.mock.calls[0][1]?.body as string);
+    const body1 = JSON.parse(fetchMock.mock.calls[1][1]?.body as string);
+    expect(body0.model).toBe('gemini-helium');
+    expect(body0.store).toBe(false);
+    expect(body0.generation_config).toEqual({ thinking_level: 'minimal' });
+    expect(body1.model).toBe('gemini-helium');
+    expect(body1.store).toBe(false);
+    expect(body1.generation_config).toEqual({ thinking_level: 'low' });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.status).toBe('PASS');
+    expect(result.attempt_count).toBe(2);
+    expect(result.fallback_triggered).toBe(false);
+    expect(result.thinking_level).toBe('low');
+    expect(result.zdr_mode).toBe(true);
+    expect(result.ubl_xml).toContain('<Invoice');
   });
 });

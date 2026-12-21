@@ -2,10 +2,24 @@
   "name": "sentinel-gateway",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
+  "upload_source_maps": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
   "assets": {
     "directory": "../web",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/health", "/v1/*", "/api/v1/*", "/mcp"]
+    "run_worker_first": [
+      "/.well-known/*",
+      "/a2a*",
+      "/health",
+      "/v1/*",
+      "/api/v1/*",
+      "/mcp",
+      "/verify/*",
+      "/r/*"
+    ]
   }
 }

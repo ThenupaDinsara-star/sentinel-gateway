@@ -3,6 +3,22 @@ import { cors } from 'hono/cors';
 import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
 import { evaluateRegulatoryContext } from '../../../packages/core/src/regulatory';
 import { parseExtractInput, executeExtraction } from './extract';
+import { createClearingRouter } from './clearing';
+import { createAgentRouter } from './agent/orchestrator';
+import { createMcpRouter } from './mcp';
+import { createA2aRouter } from './a2a';
+import {
+  applySecurityHeaders,
+  createRequestId,
+  ServerTiming,
+} from './security';
+import {
+  deleteWebhook,
+  deliverWebhookTest,
+  listWebhooks,
+  registerWebhook,
+} from './webhooks';
+import { ClearingWorkflow, ClearingWorkflowSpec } from './workflow';
 import {
   buildSupabaseHeaders,
   decideHumanApproval,
@@ -15,7 +31,7 @@ import {
   type LedgerPersistResult,
 } from './ledger';
 
-export { buildSupabaseHeaders };
+export { buildSupabaseHeaders, ClearingWorkflow, ClearingWorkflowSpec };
 
 export const SENTINEL_SPEC = 'PINT-AE-1.0.5' as const;
 export const MCP_PROTOCOL_VERSION = '2026-07-28' as const;
@@ -28,6 +44,14 @@ export interface Env {
   GEMINI_MODEL?: string;
   GEMINI_FALLBACK_MODEL?: string;
   GEMINI_API_BASE?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  ENFORCE_PAID_UNLOCK?: string;
+  UNLOCK_PRICE_USD?: string;
+  INGEST_WEBHOOK_SECRET?: string;
+  ENABLE_HTTP_402?: string;
+  A2A_SIGNING_KEY_JWK?: string;
+  TRANSPARENCY_SIGNING_KEY_JWK?: string;
   ASSETS?: { fetch: typeof fetch };
 }
 
@@ -473,6 +497,12 @@ app.use(
       'Mcp-Method',
       'Mcp-Name',
       'Mcp-Session-Id',
+      'Idempotency-Key',
+      'X-Request-Id',
+      'X-Tenant-Id',
+      'X-API-Key',
+      'Stripe-Signature',
+      'Payment-Signature',
     ],
     exposeHeaders: [
       'Mcp-Protocol-Version',
@@ -480,141 +510,28 @@ app.use(
       'X-Sentinel-Firewall',
       'X-Sentinel-Injection-Blocked',
       'X-Sentinel-Spec',
+      'X-Request-Id',
+      'Server-Timing',
+      'WWW-Authenticate',
+      'PAYMENT-REQUIRED',
+      'Payment-Receipt',
     ],
   })
 );
-app.use('/v1/*', firewallMiddleware);
-app.use('/api/v1/*', firewallMiddleware);
-
-const FORBIDDEN_HANDSHAKE_METHODS = new Set(['initialize', 'initialized', 'notifications/initialized']);
-const DISCOVERY_TTL_MS = 3600000;
-
-const TOOL_COMMON_INPUT_PROPERTIES = {
-  document: {
-    type: 'object',
-    description: 'Trade document conforming to UAE PINT AE 1.0.5, UCP 600, or NAIC MPCI schema.',
-  },
-  rawText: {
-    type: 'string',
-    description: 'Optional raw OCR or extracted text inspected by the Edge Security Firewall.',
-  },
-  boundingBoxes: {
-    type: 'array',
-    description: 'Optional OCR bounding boxes as 6-tuples [page, x, y, w, h, confidence].',
-    items: {
-      type: 'array',
-      items: { type: 'number' },
-      minItems: 6,
-      maxItems: 6,
-    },
-  },
-  extraction: {
-    type: 'array',
-    description: 'Optional extraction box objects with page, x, y, w, h, confidence, and optional field.',
-    items: {
-      type: 'object',
-      properties: {
-        page: { type: 'number' },
-        x: { type: 'number' },
-        y: { type: 'number' },
-        w: { type: 'number' },
-        h: { type: 'number' },
-        confidence: { type: 'number' },
-        field: { type: 'string' },
-      },
-      required: ['page', 'x', 'y', 'w', 'h', 'confidence'],
-    },
-  },
-  minConfidence: {
-    type: 'number',
-    minimum: 0,
-    maximum: 1,
-    description: 'Optional minimum OCR confidence score in [0, 1]. Triggers human kill-switch strictly below 0.88.',
-  },
-} as const;
-
-const MCP_TOOLS = [
-  {
-    name: 'validate_trade_document',
-    description:
-      'Deterministic UAE Peppol PINT AE 1.0.5, UCP 600, and NAIC MPCI pre-flight compliance validator with Edge Security Firewall, 6-tuple OCR kill-switch (C < 0.88), Cabinet Decision 173/2026 penalty calculation, and SHA-256 manifest generation.',
-    inputSchema: {
-      type: 'object',
-      properties: TOOL_COMMON_INPUT_PROPERTIES,
-      required: ['document'],
-    },
-    outputSchema: {
-      type: 'object',
-      properties: {
-        status: { type: 'string', enum: ['PASS', 'FAIL', 'HUMAN_REVIEW_REQUIRED'] },
-        kill_switch_triggered: { type: 'boolean' },
-        threshold: { type: 'number' },
-        min_confidence: { type: 'number' },
-        cpu_ms: { type: 'number' },
-        breaches: { type: 'array' },
-        module_trace: { type: 'array' },
-        penalty_exposure_aed: { type: 'number' },
-        ubl_xml: { type: ['string', 'null'] },
-        sha256_manifest: { type: 'string' },
-        manifest: { type: 'object' },
-        firewall: { type: 'object' },
-        redacted_payload: { type: 'object' },
-        bounding_boxes_6tuple: { type: 'array' },
-        human_approval_logged: { type: ['object', 'null'] },
-        spec: { type: 'string', const: SENTINEL_SPEC },
-      },
-      required: [
-        'status',
-        'kill_switch_triggered',
-        'threshold',
-        'min_confidence',
-        'cpu_ms',
-        'breaches',
-        'penalty_exposure_aed',
-        'ubl_xml',
-        'sha256_manifest',
-        'firewall',
-        'spec',
-      ],
-    },
-  },
-  {
-    name: 'compile_ubl_xml',
-    description:
-      'Compiles a compliant UAE Peppol PINT AE 1.0.5 trade document into canonical UBL 2.1 XML after Edge Security Firewall inspection and strict C < 0.88 human kill-switch verification.',
-    inputSchema: {
-      type: 'object',
-      properties: TOOL_COMMON_INPUT_PROPERTIES,
-      required: ['document'],
-    },
-    outputSchema: {
-      type: 'object',
-      properties: {
-        status: { type: 'string', enum: ['PASS', 'FAIL', 'HUMAN_REVIEW_REQUIRED'] },
-        kill_switch_triggered: { type: 'boolean' },
-        ubl_xml: { type: ['string', 'null'] },
-        content_type: { type: 'string', const: 'application/xml' },
-        sha256_manifest: { type: 'string' },
-        manifest: { type: 'object' },
-        cpu_ms: { type: 'number' },
-        firewall: { type: 'object' },
-        breaches: { type: 'array' },
-        penalty_exposure_aed: { type: 'number' },
-        reason: { type: 'string' },
-        human_approval_logged: { type: ['object', 'null'] },
-        spec: { type: 'string', const: SENTINEL_SPEC },
-      },
-      required: ['status', 'ubl_xml', 'sha256_manifest', 'firewall', 'spec'],
-    },
-  },
-] as const;
-
-function setMcpHeaders(c: AppContext) {
-  c.header('Mcp-Protocol-Version', MCP_PROTOCOL_VERSION);
-  c.header('X-Sentinel-Stateless', 'true');
-  c.header('X-Sentinel-Firewall', 'active');
-  c.header('X-Sentinel-Spec', SENTINEL_SPEC);
-}
+app.use('*', async (c, next) => {
+  const reqId = c.req.header('X-Request-Id')?.trim() || createRequestId();
+  const timing = new ServerTiming();
+  const t0 = performance.now();
+  await next();
+  timing.mark('total', performance.now() - t0);
+  c.header('X-Request-Id', reqId);
+  c.header('Server-Timing', timing.toHeader());
+  applySecurityHeaders(c);
+});
+app.use('/v1/validate', firewallMiddleware);
+app.use('/api/v1/precheck', firewallMiddleware);
+app.use('/v1/approvals', firewallMiddleware);
+app.use('/v1/approvals/*', firewallMiddleware);
 
 // 1. Health Check
 app.get('/health', (c) =>
@@ -959,302 +876,74 @@ app.post('/v1/approvals/:id/decide', async (c) => {
   return c.json({ ...result, firewall }, 200);
 });
 
-// 3. Stateless MCP 2026-07-28 Server Endpoint (Universal Agent Interface)
-function rejectNonPostMcp(c: AppContext) {
-  setMcpHeaders(c);
-  c.header('Allow', 'POST');
-  return c.json(
-    {
-      jsonrpc: '2.0',
-      id: null,
-      error: {
-        code: -32600,
-        message:
-          'Method Not Allowed: Sentinel Gateway enforces stateless POST-only MCP 2026-07-28. SSE streams (GET) and session termination (DELETE) are forbidden.',
-      },
-    },
-    405
-  );
-}
-
-app.get('/mcp', rejectNonPostMcp);
-app.delete('/mcp', rejectNonPostMcp);
-
-app.post('/mcp', async (c) => {
-  const start = performance.now();
-  setMcpHeaders(c);
-
-  // Zero sessions permitted under stateless MCP 2026-07-28
-  const sessionId = c.req.header('Mcp-Session-Id');
-  if (sessionId !== undefined && sessionId.trim().length > 0) {
-    return c.json(
-      {
-        jsonrpc: '2.0',
-        id: null,
-        error: {
-          code: -32600,
-          message: 'Stateful sessions (Mcp-Session-Id) are forbidden under stateless MCP 2026-07-28.',
-        },
-      },
-      400
-    );
-  }
-
-  // Mandatory MCP 2026-07-28 routing headers
-  const protocolVersion = c.req.header('Mcp-Protocol-Version');
-  if (protocolVersion !== MCP_PROTOCOL_VERSION) {
-    return c.json(
-      {
-        jsonrpc: '2.0',
-        id: null,
-        error: {
-          code: -32001,
-          message: `Missing or invalid Mcp-Protocol-Version header. Expected "${MCP_PROTOCOL_VERSION}".`,
-        },
-      },
-      400
-    );
-  }
-
-  const headerMethod = c.req.header('Mcp-Method')?.trim() ?? '';
-  if (headerMethod.length === 0) {
-    return c.json(
-      {
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32002, message: 'Missing or empty Mcp-Method header.' },
-      },
-      400
-    );
-  }
-
-  const headerName = c.req.header('Mcp-Name')?.trim() ?? '';
-  if (headerName.length === 0) {
-    return c.json(
-      {
-        jsonrpc: '2.0',
-        id: null,
-        error: { code: -32003, message: 'Missing or empty Mcp-Name header.' },
-      },
-      400
-    );
-  }
-
-  // Safe JSON-RPC 2.0 body parse
-  let rawRpc: unknown;
+// 3. Outbound Signed Webhook Management (/v1/webhooks)
+app.post('/v1/webhooks', async (c) => {
+  let raw: Record<string, unknown>;
   try {
-    rawRpc = await c.req.json();
+    raw = (await c.req.json()) as Record<string, unknown>;
   } catch {
-    return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+    return c.json({ ok: false, error: 'Invalid JSON payload' }, 400);
   }
-
-  if (!rawRpc || typeof rawRpc !== 'object' || Array.isArray(rawRpc)) {
-    return c.json(
-      { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request: expected a JSON-RPC 2.0 object.' } },
-      400
-    );
-  }
-
-  const rpc = rawRpc as {
-    jsonrpc?: unknown;
-    id?: string | number | null;
-    method?: unknown;
-    params?: Record<string, any>;
-  };
-  const id = typeof rpc.id === 'string' || typeof rpc.id === 'number' || rpc.id === null ? rpc.id : null;
-
-  if (rpc.jsonrpc !== '2.0' || typeof rpc.method !== 'string' || rpc.method.trim().length === 0) {
-    return c.json(
-      {
-        jsonrpc: '2.0',
-        id,
-        error: {
-          code: -32600,
-          message: 'Invalid Request: jsonrpc must be "2.0" and method must be a non-empty string.',
-        },
-      },
-      400
-    );
-  }
-
-  const method = rpc.method;
-
-  // No initialize handshake allowed in stateless MCP 2026-07-28
-  if (FORBIDDEN_HANDSHAKE_METHODS.has(headerMethod) || FORBIDDEN_HANDSHAKE_METHODS.has(method)) {
-    return c.json(
-      {
-        jsonrpc: '2.0',
-        id,
-        error: {
-          code: -32600,
-          message: 'The initialize handshake is forbidden in stateless MCP 2026-07-28. Use server/discover instead.',
-        },
-      },
-      400
-    );
-  }
-
-  // Strict header/body method consistency
-  if (headerMethod !== method) {
-    return c.json(
-      {
-        jsonrpc: '2.0',
-        id,
-        error: { code: -32002, message: 'Mcp-Method header does not match JSON-RPC method.' },
-      },
-      400
-    );
-  }
-
-  if (method === 'server/discover') {
-    return c.json({
-      jsonrpc: '2.0',
-      id,
-      result: {
-        protocolVersion: MCP_PROTOCOL_VERSION,
-        stateless: true,
-        sessionRequired: false,
-        initializeRequired: false,
-        serverInfo: { name: 'sentinel-gateway', version: '2.0.0', spec: SENTINEL_SPEC },
-        capabilities: {
-          tools: { listChanged: false },
-          discovery: { ttlMs: DISCOVERY_TTL_MS, cacheScope: 'global' },
-        },
-        ttlMs: DISCOVERY_TTL_MS,
-        cacheScope: 'global',
-        requiredHeaders: ['Mcp-Protocol-Version', 'Mcp-Method', 'Mcp-Name'],
-        tools: ['validate_trade_document', 'compile_ubl_xml'],
-      },
-    });
-  }
-
-  if (method === 'tools/list') {
-    return c.json({
-      jsonrpc: '2.0',
-      id,
-      result: {
-        ttlMs: DISCOVERY_TTL_MS,
-        cacheScope: 'global',
-        tools: MCP_TOOLS,
-      },
-    });
-  }
-
-  if (method === 'tools/call') {
-    const toolName = typeof rpc.params?.name === 'string' ? rpc.params.name : '';
-    if (headerName !== toolName) {
-      return c.json(
-        {
-          jsonrpc: '2.0',
-          id,
-          error: { code: -32003, message: 'Mcp-Name header does not match params.name.' },
-        },
-        400
-      );
-    }
-
-    const isValidateAlias = toolName === 'validate_trade_document' || toolName === 'sentinel_precheck_pint_ae';
-    const isCompileTool = toolName === 'compile_ubl_xml';
-    if (!isValidateAlias && !isCompileTool) {
-      return c.json(
-        {
-          jsonrpc: '2.0',
-          id,
-          error: { code: -32602, message: `Unknown tool: ${toolName}` },
-        },
-        404
-      );
-    }
-
-    const rawArgs = rpc.params?.arguments;
-    if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) {
-      return c.json(
-        { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: document is required' } },
-        400
-      );
-    }
-
-    const args = rawArgs as ValidateRequestBody;
-    const doc = args.document;
-    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
-      return c.json(
-        { jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid params: document is required' } },
-        400
-      );
-    }
-
-    // Run Edge Security Firewall without mutating the document for compliance evaluation
-    const firewall = runEdgeFirewall(args);
-    c.header('X-Sentinel-Injection-Blocked', firewall.injection_blocked ? 'true' : 'false');
-
-    const outcome = await executeValidationPipeline(doc, args, firewall, c.env, start, 'mcp');
-    if (!outcome.ok) {
-      return c.json(
-        { jsonrpc: '2.0', id, error: { code: -32602, message: outcome.error } },
-        400
-      );
-    }
-
-    let structured: Record<string, unknown>;
-    if (isCompileTool) {
-      const p = outcome.payload;
-      if (p.kill_switch_triggered) {
-        structured = {
-          status: 'HUMAN_REVIEW_REQUIRED',
-          kill_switch_triggered: true,
-          threshold: p.threshold,
-          min_confidence: p.min_confidence,
-          ubl_xml: null,
-          sha256_manifest: p.sha256_manifest,
-          manifest: p.manifest,
-          firewall: p.firewall,
-          reason: p.reason,
-          human_approval_logged: p.human_approval_logged,
-          cpu_ms: p.cpu_ms,
-          spec: SENTINEL_SPEC,
-        };
-      } else if (p.status === 'PASS') {
-        structured = {
-          status: 'PASS',
-          kill_switch_triggered: false,
-          ubl_xml: p.ubl_xml,
-          content_type: 'application/xml',
-          sha256_manifest: p.sha256_manifest,
-          manifest: p.manifest,
-          cpu_ms: p.cpu_ms,
-          firewall: p.firewall,
-          spec: SENTINEL_SPEC,
-        };
-      } else {
-        structured = {
-          status: 'FAIL',
-          kill_switch_triggered: false,
-          ubl_xml: null,
-          breaches: p.breaches,
-          penalty_exposure_aed: p.penalty_exposure_aed,
-          sha256_manifest: p.sha256_manifest,
-          manifest: p.manifest,
-          firewall: p.firewall,
-          cpu_ms: p.cpu_ms,
-          spec: SENTINEL_SPEC,
-        };
-      }
-    } else {
-      structured = outcome.payload;
-    }
-
-    return c.json({
-      jsonrpc: '2.0',
-      id,
-      result: {
-        isError: false,
-        content: [{ type: 'text', text: JSON.stringify(structured) }],
-        structuredContent: structured,
-      },
-    });
-  }
-
-  return c.json({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } }, 404);
+  const tenantId = String(raw.tenantId ?? raw.tenant_id ?? c.req.header('X-Tenant-Id') ?? '');
+  const res = await registerWebhook(c.env, {
+    tenant_id: tenantId,
+    url: String(raw.url ?? ''),
+    events: Array.isArray(raw.events) ? raw.events.map(String) : ['*'],
+    secret: typeof raw.secret === 'string' ? raw.secret : undefined,
+    description: typeof raw.description === 'string' ? raw.description : undefined,
+  });
+  return c.json(res, (res.http_status ?? (res.ok ? 201 : 400)) as 200 | 201 | 400 | 502 | 503);
 });
+
+app.get('/v1/webhooks', async (c) => {
+  const tenantId =
+    c.req.query('tenantId')?.trim() ||
+    c.req.query('tenant_id')?.trim() ||
+    c.req.header('X-Tenant-Id')?.trim() ||
+    '';
+  const res = await listWebhooks(c.env, tenantId);
+  return c.json(res, (res.http_status ?? (res.ok ? 200 : 400)) as 200 | 400 | 502 | 503);
+});
+
+app.delete('/v1/webhooks/:id', async (c) => {
+  const tenantId =
+    c.req.query('tenantId')?.trim() ||
+    c.req.query('tenant_id')?.trim() ||
+    c.req.header('X-Tenant-Id')?.trim() ||
+    '';
+  const res = await deleteWebhook(c.env, tenantId, c.req.param('id'));
+  return c.json(res, (res.http_status ?? (res.ok ? 200 : 404)) as 200 | 400 | 404 | 502 | 503);
+});
+
+app.post('/v1/webhooks/:id/test', async (c) => {
+  let raw: Record<string, unknown> = {};
+  try {
+    raw = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    raw = {};
+  }
+  const tenantId = String(raw.tenantId ?? raw.tenant_id ?? c.req.header('X-Tenant-Id') ?? '');
+  const res = await deliverWebhookTest(c.env, tenantId, c.req.param('id'));
+  return c.json(res, (res.http_status ?? (res.ok ? 200 : 400)) as 200 | 400 | 404 | 502 | 503);
+});
+
+// 4. Mount v2.0.0 Sub-Routers (Clearing, Autonomous Agent, Stateless MCP 2026-07-28, A2A v1.0)
+app.route('/', createClearingRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createAgentRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createMcpRouter({
+  runEdgeFirewall: (payload) =>
+    runEdgeFirewall(payload as ValidateRequestBody) as unknown as {
+      injection_blocked: boolean;
+      injection_count: number;
+      pii_iban_count: number;
+      pii_trn_count: number;
+      redacted_count: number;
+      raw_text_sanitized: string;
+      redacted_payload: unknown;
+      audit_trail: Array<Record<string, unknown>>;
+    },
+  extractSixTuples: (payload) => extractSixTuples(payload as ValidateRequestBody),
+}) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createA2aRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
 export default app;

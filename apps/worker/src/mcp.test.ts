@@ -133,7 +133,13 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
         ttlMs: 3600000,
         cacheScope: 'global',
         requiredHeaders: ['Mcp-Protocol-Version', 'Mcp-Method', 'Mcp-Name'],
-        tools: ['validate_trade_document', 'compile_ubl_xml'],
+        tools: [
+          'validate_trade_document',
+          'compile_ubl_xml',
+          'scan_fmc541_invoice',
+          'verify_merkle_proof',
+          'list_human_approvals',
+        ],
       },
     });
   });
@@ -166,16 +172,18 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
     expect(data.result.cacheScope).toBe('global');
 
     const names = data.result.tools.map((t: { name: string }) => t.name);
-    expect(names).toEqual(['validate_trade_document', 'compile_ubl_xml']);
+    expect(names).toEqual([
+      'validate_trade_document',
+      'compile_ubl_xml',
+      'scan_fmc541_invoice',
+      'verify_merkle_proof',
+      'list_human_approvals',
+    ]);
 
     for (const tool of data.result.tools) {
       expect(typeof tool.description).toBe('string');
-      expect(tool.inputSchema.required).toEqual(['document']);
-      expect(tool.inputSchema.properties).toHaveProperty('rawText');
-      expect(tool.inputSchema.properties).toHaveProperty('boundingBoxes');
-      expect(tool.inputSchema.properties).toHaveProperty('extraction');
-      expect(tool.inputSchema.properties).toHaveProperty('minConfidence');
-      expect(tool.outputSchema.type).toBe('object');
+      expect(tool.inputSchema.type).toBe('object');
+      expect(tool.inputSchema.properties).toBeDefined();
     }
   });
 
@@ -405,7 +413,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server/discover' }),
     });
     expect(noVer.status).toBe(400);
-    expect((await noVer.json()).error.code).toBe(-32001);
+    expect((await noVer.json()).error.code).toBe(-32022);
 
     // Wrong Mcp-Protocol-Version
     const badVer = await app.request('/mcp', {
@@ -419,7 +427,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server/discover' }),
     });
     expect(badVer.status).toBe(400);
-    expect((await badVer.json()).error.code).toBe(-32001);
+    expect((await badVer.json()).error.code).toBe(-32022);
 
     // Missing Mcp-Method
     const noMethod = await mcpPost(
@@ -427,7 +435,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
       { 'Mcp-Name': 'sentinel-gateway' }
     );
     expect(noMethod.status).toBe(400);
-    expect((await noMethod.json()).error.code).toBe(-32002);
+    expect((await noMethod.json()).error.code).toBe(-32020);
 
     // Mismatched Mcp-Method
     const mismatchMethod = await mcpPost(
@@ -435,7 +443,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
       { 'Mcp-Method': 'server/discover', 'Mcp-Name': 'sentinel-gateway' }
     );
     expect(mismatchMethod.status).toBe(400);
-    expect((await mismatchMethod.json()).error.code).toBe(-32002);
+    expect((await mismatchMethod.json()).error.code).toBe(-32020);
 
     // Missing Mcp-Name
     const noName = await mcpPost(
@@ -443,7 +451,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
       { 'Mcp-Method': 'tools/list' }
     );
     expect(noName.status).toBe(400);
-    expect((await noName.json()).error.code).toBe(-32003);
+    expect((await noName.json()).error.code).toBe(-32020);
 
     // Mismatched Mcp-Name on tools/call
     const mismatchName = await mcpPost(
@@ -456,7 +464,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
       { 'Mcp-Method': 'tools/call', 'Mcp-Name': 'validate_trade_document' }
     );
     expect(mismatchName.status).toBe(400);
-    expect((await mismatchName.json()).error.code).toBe(-32003);
+    expect((await mismatchName.json()).error.code).toBe(-32020);
   });
 
   it('forbids initialize, initialized, and notifications/initialized handshakes', async () => {
@@ -486,8 +494,8 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
     expect((await badRpc.json()).error.code).toBe(-32600);
 
     const unknownMethod = await mcpPost(
-      { jsonrpc: '2.0', id: 7, method: 'resources/list' },
-      { 'Mcp-Method': 'resources/list', 'Mcp-Name': 'resources/list' }
+      { jsonrpc: '2.0', id: 7, method: 'does/not/exist' },
+      { 'Mcp-Method': 'does/not/exist', 'Mcp-Name': 'does/not/exist' }
     );
     expect(unknownMethod.status).toBe(404);
     expect((await unknownMethod.json()).error.code).toBe(-32601);

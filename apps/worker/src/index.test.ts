@@ -452,6 +452,9 @@ describe('Sentinel Gateway Worker', () => {
     expect(list.result.tools.map((t: { name: string }) => t.name)).toEqual([
       'validate_trade_document',
       'compile_ubl_xml',
+      'scan_fmc541_invoice',
+      'verify_merkle_proof',
+      'list_human_approvals',
     ]);
 
     const callRes = await app.request('/mcp', {

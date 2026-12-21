@@ -21,10 +21,11 @@ export const DEFAULT_GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite' as const;
 export const DEFAULT_GEMINI_API_BASE =
   'https://generativelanguage.googleapis.com/v1/interactions' as const;
 export const MAX_EXTRACT_BYTES = 10 * 1024 * 1024; // 10 MiB decoded binary / text ceiling
-export const PRIMARY_TIMEOUT_MS = 15_000 as const;
-export const FALLBACK_TIMEOUT_MS = 12_000 as const;
+export const PRIMARY_TIMEOUT_MS = 14_000 as const;
+export const FALLBACK_TIMEOUT_MS = 10_000 as const;
 export const TOTAL_WALL_CLOCK_BUDGET_MS = 30_000 as const;
 export const MIN_ATTEMPT_BUDGET_MS = 250 as const;
+export type ThinkingLevel = 'minimal' | 'low';
 export const RETRY_DELAY_MIN_MS = 150 as const;
 export const RETRY_DELAY_MAX_MS = 400 as const;
 
@@ -143,6 +144,8 @@ export interface ExtractSuccessPayload {
   attempt_count: number;
   fallback_triggered: boolean;
   upstream_latency_ms: number;
+  thinking_level: ThinkingLevel;
+  zdr_mode: true;
   upstream_error?: UpstreamErrorInfo;
   cpu_ms: number;
   spec: typeof PINT_AE_SPEC;
@@ -955,13 +958,35 @@ function sanitizeUpstreamMessage(message: string, apiKey: string): string {
   return message;
 }
 
+function validateInteractionOutput(
+  data: unknown,
+  hintDocType?: DocType
+):
+  | { ok: true; value: Record<string, unknown>; extractedDocument: TradeDocument }
+  | { ok: false; message: string } {
+  const outputText = extractTextFromInteractionResponse(data);
+  if (!outputText) {
+    return { ok: false, message: 'Gemini response did not contain model output text.' };
+  }
+  const parsedModel = parseModelJsonPayload(outputText);
+  if (!parsedModel.ok) {
+    return { ok: false, message: 'Gemini model output was not valid JSON.' };
+  }
+  const extractedDocument = normalizeExtractedDocument(parsedModel.value.document, hintDocType);
+  if (!extractedDocument) {
+    return { ok: false, message: 'Gemini model output is missing a valid "document" object.' };
+  }
+  return { ok: true, value: parsedModel.value, extractedDocument };
+}
+
 async function callInteractionsApi(
   endpoint: string,
   apiKey: string,
   model: string,
   inputParts: Array<Record<string, unknown>>,
   fetchImpl: typeof fetch,
-  timeoutMs: number
+  timeoutMs: number,
+  thinkingLevel: ThinkingLevel = 'minimal'
 ): Promise<{ ok: true; data: unknown } | UpstreamFailure> {
   const boundedTimeoutMs = Math.max(1, Math.floor(timeoutMs));
   // Strictly per-attempt AbortSignal created inside the request handler (never module scope).
@@ -979,6 +1004,9 @@ async function callInteractionsApi(
       body: JSON.stringify({
         model,
         store: false,
+        generation_config: {
+          thinking_level: thinkingLevel,
+        },
         system_instruction: EXTRACTION_SYSTEM_INSTRUCTION,
         input: inputParts,
         response_format: {
@@ -1043,6 +1071,7 @@ async function buildFailClosedUpstreamResponse(params: {
   attemptCount: number;
   fallbackTriggered: boolean;
   upstreamLatencyMs: number;
+  thinkingLevel: ThinkingLevel;
   timestamp: string;
   startMs: number;
   getNowMs: () => number;
@@ -1054,6 +1083,7 @@ async function buildFailClosedUpstreamResponse(params: {
     attemptCount,
     fallbackTriggered,
     upstreamLatencyMs,
+    thinkingLevel,
     timestamp,
     startMs,
     getNowMs,
@@ -1116,6 +1146,8 @@ async function buildFailClosedUpstreamResponse(params: {
     attempt_count: attemptCount,
     fallback_triggered: fallbackTriggered,
     upstream_latency_ms: upstreamLatencyMs,
+    thinking_level: thinkingLevel,
+    zdr_mode: true,
     upstream_error: upstreamError,
     cpu_ms,
     spec: SENTINEL_SPEC,
@@ -1184,6 +1216,8 @@ export async function executeExtraction(
   let modelUsed = primaryModel;
   let attemptCount = 0;
   let fallbackTriggered = false;
+  let thinkingLevel: ThinkingLevel = 'minimal';
+  let escalatedThinking = false;
   let retryAfter: string | undefined;
   let budgetExhausted = false;
 
@@ -1199,13 +1233,14 @@ export async function executeExtraction(
       attemptCount,
       fallbackTriggered,
       upstreamLatencyMs: getUpstreamLatencyMs(),
+      thinkingLevel,
       timestamp: now(),
       startMs,
       getNowMs,
     });
   }
 
-  // Attempt 1: primary model with bounded timeout clamped to remaining budget.
+  // Attempt 1: primary model with thinking_level='minimal' and bounded timeout clamped to remaining budget.
   attemptCount = 1;
   let upstream = await callInteractionsApi(
     endpoint,
@@ -1213,7 +1248,8 @@ export async function executeExtraction(
     primaryModel,
     inputParts,
     fetchImpl,
-    Math.min(primaryTimeoutMs, initialRemaining)
+    Math.min(primaryTimeoutMs, initialRemaining),
+    thinkingLevel
   );
   if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
     retryAfter = upstream.retryAfter;
@@ -1234,7 +1270,8 @@ export async function executeExtraction(
           primaryModel,
           inputParts,
           fetchImpl,
-          Math.min(primaryTimeoutMs, remainingForRetry)
+          Math.min(primaryTimeoutMs, remainingForRetry),
+          thinkingLevel
         );
         if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
           retryAfter = upstream.retryAfter;
@@ -1264,11 +1301,44 @@ export async function executeExtraction(
         fallbackModel,
         inputParts,
         fetchImpl,
-        Math.min(fallbackTimeoutMs, remainingForFallback)
+        Math.min(fallbackTimeoutMs, remainingForFallback),
+        thinkingLevel
       );
       if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
         retryAfter = upstream.retryAfter;
       }
+    } else {
+      budgetExhausted = true;
+    }
+  }
+
+  // Check malformed JSON either at HTTP transport level or inside extracted model output.
+  let validated = upstream.ok ? validateInteractionOutput(upstream.data, input.docType) : null;
+  const isMalformedJson =
+    (!upstream.ok && upstream.kind === 'invalid_json') ||
+    (upstream.ok && validated !== null && !validated.ok);
+
+  // Single escalation retry: thinking_level 'minimal' -> 'low' on malformed JSON within remaining <= 30s budget.
+  if (isMalformedJson && !escalatedThinking) {
+    const remainingForEscalation = getRemainingMs();
+    if (remainingForEscalation >= MIN_ATTEMPT_BUDGET_MS) {
+      escalatedThinking = true;
+      thinkingLevel = 'low';
+      attemptCount++;
+      const capMs = modelUsed === primaryModel ? primaryTimeoutMs : fallbackTimeoutMs;
+      upstream = await callInteractionsApi(
+        endpoint,
+        apiKey,
+        modelUsed,
+        inputParts,
+        fetchImpl,
+        Math.min(capMs, remainingForEscalation),
+        thinkingLevel
+      );
+      if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
+        retryAfter = upstream.retryAfter;
+      }
+      validated = upstream.ok ? validateInteractionOutput(upstream.data, input.docType) : null;
     } else {
       budgetExhausted = true;
     }
@@ -1314,72 +1384,40 @@ export async function executeExtraction(
       attemptCount,
       fallbackTriggered,
       upstreamLatencyMs,
+      thinkingLevel,
       timestamp,
       startMs,
       getNowMs,
     });
   }
 
-  const outputText = extractTextFromInteractionResponse(upstream.data);
-  if (!outputText) {
+  if (!validated || !validated.ok) {
     return buildFailClosedUpstreamResponse({
       input,
       upstreamError: {
         code: 'GEMINI_INVALID_OUTPUT',
-        message: 'Gemini response did not contain model output text.',
+        message: validated?.message ?? 'Gemini model output was not valid JSON.',
       },
       modelUsed,
       attemptCount,
       fallbackTriggered,
       upstreamLatencyMs,
+      thinkingLevel,
       timestamp,
       startMs,
       getNowMs,
     });
   }
 
-  const parsedModel = parseModelJsonPayload(outputText);
-  if (!parsedModel.ok) {
-    return buildFailClosedUpstreamResponse({
-      input,
-      upstreamError: {
-        code: 'GEMINI_INVALID_OUTPUT',
-        message: 'Gemini model output was not valid JSON.',
-      },
-      modelUsed,
-      attemptCount,
-      fallbackTriggered,
-      upstreamLatencyMs,
-      timestamp,
-      startMs,
-      getNowMs,
-    });
-  }
-
-  const extractedDocument = normalizeExtractedDocument(parsedModel.value.document, input.docType);
-  if (!extractedDocument) {
-    return buildFailClosedUpstreamResponse({
-      input,
-      upstreamError: {
-        code: 'GEMINI_INVALID_OUTPUT',
-        message: 'Gemini model output is missing a valid "document" object.',
-      },
-      modelUsed,
-      attemptCount,
-      fallbackTriggered,
-      upstreamLatencyMs,
-      timestamp,
-      startMs,
-      getNowMs,
-    });
-  }
+  const parsedModelValue = validated.value;
+  const extractedDocument = validated.extractedDocument;
 
   const {
     extracted_tuples,
     bounding_boxes_6tuple,
     min_confidence,
     malformed_tuple_count,
-  } = normalizeExtractedTuples(parsedModel.value.extracted_tuples);
+  } = normalizeExtractedTuples(parsedModelValue.extracted_tuples);
 
   // Inspect raw text, extracted document, and source quotes without mutating extractedDocument for compliance.
   const firewallInput: Record<string, unknown> = {
@@ -1429,6 +1467,8 @@ export async function executeExtraction(
       attempt_count: attemptCount,
       fallback_triggered: fallbackTriggered,
       upstream_latency_ms: upstreamLatencyMs,
+      thinking_level: thinkingLevel,
+      zdr_mode: true,
       cpu_ms,
       spec: SENTINEL_SPEC,
       tenant_id,
@@ -1467,6 +1507,8 @@ export async function executeExtraction(
     attempt_count: attemptCount,
     fallback_triggered: fallbackTriggered,
     upstream_latency_ms: upstreamLatencyMs,
+    thinking_level: thinkingLevel,
+    zdr_mode: true,
     cpu_ms,
     spec: SENTINEL_SPEC,
     tenant_id,
