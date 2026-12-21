@@ -1,0 +1,480 @@
+{
+  "schema": "sentinel-e2e-v2/1",
+  "base_url": "https://sentinel-gateway.acrn-vault.workers.dev",
+  "started_at": "2026-12-21T11:34:11.642150+00:00",
+  "finished_at": "2026-12-21T11:34:36.082531+00:00",
+  "total_checks": 44,
+  "passed": 42,
+  "failed": 2,
+  "checks": [
+    {
+      "name": "api.health",
+      "passed": true,
+      "detail": "HTTP 200 spec=PINT-AE-1.0.5"
+    },
+    {
+      "name": "api.packs",
+      "passed": true,
+      "detail": "HTTP 200 packs=5"
+    },
+    {
+      "name": "api.scan_fmc541_teaser",
+      "passed": true,
+      "detail": "HTTP 200 mode=teaser locked=None run_id=run_7775b521-2af2-40bc-88a6-45f54a6426a8"
+    },
+    {
+      "name": "api.scan_fmc541_full",
+      "passed": true,
+      "detail": "HTTP 200 mode=full voidable=True findings=18"
+    },
+    {
+      "name": "api.clear_auto",
+      "passed": true,
+      "detail": "HTTP 200 pack_id=fmc541 corridor=None"
+    },
+    {
+      "name": "api.agent_run_json",
+      "passed": true,
+      "detail": "HTTP 200 status=INPUT_REQUIRED taskId=98b78641-8628-4f5d-92af-681011d78257"
+    },
+    {
+      "name": "api.agent_resume",
+      "passed": true,
+      "detail": "HTTP 404 status=None error=Agent task \"98b78641-8628-4f5d-92af-681011d78257\" not found."
+    },
+    {
+      "name": "api.agent_run_sse",
+      "passed": true,
+      "detail": "HTTP 200 ctype=text/event-stream; charset=utf-8 events=14"
+    },
+    {
+      "name": "api.a2a_agent_card",
+      "passed": true,
+      "detail": "HTTP 200 proto=1.0"
+    },
+    {
+      "name": "api.a2a_send_message",
+      "passed": true,
+      "detail": "HTTP 200 has_result=True"
+    },
+    {
+      "name": "api.mcp_discover",
+      "passed": true,
+      "detail": "HTTP 200 stateless=True"
+    },
+    {
+      "name": "api.mcp_32022",
+      "passed": true,
+      "detail": "HTTP 400 code=-32022"
+    },
+    {
+      "name": "api.mcp_32020",
+      "passed": true,
+      "detail": "HTTP 400 code=-32020"
+    },
+    {
+      "name": "api.mcp_ui_resource",
+      "passed": true,
+      "detail": "HTTP 200 len=3240"
+    },
+    {
+      "name": "api.mcp_validate",
+      "passed": true,
+      "detail": "HTTP 200 status=PASS"
+    },
+    {
+      "name": "api.mcp_get_405",
+      "passed": true,
+      "detail": "HTTP 405"
+    },
+    {
+      "name": "api.proof_verify_valid",
+      "passed": true,
+      "detail": "HTTP 200 valid=True"
+    },
+    {
+      "name": "api.proof_verify_tamper",
+      "passed": true,
+      "detail": "HTTP 200 valid=False"
+    },
+    {
+      "name": "api.transparency_checkpoint",
+      "passed": true,
+      "detail": "HTTP 200 tree_size=0 mode=unsigned-checkpoint-sha256"
+    },
+    {
+      "name": "api.run_replay",
+      "passed": true,
+      "detail": "HTTP 404 run_id=run_473c2171-665a-4dee-8d39-a17d42342e92"
+    },
+    {
+      "name": "api.run_certificate",
+      "passed": false,
+      "detail": "GET HTTP 404 (source=none)"
+    },
+    {
+      "name": "api.validate_pass",
+      "passed": true,
+      "detail": "HTTP 200 ledger={\"persisted\": true, \"table\": \"compliance_passports\", \"http_status\": 201, \"id\": \"d0463763-0330-4915-871e-b9d494d96191\"}"
+    },
+    {
+      "name": "api.validate_kill_switch",
+      "passed": true,
+      "detail": "HTTP 200 ledger={\"persisted\": true, \"table\": \"compliance_passports\", \"http_status\": 201, \"id\": \"34108a23-71e6-44d7-98b3-a6cf1a99a14f\"}"
+    },
+    {
+      "name": "api.approvals_roundtrip",
+      "passed": true,
+      "detail": "HTTP 200 persisted=True receipt=0b97fdbff321f90f..."
+    },
+    {
+      "name": "api.audit",
+      "passed": true,
+      "detail": "HTTP 200 total=0"
+    },
+    {
+      "name": "api.sla_alerts",
+      "passed": true,
+      "detail": "HTTP 200 clocks=1"
+    },
+    {
+      "name": "api.openapi",
+      "passed": true,
+      "detail": "HTTP 200 version=2.0.0-final"
+    },
+    {
+      "name": "api.extract_honest",
+      "passed": true,
+      "detail": "HTTP 200 model=gemini-helium fallback=False code=None rtt=5680.6ms"
+    },
+    {
+      "name": "ui.boot",
+      "passed": true,
+      "detail": "title=Sentinel Gateway \u2014 Trade Compliance Workbench"
+    },
+    {
+      "name": "ui.ws_clearing",
+      "passed": true,
+      "detail": "FMC 541 & Clearing Desk"
+    },
+    {
+      "name": "ui.ws_mission",
+      "passed": true,
+      "detail": "Agent Mission Control"
+    },
+    {
+      "name": "ui.ws_vision",
+      "passed": true,
+      "detail": "Vision Evidence Extractor"
+    },
+    {
+      "name": "ui.ws_studio",
+      "passed": true,
+      "detail": "Batch, Patterns & Policy IR"
+    },
+    {
+      "name": "ui.ws_merkle",
+      "passed": true,
+      "detail": "Merkle Transparency"
+    },
+    {
+      "name": "ui.ws_lab",
+      "passed": true,
+      "detail": "HITL, Arena & Protocol Lab"
+    },
+    {
+      "name": "ui.ws_audit",
+      "passed": true,
+      "detail": "Audit Ledger, SLA & Docs"
+    },
+    {
+      "name": "ui.command_palette",
+      "passed": true,
+      "detail": "visible=True"
+    },
+    {
+      "name": "ui.theme_toggle",
+      "passed": true,
+      "detail": "light=True dark_again=True"
+    },
+    {
+      "name": "ui.rtl_arabic",
+      "passed": true,
+      "detail": "dir=rtl ltr_pins=27"
+    },
+    {
+      "name": "ui.mobile_clearing",
+      "passed": true,
+      "detail": "viewport=390x844"
+    },
+    {
+      "name": "ui.embed_route",
+      "passed": true,
+      "detail": "rendered /embed"
+    },
+    {
+      "name": "ui.offline_cert_verify",
+      "passed": false,
+      "detail": "No live certificate.html available from /v1/runs/:id/certificate.html"
+    },
+    {
+      "name": "ui.runtime_page_errors",
+      "passed": true,
+      "detail": "page_errors=0"
+    },
+    {
+      "name": "ui.runtime_console_errors",
+      "passed": true,
+      "detail": "console_errors=0 []"
+    }
+  ],
+  "api_probes": [
+    {
+      "label": "GET /health",
+      "status": 200,
+      "latency_ms": 99.9,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /v1/packs",
+      "status": 200,
+      "latency_ms": 46.5,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/scan/fmc541 (teaser)",
+      "status": 200,
+      "latency_ms": 54.6,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/scan/fmc541 (full)",
+      "status": 200,
+      "latency_ms": 48.0,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/clear/auto",
+      "status": 200,
+      "latency_ms": 59.0,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/agent/run (JSON)",
+      "status": 200,
+      "latency_ms": 293.5,
+      "server_timing": "total;dur=222.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/agent/runs/:id/resume",
+      "status": 404,
+      "latency_ms": 78.4,
+      "server_timing": "total;dur=0.000",
+      "expected": "200/404"
+    },
+    {
+      "label": "POST /v1/agent/run (SSE)",
+      "status": 200,
+      "latency_ms": 383.4,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /.well-known/agent-card.json",
+      "status": 200,
+      "latency_ms": 50.9,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /a2a SendMessage",
+      "status": 200,
+      "latency_ms": 532.0,
+      "server_timing": "total;dur=425.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /mcp server/discover",
+      "status": 200,
+      "latency_ms": 43.6,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /mcp missing version (-32022)",
+      "status": 400,
+      "latency_ms": 34.0,
+      "server_timing": "total;dur=0.000",
+      "expected": "400"
+    },
+    {
+      "label": "POST /mcp header mismatch (-32020)",
+      "status": 400,
+      "latency_ms": 38.0,
+      "server_timing": "total;dur=0.000",
+      "expected": "400"
+    },
+    {
+      "label": "POST /mcp ui://sentinel/clearing-receipt",
+      "status": 200,
+      "latency_ms": 41.2,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /mcp tools/call validate_trade_document",
+      "status": 200,
+      "latency_ms": 49.0,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /mcp",
+      "status": 405,
+      "latency_ms": 64.7,
+      "server_timing": "total;dur=0.000",
+      "expected": "405"
+    },
+    {
+      "label": "POST /v1/proofs/verify (valid)",
+      "status": 200,
+      "latency_ms": 62.6,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/proofs/verify (1-byte tamper)",
+      "status": 200,
+      "latency_ms": 55.1,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /v1/transparency/checkpoint",
+      "status": 200,
+      "latency_ms": 48.2,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/runs/:id/replay",
+      "status": 404,
+      "latency_ms": 47.7,
+      "server_timing": "total;dur=0.000",
+      "expected": "200/404"
+    },
+    {
+      "label": "GET /v1/runs/:id/certificate.html",
+      "status": 404,
+      "latency_ms": 57.2,
+      "server_timing": "total;dur=0.000",
+      "expected": "200/404"
+    },
+    {
+      "label": "POST /v1/validate (PASS)",
+      "status": 200,
+      "latency_ms": 1182.2,
+      "server_timing": "total;dur=1108.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/validate (HOLD C=0.72)",
+      "status": 200,
+      "latency_ms": 524.7,
+      "server_timing": "total;dur=456.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /v1/approvals?status=PENDING",
+      "status": 200,
+      "latency_ms": 963.0,
+      "server_timing": "total;dur=852.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/approvals/:id/decide",
+      "status": 200,
+      "latency_ms": 982.8,
+      "server_timing": "total;dur=943.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /v1/audit",
+      "status": 200,
+      "latency_ms": 58.5,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /v1/sla/alerts",
+      "status": 200,
+      "latency_ms": 53.3,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "GET /v1/openapi.json",
+      "status": 200,
+      "latency_ms": 49.2,
+      "server_timing": "total;dur=0.000",
+      "expected": "200"
+    },
+    {
+      "label": "POST /v1/extract",
+      "status": 200,
+      "latency_ms": 5680.6,
+      "server_timing": "total;dur=5635.000",
+      "expected": "200/429/502/503"
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "v2-02-clearing-desk.png",
+      "bytes": 163392
+    },
+    {
+      "file": "v2-01-mission-control.png",
+      "bytes": 173636
+    },
+    {
+      "file": "v2-03-vision-extractor.png",
+      "bytes": 166900
+    },
+    {
+      "file": "v2-04-batch-policy.png",
+      "bytes": 155172
+    },
+    {
+      "file": "v2-05-merkle-verifier.png",
+      "bytes": 156979
+    },
+    {
+      "file": "v2-06-hitl-arena-protocols.png",
+      "bytes": 89980
+    },
+    {
+      "file": "v2-07-audit-sla-docs.png",
+      "bytes": 172984
+    },
+    {
+      "file": "v2-09-rtl-arabic.png",
+      "bytes": 169079
+    },
+    {
+      "file": "v2-08-mobile-clearing.png",
+      "bytes": 60517
+    },
+    {
+      "file": "v2-10-embed.png",
+      "bytes": 38297
+    }
+  ],
+  "page_errors": [],
+  "console_errors": []
+}

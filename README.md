@@ -1,70 +1,106 @@
-# Sentinel Gateway
+# Sentinel Gateway (`v2.0.0-final`)
 
-Autonomous neuro-symbolic pre-flight compliance engine for **UAE Peppol PINT AE 1.0.5** (UBL 2.1 XML) and **UCP 600** trade finance, deployed on Cloudflare Workers with a deterministic rule engine (`MOD_01`–`MOD_13`), fail-closed human-in-the-loop kill-switch (`C < 0.88`), edge security firewall, stateless MCP `2026-07-28` endpoint, multimodal document extraction, and Supabase ledger persistence.
+Autonomous neuro-symbolic trade-compliance clearinghouse and pre-flight verification engine deployed on **Cloudflare Workers + Static Assets** with a zero-dependency deterministic kernel (`MOD_01`–`MOD_13`), **5 Policy Packs** (`fmc541`, `ucp600`, `pint-ae`, `three-way-match`, `naic-mpci`), **RFC 8785 JCS** canonicalization, **RFC 6962 Merkle transparency log**, fail-closed human kill-switch (`C < 0.88`), **stateless MCP `2026-07-28`**, **A2A v1.0**, multimodal Gemini ZDR extraction, zero-dependency TypeScript SDK (`@sentinel/sdk`), drop-in `/embed` widget, and Cloudflare Email Routing forwarder template.
 
-- **Live Gateway & Command Center:** https://sentinel-gateway.acrn-vault.workers.dev/
+> **Positioning Disclaimer:** Sentinel Gateway performs automated invoice verification, cryptographic archiving, and factual draft generation only — **NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.**
+
+- **Live Gateway & 7-Workspace Workbench:** https://sentinel-gateway.acrn-vault.workers.dev/
 - **Verification Report & Live Proofs:** [docs/VERIFICATION.md](docs/VERIFICATION.md)
+- **Release Readiness & Risk Register:** [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md)
+- **Launch Runbook:** [docs/LAUNCH_RUNBOOK.md](docs/LAUNCH_RUNBOOK.md)
+- **1-Page Go-Live Checklist:** [docs/GO_LIVE_CHECKLIST.md](docs/GO_LIVE_CHECKLIST.md)
 - **Engineering Invariants:** [AGENTS.md](AGENTS.md)
-- **E2E Playwright Suite:** [tests/e2e/README.md](tests/e2e/README.md)
 
-## Status Summary (Day 4 — Commit `7aca765` + Release Proof Pack)
+## Architecture
 
-| Surface | Status | Notes |
-| --- | --- | --- |
-| Deterministic Core (`MOD_01`–`MOD_13`, UBL 2.1, SHA-256) | **PASS** | Pure TypeScript, zero runtime deps; 136 core/arena unit tests passing |
-| Edge Gateway (`/health`, `/v1/validate`, `/api/v1/precheck`) | **LIVE** | Deployed on Cloudflare Workers; `< 6.000 ms` Worker CPU budget |
-| Stateless MCP `2026-07-28` (`/mcp`) | **LIVE** | 8/8 live contract & rejection checks passing (`400`/`405` guards verified) |
-| Command Center & Adversarial Arena UI (`apps/web/index.html`) | **LIVE** | Zero-build static assets; `16 / 16` live arena vectors verified, `0` page errors |
-| Multimodal Extractor (`POST /v1/extract`) | **LIVE (Caveat)** | Stateless Gemini Interactions API (`gemini-helium` → `gemini-3.5-flash-lite`); verified live HTTP `200` (`29` 6-tuples, `04-document-extractor.png`), though upstream Gemini latency is variable (`4.1s` error / `38.8s` success / `>90s` timeout) |
-| Supabase `compliance_passports` Ledger | **LIVE** | Live `POST /v1/validate` persisted HTTP `201` (`ed2a11b1-81b4-4fc3-ab68-34931e721a39`) |
-| Supabase `human_approvals` Queue (`GET /v1/approvals`) | **LIVE (Blocker)** | `GET /v1/approvals` returns HTTP `200` (zero `42703`/`22P02` errors); `INSERT` currently returns HTTP `400` Postgres `23502` (`not_null_violation`) on legacy Day 1 `NOT NULL` columns — apply [`supabase/migrations/20261221000002_relax_legacy_human_approvals_nulls.sql`](supabase/migrations/20261221000002_relax_legacy_human_approvals_nulls.sql) |
-| CI/CD Gates & Live Smoke Workflows | **READY** | `.github/workflows/ci.yml` + `.github/workflows/live-smoke.yml` (daily `12:00 UTC`) |
+```mermaid
+flowchart LR
+  subgraph Clients["Clients & Integrations"]
+    UI["7-Workspace React Workbench<br/>(ES2020 + Tailwind v3.4)"]
+    Embed["Drop-In Embed Widget<br/>(/embed.js + /embed)"]
+    SDK["@sentinel/sdk<br/>(29 typed ESM methods)"]
+    MCP["MCP 2026-07-28 Client<br/>(POST /mcp, stateless)"]
+    A2A["A2A v1.0 Peer Agent<br/>(POST /a2a)"]
+    Mail["Cloudflare Email Forwarder<br/>(HMAC-SHA256)"]
+  end
 
-## Architecture Layout
+  subgraph Edge["Cloudflare Worker Edge Gateway (apps/worker)"]
+    FW["Edge Security Firewall<br/>(normalize, block injection, redact PII)"]
+    KS["Fail-Closed Kill-Switch<br/>(C < 0.88 -> HUMAN_REVIEW_REQUIRED)"]
+    ENG["Zero-Dep Deterministic Core<br/>(packages/core: 5 Packs + MOD_01–13)"]
+    AG["Autonomous Agent<br/>(SSE + MRTR + Guardrails)"]
+    LOG["RFC 8785 JCS + RFC 6962<br/>Merkle Log & Offline Cert"]
+  end
 
-```text
-packages/core/          Zero-dependency deterministic compliance engine (MOD_01–MOD_13),
-                        UBL 2.1 XML compiler, SHA-256 canonical manifest, and 16-vector arena.
-apps/worker/            Cloudflare Worker (Hono) exposing REST validation, Gemini multimodal
-                        extraction, HITL approval queue/decisions, and stateless MCP 2026-07-28.
-apps/web/               Zero-build dark obsidian single-page Command Center served via
-                        Cloudflare Workers Static Assets (binding: ASSETS).
-supabase/migrations/    Idempotent PostgreSQL DDL, RLS policies, and schema upgrade migrations
-                        for public.compliance_passports and public.human_approvals.
-tests/e2e/              Python Playwright live E2E suite (desktop 1440x900) + MCP contract tests.
-docs/demo-proof/        Live Playwright screenshots and structured e2e-results.json report.
-.github/workflows/      CI verification gates, daily live smoke check, and health keep-alive crons.
+  subgraph External["External Services (Zero-Data-Retention)"]
+    GEM["Gemini Interactions API<br/>(store: false, thinking_level: minimal)"]
+    SB["Supabase Postgres<br/>(14 UUID-tenant RLS tables)"]
+    STR["Stripe Checkout & Webhook<br/>(optional paid unlock gate)"]
+  end
+
+  UI & Embed & SDK & MCP & A2A & Mail --> FW
+  FW --> KS --> ENG
+  FW --> AG --> ENG
+  ENG --> LOG
+  FW -. "/v1/extract" .-> GEM
+  KS & ENG -. "apikey-only (sb_secret_*)" .-> SB
+  Edge -. "optional" .-> STR
 ```
+
+## Policy Packs (`GET /v1/packs`)
+
+| Pack ID | Rules | Currency | Regulatory Scope & Notes |
+| --- | ---: | --- | --- |
+| `fmc541` | 22 | `USD` | **FMC 46 CFR Part 541** Demurrage & Detention billing (`§ 541.6(a)–(e)`, `§ 541.7`/`§ 541.8` 30-day clocks). **Post-vacatur note:** Following *World Shipping Council v. FMC* (Sept 23, 2025), `§ 541.4` motor-carrier/billed-party privity findings emit as `ADVISORY` (`voidable: false`) only — never voiding invoices under the vacated section. |
+| `ucp600` | 13 | `USD` | ICC **UCP 600 / ISBP 821** documentary credit bundles (`MT700` vs BoL, Commercial Invoice, Insurance). |
+| `pint-ae` | 7 | `AED` | UAE **Peppol PINT AE v1.0.5** e-invoicing (`MOD_01`–`MOD_13`, UBL 2.1 XML compiler, `+04:00` UAE issueTime). |
+| `three-way-match` | 7 | `USD` | Freight RateCon / BoL / Invoice & retail 1P POD shortage/duplicate detection. |
+| `naic-mpci` | 4 | `AED` | NAIC MPCI customs & filing compliance rules. |
+
+## 7-Workspace React Workbench (`apps/web/`)
+
+Built with **Vite 5 + React 18 + TypeScript + Tailwind CSS v3.4** (`build.target: "es2020"`, hex/rgba tokens only, Obsidian Carbon dark default + Editorial Slate Light, EN/AR RTL toggle with `.ltr-pin` isolation, `Ctrl+K`/`Cmd+K` Command Palette, zero emojis, zero purple/violet hex):
+
+1. **Agent Mission Control** — Autonomous SSE reasoning timeline, 5 scenario presets, step latency breakdown, inline MRTR resume.
+2. **FMC 541 & Clearing Desk** — 5-pack switcher + Auto-Detect Corridor (`/v1/clear/auto`), Teaser/Full ROI view, `§ 541.6(a)–(e)` matrix, `§ 541.7`/`§ 541.8` clocks, `C < 0.88` slider, counter-verification, rebuttal matrix drawer, offline `.html` certificate download.
+3. **Vision Evidence Extractor** — Live `POST /v1/extract` (`gemini-helium` → `gemini-3.5-flash-lite`, `store: false`), interactive SVG 6-tuple bounding boxes (`0–1000`), ZDR telemetry strip.
+4. **Batch, Patterns & Policy IR** — Up to 50-doc batch runner (`/v1/batch`), `/v1/patterns`, Policy IR compiler (`/v1/packs/compile`), email ingest preview, replay diff.
+5. **Merkle Transparency** — RFC 6962 inclusion & consistency verifier (`/v1/proofs/verify`, `/v1/transparency/checkpoint`), 1-byte tamper test.
+6. **HITL, Arena & Protocol Lab** — Live Approval Queue (`/v1/approvals`), 8-probe Red-Team Arena, Stateless MCP `2026-07-28` Playground (incl. `-32020`/`-32022` & `ui://sentinel/clearing-receipt`), A2A v1.0 Inspector.
+7. **Audit Ledger, SLA & Docs** — Live SLA countdown board (`/v1/sla/alerts`), verified Benchmark & Agent Eval scorecards, paginated `/v1/audit`, `/v1/webhooks` CRUD, OpenAPI 3.1 snippets.
+
+## Verified `v2.0.0-final` Metrics
+
+| Gate | Result | Details |
+| --- | --- | --- |
+| Vitest Suite (serial files) | **PASS — 429 / 429** | 16 test files (`7.61s`), incl. core fuzz (510 randomized cases) |
+| Golden Multi-Pack Benchmark | **PASS — 85 / 85** | 100% synthetic corpus (`p50 = 0.023 ms`, `p95 = 0.064 ms`, 400 samples) |
+| Deterministic Agent Trajectory Evals | **PASS — 24 / 24** | 0 LLM calls (`docs/AGENT_EVALS.json`) |
+| Production Chaos Drill (`prod-drill.ts`) | **PASS — 10 / 10** | Timeout, 429 burst, 503 failover, `C < 0.88`, injection, cross-tenant, tamper, MCP `-32020`, idempotency, unbound DB |
+| Live E2E Suite (`test_v2_live.py`) | **42 / 44 PASS** | 0 `pageerror`, 0 `console.error`; live Supabase `human_approvals` round-trip **PASS**; `POST /v1/extract` **HTTP 200 (`gemini-helium`, 5.68s)**. 2 checks failed due to isolate-local `runsById` returning `404` on cross-isolate `GET /v1/runs/:id/certificate.html` (see [docs/VERIFICATION.md](docs/VERIFICATION.md)) |
+| Worker Bundle Gzip | **133.50 KiB** | `index.js`: 588,587 B raw / 136,706 B gzip (`wrangler`: 133.88 KiB) — **limit ≤ 275 KiB** |
+| Web JS Combined Gzip | **88.45 KiB** | `assets/*.js`: 312,344 B raw / 90,576 B gzip — **limit ≤ 150 KiB** |
+
+## Distribution Surfaces
+
+- **SDK:** [`packages/sdk/`](packages/sdk/) (`@sentinel/sdk` — zero deps, 29 methods + `SentinelApiError`, SSE `streamAgent()` generator).
+- **Embed Widget:** `<script src="https://sentinel-gateway.acrn-vault.workers.dev/embed.js" data-target="#sentinel-scanner" data-theme="dark" data-mode="teaser"></script>` mounting sandboxed `/embed`.
+- **Email Forwarder Template:** [`templates/email-forwarder/`](templates/email-forwarder/) — Cloudflare Email Routing Worker signing raw JSON with Web Crypto HMAC-SHA256 (`X-Ingest-Signature: sha256=<hex>`).
+- **Synthetic Pilot Samples:** [`docs/pilot-samples/`](docs/pilot-samples/) — 5 PII-safe JSON test payloads (`"synthetic": true`).
 
 ## Quickstart
 
-This repository intentionally omits `package-lock.json` (see [AGENTS.md](AGENTS.md)). Use `--no-package-lock` when installing locally or in CI.
+This repository intentionally omits `package-lock.json` (see [AGENTS.md](AGENTS.md)). Install with `--no-package-lock`.
 
 ```bash
-# 1. Install workspace dev dependencies (Node 22+)
 npm install --no-package-lock
-
-# 2. Run the full Vitest suite (6 files, 201 tests)
 npm test -- --no-file-parallelism
-
-# 3. Strict TypeScript checks
-npx tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler \
-  packages/core/src/index.ts packages/core/src/arena.ts
-npx tsc --noEmit --strict --target ES2022 --lib ES2022 --module ESNext --moduleResolution bundler \
-  --types @cloudflare/workers-types apps/worker/src/ledger.ts
-
-# 4. Cloudflare Worker dry-run bundle check
+npx --yes tsx scripts/run-benchmark-v2.ts
+npx --yes tsx scripts/run-agent-evals.ts
+npx --yes tsx scripts/prod-drill.ts
+npm run build:web
 npx --prefix apps/worker wrangler deploy --dry-run --cwd apps/worker
-
-# 5. Live Playwright E2E suite (requires Python Playwright)
-BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_live_e2e.py
+BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_v2_live.py
 ```
 
-## Key Invariants
-
-- **Fail-Closed Kill-Switch (`C < 0.88`):** Any extraction with minimum 6-tuple confidence below `0.88` (including empty or non-finite values) returns `HUMAN_REVIEW_REQUIRED`, `kill_switch_triggered: true`, `ubl_xml: null`, emits a SHA-256 manifest, and queues an approval record.
-- **Unmutated Evaluation:** The edge security firewall detects/strips prompt injections and redacts sensitive fields into `redacted_payload` / `firewall.audit_trail` without mutating the document prior to `MOD_01`–`MOD_13` compliance checks.
-- **Stateless MCP `2026-07-28`:** `POST /mcp` only (`GET`/`DELETE` return `405`), zero sessions (`Mcp-Session-Id` rejected with `400`), no `initialize` handshake (clients use `server/discover`).
-- **Supabase Auth Header Safety:** Non-JWT secret keys (`sb_secret_*`) are sent only in `apikey`; `Authorization: Bearer` is attached strictly for legacy `eyJ*` JWT keys.
-
-See [docs/VERIFICATION.md](docs/VERIFICATION.md) for reproducible `curl` recipes, exact live round-trip receipts, E2E screenshot proofs, and remaining operational notes.
+See [docs/VERIFICATION.md](docs/VERIFICATION.md) for full reproducible `curl` recipes, live latency/header tables, and screenshot proofs.

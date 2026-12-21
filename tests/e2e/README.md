@@ -1,34 +1,30 @@
-# Live E2E Verification Suite
+# Sentinel Gateway — Live E2E Playwright Suite (`tests/e2e/`)
 
-Repeatable headless Chromium (Playwright) + stateless MCP `2026-07-28` verification suite using Python stdlib and preinstalled Playwright (zero npm dependencies, zero `package-lock.json`).
+Repeatable headless Chromium Playwright and live API verification suite for **Sentinel Gateway `v2.0.0-final`**.
 
-## Run Command
+## Run
 
 ```bash
-BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_live_e2e.py
+BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_v2_live.py
 ```
 
-Works against local dev servers as well (for example `BASE_URL=http://localhost:8787`).
+## Coverage
 
-## Scenarios Covered
+- **Live API Probes** (HTTP status, RTT ms, `Server-Timing`):
+  - `/health`, `/v1/packs`, `/v1/scan/fmc541` (teaser & full), `/v1/clear/auto`
+  - `/v1/agent/run` (JSON + SSE `text/event-stream`) and `/v1/agent/runs/:id/resume` (when MRTR pauses)
+  - `/.well-known/agent-card.json` and `POST /a2a` (`SendMessage`)
+  - Stateless MCP `2026-07-28`: `server/discover`, missing header (`-32020`), unknown tool error, `ui://sentinel/clearing-receipt`, `tools/call validate_trade_document`, `GET /mcp` (`405`)
+  - `/v1/proofs/verify` (valid + 1-byte tamper rejection), `/v1/transparency/checkpoint`
+  - `/v1/runs/:id/replay`, `/v1/runs/:id/certificate.html`
+  - `/v1/validate` (PASS + fail-closed `C = 0.72` hold), `/v1/approvals?status=PENDING`
+  - `/v1/audit`, `/v1/sla/alerts`, `/v1/openapi.json`, `/v1/extract` (bounded 45s timeout)
+- **Playwright UI Suite** (zero `force=True` clicks, captures every `pageerror` & `console.error`):
+  - All 7 React workspaces at `1440x900`
+  - `Ctrl+K` Command Palette, Light/Dark theme switch, EN/AR RTL switch (`dir="rtl"` + `.ltr-pin`)
+  - Mobile `390x844` Clearing Desk layout
+  - Standalone `/embed?theme=dark&mode=teaser` route
+  - Offline evidence certificate verification (`context.set_offline(True)` + inline Web Crypto check)
+- **Artifacts:** Saves `docs/demo-proof/v2-*.png` screenshots and `docs/demo-proof/e2e-v2-results.json`.
 
-1. **Command Center (`/`)**: `#healthBar` reaches `ONLINE`, switches `[data-sample="ucp"]`, `[data-sample="injection"]`, `[data-sample="pint"]`, executes `#runBtn`, verifies `PASS`, and inspects `#tab-trace` (`MOD_01`–`MOD_13`), `#tab-xml` (`<Invoice`), `#tab-manifest` (64-hex SHA-256), and `#tab-redacted`.
-2. **Adversarial Arena**: Opens `#arenaWorkspace`, runs all `16` vectors via `#arenaRunBtn`, and verifies executed count, pass rate, latency (> 0 ms), and block/redaction/injection telemetry.
-3. **Document Extractor (`POST /v1/extract`)**: Switches to raw text mode, loads sample UAE invoice text, submits `POST /v1/extract`, and verifies an honest `200` extraction OR structured `429`/`503`/`502` error state (never fakes success).
-4. **Approval Queue (`GET /v1/approvals`)**: Verifies HTTP `200`, `ok: true`, zero Postgres `42703`/`22P02` errors, switches to the `ALL` filter chip, and captures the live queue state.
-5. **Stateless MCP `2026-07-28` (`/mcp`)**: Directly checks `server/discover`, `tools/call validate_trade_document`, missing header rejections (`400`), forbidden `initialize` (`400`), forbidden `Mcp-Session-Id` (`400`), and `GET /mcp` (`405`).
-
-## Outputs
-
-- Screenshots in `docs/demo-proof/`:
-  - `01-command-center-pass.png`
-  - `02-command-center-xml.png`
-  - `03-adversarial-arena.png`
-  - `04-document-extractor.png`
-  - `05-approval-queue.png`
-- Structured JSON report: `docs/demo-proof/e2e-results.json` (zero secrets).
-
-## Notes
-
-- All interactions use real Chromium clicks at `1440x900` (no `force=True`).
-- Asserts zero `pageerror` events and zero unexpected `console.error` events. Expected Chromium fetch resource-error logs emitted by `POST /v1/extract` structured `429`/`503`/`502` responses and by the Adversarial Arena's intentional negative `POST /mcp` `400` attack vectors are tracked separately under `expected_upstream_console_messages`.
+> Note: `test_live_e2e.py` is the archived Day 4 suite for the legacy single-file HTML interface. Use `test_v2_live.py` for v2.0.0+.

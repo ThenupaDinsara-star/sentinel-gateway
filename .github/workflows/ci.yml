@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Security, Type-Check, Tests & Worker Dry-Run
+    name: Security, Type-Check, Tests, Evals, Budgets & Worker Dry-Run
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -34,36 +34,38 @@ jobs:
       - name: Install dependencies (lockfile-free policy)
         run: npm install --no-package-lock
 
-      - name: Regression & Security Scan
+      - name: Static Security & Hygiene Scan
         shell: bash
         run: |
           set -euo pipefail
           FAIL=0
 
-          echo "::group::1. Deprecated Gemini model IDs"
+          echo "::group::1. Deprecated Gemini model IDs (2.5-series & gemini-4-argon)"
           SCAN_DIRS=()
-          for target in apps packages .github tests; do
+          for target in apps packages scripts templates tests .github; do
             if [ -e "$target" ]; then
               SCAN_DIRS+=("$target")
             fi
           done
           if [ "${#SCAN_DIRS[@]}" -gt 0 ]; then
-            if grep -rnE 'gemini-2\.5-(flash|pro)' "${SCAN_DIRS[@]}" \
+            if grep -rnE 'gemini-2\.5-(flash|pro)|gemini-4-argon' "${SCAN_DIRS[@]}" \
               --exclude-dir=.git \
               --exclude-dir=node_modules \
+              --exclude-dir=dist \
               --exclude='ci.yml'; then
-              echo "::error::Deprecated Gemini 2.5 model identifier detected!"
+              echo "::error::Deprecated Gemini model identifier detected!"
               FAIL=1
             else
-              echo "PASS: No deprecated Gemini 2.5 model IDs found."
+              echo "PASS: No deprecated Gemini model IDs found."
             fi
           fi
           echo "::endgroup::"
 
           echo "::group::2. Hardcoded secret patterns"
-          if grep -rnE 'sb_secret_[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[0-9A-Za-z]{30,}' . \
+          if grep -rnE 'sb_secret_[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[0-9A-Za-z]{30,}|sk_live_[0-9A-Za-z]{20,}' . \
             --exclude-dir=.git \
             --exclude-dir=node_modules \
+            --exclude-dir=dist \
             --exclude='*.test.ts' \
             --exclude='ci.yml'; then
             echo "::error::Potential hardcoded secret detected!"
@@ -73,10 +75,20 @@ jobs:
           fi
           echo "::endgroup::"
 
-          echo "::group::3. sb_secret_ inside Authorization: Bearer header"
+          echo "::group::3. Bare oklch() in apps/web/src"
+          if grep -rnE 'oklch\(' apps/web/src; then
+            echo "::error::Bare oklch() color detected in apps/web/src — use hex/rgba tokens for ES2020 compatibility!"
+            FAIL=1
+          else
+            echo "PASS: Zero bare oklch() calls in apps/web/src."
+          fi
+          echo "::endgroup::"
+
+          echo "::group::4. sb_secret_ inside Authorization: Bearer header"
           if grep -rniE "Authorization['\"]?[[:space:]]*[:=][[:space:]]*['\"\`]?Bearer[[:space:]]+[^'\"\`]*sb_secret_" . \
             --exclude-dir=.git \
             --exclude-dir=node_modules \
+            --exclude-dir=dist \
             --exclude='ci.yml' \
             --exclude='AGENTS.md'; then
             echo "::error::sb_secret_ key must never be sent in an Authorization: Bearer header!"
@@ -86,7 +98,7 @@ jobs:
           fi
           echo "::endgroup::"
 
-          echo "::group::4. SUPABASE_SERVICE_ROLE_KEY inside Authorization: Bearer in workflows"
+          echo "::group::5. SUPABASE_SERVICE_ROLE_KEY inside Authorization: Bearer in workflows"
           if grep -rniE "Authorization['\"]?[[:space:]]*[:=][[:space:]]*['\"\`]?Bearer[[:space:]]+[^#]*SUPABASE_SERVICE_ROLE_KEY" .github/workflows \
             --exclude='ci.yml'; then
             echo "::error::SUPABASE_SERVICE_ROLE_KEY must never be sent in an Authorization: Bearer header (use apikey-only for sb_secret_ keys)!"
@@ -96,7 +108,7 @@ jobs:
           fi
           echo "::endgroup::"
 
-          echo "::group::5. Lockfile policy (no package-lock.json)"
+          echo "::group::6. Lockfile policy (no package-lock.json)"
           LOCKFILES="$(find . -name 'package-lock.json' -not -path './.git/*' -not -path '*/node_modules/*')"
           if [ -n "$LOCKFILES" ]; then
             echo "$LOCKFILES"
@@ -110,72 +122,59 @@ jobs:
           if [ "$FAIL" -ne 0 ]; then
             exit 1
           fi
-          echo "All regression & security checks passed."
+          echo "All static security & hygiene checks passed."
 
-      - name: HTML5 Script Safety Check (apps/web/index.html)
-        shell: bash
-        run: |
-          set -euo pipefail
-          node <<'EOF'
-          const fs = require('node:fs');
-          const os = require('node:os');
-          const path = require('node:path');
-          const { execFileSync } = require('node:child_process');
-
-          const htmlPath = 'apps/web/index.html';
-          const html = fs.readFileSync(htmlPath, 'utf8');
-          const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-          const scripts = [...html.matchAll(scriptRegex)];
-
-          if (scripts.length === 0) {
-            throw new Error(`No <script> blocks found in ${htmlPath}`);
-          }
-
-          let failed = false;
-          const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-html-check-'));
-          try {
-            scripts.forEach((match, idx) => {
-              const attrs = match[1] || '';
-              if (/\bsrc\s*=/i.test(attrs)) {
-                return;
-              }
-              const body = match[2];
-              if (body.includes('<!--')) {
-                console.error(`ERROR: Inline <script> #${idx + 1} contains literal "<!--" (HTML5 double-escaped state hazard).`);
-                failed = true;
-              }
-              if (/<script/i.test(body)) {
-                console.error(`ERROR: Inline <script> #${idx + 1} contains literal "<script" (HTML5 double-escaped state hazard).`);
-                failed = true;
-              }
-              if (/<\/script/i.test(body)) {
-                console.error(`ERROR: Inline <script> #${idx + 1} contains literal "</script" (premature tag close hazard).`);
-                failed = true;
-              }
-
-              const tmpFile = path.join(tmpDir, `inline-${idx + 1}.js`);
-              fs.writeFileSync(tmpFile, body, 'utf8');
-              execFileSync(process.execPath, ['--check', tmpFile], { stdio: 'inherit' });
-              console.log(`PASS: Inline <script> #${idx + 1} (${body.length} bytes) passed escape check & node --check.`);
-            });
-          } finally {
-            fs.rmSync(tmpDir, { recursive: true, force: true });
-          }
-
-          if (failed) {
-            process.exit(1);
-          }
-          EOF
-
-      - name: Strict TypeScript Check (core & worker ledger)
+      - name: Strict TypeScript Checks (core, sdk, web, email-forwarder, worker ledger)
         shell: bash
         run: |
           set -euo pipefail
           npx tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler packages/core/src/index.ts packages/core/src/arena.ts
+          npx tsc --noEmit --strict packages/sdk/src/index.ts
+          npx tsc --noEmit -p apps/web/tsconfig.json
+          npx tsc --noEmit --strict templates/email-forwarder/src/index.ts
           npx tsc --noEmit --strict --target ES2022 --lib ES2022 --module ESNext --moduleResolution bundler --types @cloudflare/workers-types apps/worker/src/ledger.ts
 
-      - name: Full Vitest Suite (serial files to avoid cold-start cpu_ms contention)
-        run: npx vitest run --no-file-parallelism
+      - name: Full Vitest Suite (serial files to avoid cold-start contention)
+        run: npm test -- --no-file-parallelism
 
-      - name: Cloudflare Worker Dry-Run
-        run: npx --prefix apps/worker wrangler deploy --dry-run --cwd apps/worker
+      - name: Golden Multi-Pack Benchmark (85 synthetic fixtures)
+        run: npx --yes tsx scripts/run-benchmark-v2.ts
+
+      - name: Deterministic Agent Trajectory Evals (24 cases)
+        run: npx --yes tsx scripts/run-agent-evals.ts
+
+      - name: Production Chaos Drill (10 failure drills)
+        run: npx --yes tsx scripts/prod-drill.ts
+
+      - name: Build Web Workbench (ES2020 Vite production bundle)
+        run: npm run build:web
+
+      - name: Bundle-Budget Gate (Worker <= 275 KiB gzip, Web JS <= 150 KiB gzip)
+        shell: bash
+        run: |
+          set -euo pipefail
+          MAX_WEB_JS_GZIP=$((150 * 1024))
+          MAX_WORKER_GZIP=$((275 * 1024))
+
+          WEB_JS_GZIP="$(gzip -c apps/web/dist/assets/*.js | wc -c)"
+          echo "Web assets/*.js combined gzip: ${WEB_JS_GZIP} bytes (limit: ${MAX_WEB_JS_GZIP} bytes / 150 KiB)"
+          if [ "$WEB_JS_GZIP" -gt "$MAX_WEB_JS_GZIP" ]; then
+            echo "::error::Web JS combined gzip (${WEB_JS_GZIP} B) exceeds 150 KiB budget!"
+            exit 1
+          fi
+
+          node --check apps/web/dist/embed.js
+          for jsfile in apps/web/dist/assets/*.js; do
+            node --check "$jsfile"
+          done
+
+          OUTDIR="$(mktemp -d)"
+          trap 'rm -rf "$OUTDIR"' EXIT
+          npx wrangler deploy --dry-run --outdir="$OUTDIR" --cwd apps/worker
+          WORKER_GZIP="$(gzip -c "$OUTDIR/index.js" | wc -c)"
+          echo "Worker index.js gzip: ${WORKER_GZIP} bytes (limit: ${MAX_WORKER_GZIP} bytes / 275 KiB)"
+          if [ "$WORKER_GZIP" -gt "$MAX_WORKER_GZIP" ]; then
+            echo "::error::Worker bundle gzip (${WORKER_GZIP} B) exceeds 275 KiB budget!"
+            exit 1
+          fi
+          echo "PASS: Both Web and Worker bundles are within gzip budgets."
