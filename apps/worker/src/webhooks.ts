@@ -412,6 +412,7 @@ export async function registerWebhook(
         created_at: record.created_at,
         updated_at: record.updated_at,
       }),
+      signal: AbortSignal.timeout(4000),
     });
 
     if (!res.ok) {
@@ -488,6 +489,7 @@ export async function listWebhooks(
     const res = await fetch(`${bound.baseUrl}/rest/v1/webhook_endpoints?${params.toString()}`, {
       method: 'GET',
       headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => `HTTP ${res.status}`);
@@ -567,6 +569,7 @@ export async function deleteWebhook(
     const res = await fetch(`${bound.baseUrl}/rest/v1/webhook_endpoints?${params.toString()}`, {
       method: 'DELETE',
       headers: buildSupabaseHeaders(bound.apiKey, { Prefer: 'return=representation' }),
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => `HTTP ${res.status}`);
@@ -633,6 +636,7 @@ async function persistDeliveryLog(
         Prefer: 'return=minimal',
       }),
       body: JSON.stringify(delivery),
+      signal: AbortSignal.timeout(4000),
     });
     if (!res.ok) {
       const errText = await res.text().catch(() => `HTTP ${res.status}`);

@@ -6,18 +6,30 @@ import {
   ShieldAlert,
   AlertTriangle,
   CheckCircle2,
-  GitCommitHorizontal,
   ArrowRight,
-  Cpu,
+  Download,
+  Share2,
+  Check,
+  Upload,
   Clock,
   Lock,
-  Sparkles,
   CornerDownRight,
+  History,
+  FileSearch,
 } from 'lucide-react';
-import { apiRequest, postJson, streamAgentRun, type AgentSseEvent } from '../lib/api';
+import { apiRequest, postJson, resolveApiUrl, streamAgentRun, type AgentSseEvent } from '../lib/api';
 import { AGENT_PRESETS, SYNTHETIC_UCP600_DISCREPANT, type AgentPreset } from '../lib/presets';
-import { I18N, type Locale } from '../lib/i18n';
-import { Badge, Button, Card, CardHeader, CodeBlock, HashChip, StatTile, verdictTone } from '../components/ui';
+import { I18N, type Locale, type WorkspaceId } from '../lib/i18n';
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  CodeBlock,
+  Disclosure,
+  HashChip,
+  verdictTone,
+} from '../components/ui';
 
 interface ResumeState {
   taskId: string;
@@ -25,20 +37,73 @@ interface ResumeState {
   reason?: string;
 }
 
-const EVENT_META: Record<string, { label: string; color: string }> = {
-  'agent.plan': { label: 'PLAN', color: 'text-info border-info/30 bg-info/10' },
-  'agent.tool_call': { label: 'TOOL CALL', color: 'text-fg border-border-strong bg-elevated' },
-  'agent.tool_result': { label: 'OBSERVATION', color: 'text-pass border-pass/30 bg-pass/10' },
-  'agent.self_correction': { label: 'COUNTER-VERIFY', color: 'text-hold border-hold/30 bg-hold/10' },
-  'agent.guardrail': { label: 'GUARDRAIL', color: 'text-block border-block/30 bg-block/10' },
-  'agent.input_required': { label: 'INPUT REQUIRED', color: 'text-hold border-hold/30 bg-hold/10' },
-  'agent.complete': { label: 'PROOF / COMPLETE', color: 'text-pass border-pass/30 bg-pass/10' },
+type IntakeMode = 'brief' | 'upload' | 'json';
+
+interface GateStage {
+  id: 'sanitize' | 'extract' | 'law' | 'verify' | 'seal';
+  label: string;
+  hint: string;
+}
+
+const GATE_STAGES: GateStage[] = [
+  { id: 'sanitize', label: 'Sanitize', hint: 'Normalize obfuscation, block prompt overrides, redact PII.' },
+  { id: 'extract', label: 'Extract', hint: 'Ground fields and enforce C ≥ 0.88 fail-closed guardrail.' },
+  { id: 'law', label: 'Deterministic Law', hint: 'Execute pure statutory rule packs with zero LLM guessing.' },
+  { id: 'verify', label: 'Counter-Verify', hint: 'Cross-check contradictions and vacated regulatory clauses.' },
+  { id: 'seal', label: 'Merkle Seal', hint: 'Anchor RFC 8785 JCS leaf inside RFC 6962 transparency log.' },
+];
+
+const EVENT_LABELS: Record<string, { label: string; tone: 'info' | 'pass' | 'hold' | 'block' | 'neutral' }> = {
+  'agent.plan': { label: 'Plan', tone: 'info' },
+  'agent.tool_call': { label: 'Gate Call', tone: 'neutral' },
+  'agent.tool_result': { label: 'Observation', tone: 'pass' },
+  'agent.self_correction': { label: 'Counter-Verify', tone: 'hold' },
+  'agent.guardrail': { label: 'Guardrail', tone: 'block' },
+  'agent.input_required': { label: 'Evidence Required', tone: 'hold' },
+  'agent.complete': { label: 'Merkle Seal', tone: 'pass' },
 };
 
-export function AgentMissionControl({ locale }: { locale: Locale }) {
+function classifyEventStage(ev: AgentSseEvent): GateStage['id'] {
+  const tool = String(ev.data?.tool ?? '').toLowerCase();
+  const rationale = String(ev.data?.rationale ?? '').toLowerCase();
+  if (ev.type === 'agent.guardrail' || tool.includes('firewall') || tool.includes('sanitize') || rationale.includes('sanitiz')) {
+    return 'sanitize';
+  }
+  if (tool.includes('extract') || tool.includes('confidence') || ev.type === 'agent.plan') {
+    return 'extract';
+  }
+  if (ev.type === 'agent.self_correction' || tool.includes('counter') || tool.includes('rebuttal')) {
+    return 'verify';
+  }
+  if (ev.type === 'agent.complete' || tool.includes('merkle') || tool.includes('proof') || tool.includes('certificate')) {
+    return 'seal';
+  }
+  return 'law';
+}
+
+export function AgentMissionControl({
+  locale,
+  onNavigate,
+  onRunCreated,
+}: {
+  locale: Locale;
+  onNavigate?: (id: WorkspaceId) => void;
+  onRunCreated?: (run: {
+    runId: string;
+    leafPayload?: unknown;
+    proof?: unknown;
+    checkpoint?: unknown;
+    packId?: string;
+  }) => void;
+}) {
   const t = I18N[locale];
   const [selectedPreset, setSelectedPreset] = useState<string>(AGENT_PRESETS[0].id);
+  const [intakeMode, setIntakeMode] = useState<IntakeMode>('brief');
+  const [goalText, setGoalText] = useState<string>(String(AGENT_PRESETS[0].body.goal ?? ''));
   const [intakeText, setIntakeText] = useState<string>(JSON.stringify(AGENT_PRESETS[0].body, null, 2));
+  const [uploadedFileMeta, setUploadedFileMeta] = useState<{ name: string; bytes: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+
   const [running, setRunning] = useState(false);
   const [events, setEvents] = useState<AgentSseEvent[]>([]);
   const [taskRecord, setTaskRecord] = useState<Record<string, unknown> | null>(null);
@@ -47,14 +112,28 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
     JSON.stringify({ packet: { mt700: SYNTHETIC_UCP600_DISCREPANT.mt700 } }, null, 2)
   );
   const [resuming, setResuming] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
+  const currentPreset: AgentPreset =
+    AGENT_PRESETS.find((p) => p.id === selectedPreset) ?? AGENT_PRESETS[0];
+
   const loadPreset = (preset: AgentPreset) => {
     setSelectedPreset(preset.id);
+    setGoalText(String(preset.body.goal ?? ''));
     setIntakeText(JSON.stringify(preset.body, null, 2));
+    setUploadedFileMeta(null);
     setError(null);
     setResumeState(null);
+  };
+
+  const ingestFile = async (file: File) => {
+    const text = await file.text();
+    setUploadedFileMeta({ name: file.name, bytes: file.size });
+    setIntakeText(text);
+    setError(null);
   };
 
   const handleLaunch = async () => {
@@ -62,6 +141,7 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
     setEvents([]);
     setTaskRecord(null);
     setResumeState(null);
+    setCopiedLink(false);
 
     let body: Record<string, unknown>;
     try {
@@ -69,11 +149,14 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         body = { rawText: intakeText, packId: 'auto' };
       } else {
-        body = parsed as Record<string, unknown>;
+        body = { ...(parsed as Record<string, unknown>) };
       }
     } catch {
-      // Allow plain unstructured text intake directly
-      body = { rawText: intakeText, goal: intakeText.slice(0, 240), packId: 'auto' };
+      body = { rawText: intakeText, goal: goalText || intakeText.slice(0, 240), packId: 'auto' };
+    }
+
+    if (intakeMode === 'brief' && goalText.trim()) {
+      body.goal = goalText.trim();
     }
 
     abortRef.current?.abort();
@@ -117,7 +200,7 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
 
     setRunning(false);
     if (!streamRes.ok) {
-      setError(streamRes.error || 'Agent run failed.');
+      setError(streamRes.error || 'Audit run failed.');
       return;
     }
 
@@ -128,6 +211,15 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
       if (detail.meta.ok && detail.data && typeof detail.data === 'object') {
         const full = detail.data;
         setTaskRecord(full);
+        if (typeof full.taskId === 'string' && onRunCreated && full.merkleRoot) {
+          onRunCreated({
+            runId: full.taskId,
+            leafPayload: full.leafPayload ?? full.leaf_payload,
+            proof: full.merkleProof ?? full.merkle_proof,
+            checkpoint: full.checkpoint,
+            packId: typeof full.packId === 'string' ? full.packId : undefined,
+          });
+        }
         if (full.status === 'INPUT_REQUIRED' && full.inputRequired && typeof full.inputRequired === 'object') {
           const ir = full.inputRequired as Record<string, unknown>;
           const mf = Array.isArray(ir.missing_fields)
@@ -157,7 +249,7 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
     try {
       patch = JSON.parse(resumeJson);
     } catch {
-      setError('Resume patch must be valid JSON.');
+      setError('Evidence patch must be valid JSON.');
       return;
     }
     setResuming(true);
@@ -192,50 +284,167 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
     }
   };
 
+  const handleDownloadCertificate = () => {
+    const embeddedHtml = typeof taskRecord?.certificateHtml === 'string' ? taskRecord.certificateHtml : null;
+    const id = String(taskRecord?.taskId ?? 'audit-dossier');
+    if (embeddedHtml) {
+      const blob = new Blob([embeddedHtml], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `sentinel-certificate-${id}.html`;
+      a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    if (taskRecord?.taskId) {
+      window.open(resolveApiUrl(`/v1/runs/${encodeURIComponent(String(taskRecord.taskId))}/certificate.html`), '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const handleShareProof = () => {
+    const id = typeof taskRecord?.taskId === 'string' ? taskRecord.taskId : null;
+    const url = id
+      ? `${window.location.origin}/verify/${encodeURIComponent(id)}`
+      : window.location.href;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 1800);
+  };
+
   const statusVal = String(taskRecord?.status ?? '');
   const verdictVal = String(taskRecord?.verdict ?? '');
   const merkleRoot = typeof taskRecord?.merkleRoot === 'string' ? taskRecord.merkleRoot : null;
   const elapsedMs = typeof taskRecord?.elapsedMs === 'number' ? taskRecord.elapsedMs : null;
-  const stepsExecuted = typeof taskRecord?.stepsExecuted === 'number' ? taskRecord.stepsExecuted : events.filter((e) => e.type === 'agent.tool_call').length;
+  const totalExposure = Number(taskRecord?.totalExposure ?? 0);
+  const currency = String(taskRecord?.currency ?? 'USD');
   const killSwitch = taskRecord?.killSwitchTriggered === true;
+  const findingsList = Array.isArray(taskRecord?.findings)
+    ? (taskRecord.findings as Array<Record<string, unknown>>)
+    : [];
+  const dismissedFindings = Array.isArray(taskRecord?.dismissedFindings)
+    ? (taskRecord.dismissedFindings as Array<Record<string, unknown>>)
+    : [];
+  const guardrailEvents = Array.isArray(taskRecord?.guardrailEvents)
+    ? (taskRecord.guardrailEvents as Array<unknown>)
+    : [];
+
+  // Derive per-gate status & latency from live SSE events + final record
+  const gateTimings: Partial<Record<GateStage['id'], number>> = {};
+  const gateSeen = new Set<GateStage['id']>();
+  events.forEach((ev, idx) => {
+    const stage = classifyEventStage(ev);
+    gateSeen.add(stage);
+    const prevMs = idx > 0 ? events[idx - 1].receivedAtMs : 0;
+    const delta = Math.max(0, ev.receivedAtMs - prevMs);
+    gateTimings[stage] = (gateTimings[stage] ?? 0) + delta;
+  });
+  if (taskRecord) {
+    gateSeen.add('sanitize');
+    gateSeen.add('extract');
+    if (!killSwitch && statusVal !== 'INPUT_REQUIRED') {
+      gateSeen.add('law');
+      gateSeen.add('verify');
+    }
+    if (merkleRoot) gateSeen.add('seal');
+  }
+
+  const postureStatus = running
+    ? 'Auditing Live'
+    : statusVal === 'INPUT_REQUIRED'
+      ? 'Evidence Required'
+      : killSwitch
+        ? 'Human Review Hold'
+        : taskRecord
+          ? `Audit Complete${verdictVal ? ` · ${verdictVal}` : ''}`
+          : 'Ready for Audit';
+
+  const postureTone = running
+    ? 'info'
+    : statusVal === 'INPUT_REQUIRED' || killSwitch
+      ? 'hold'
+      : taskRecord
+        ? verdictTone(verdictVal || statusVal)
+        : 'neutral';
+
+  const citations = Array.from(
+    new Set(
+      findingsList
+        .map((f) => String(f.clause ?? f.ruleId ?? '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 6);
 
   return (
-    <div className="space-y-4">
-      {/* Top KPI strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatTile
-          label="Agent Status"
-          value={statusVal || (running ? 'STREAMING' : 'IDLE')}
-          tone={statusVal ? verdictTone(statusVal) : running ? 'info' : 'neutral'}
-          sub={verdictVal ? `Authoritative verdict: ${verdictVal}` : 'Bounded max 6 steps · 28s wall-clock'}
-        />
-        <StatTile
-          label="Tool Steps Executed"
-          value={`${stepsExecuted} / 6`}
-          sub="Constitutional loop guardrails active"
-          tone={stepsExecuted > 0 ? 'info' : 'neutral'}
-        />
-        <StatTile
-          label="End-to-End Elapsed"
-          value={elapsedMs !== null ? `${elapsedMs} ms` : '--'}
-          sub={taskRecord?.plannerUsed ? String(taskRecord.plannerUsed) : 'POST /v1/agent/run (SSE)'}
-        />
-        <StatTile
-          label="Event Chain Integrity"
-          value={taskRecord ? (taskRecord.eventChainValid === false ? 'BROKEN' : 'VERIFIED') : '--'}
-          tone={taskRecord ? (taskRecord.eventChainValid === false ? 'block' : 'pass') : 'neutral'}
-          sub={merkleRoot ? `Root ${merkleRoot.slice(0, 12)}...` : 'RFC 6962 log anchor'}
-        />
+    <div className="space-y-6">
+      {/* Calm 4-Pill Executive Posture Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface border border-border text-xs">
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                postureTone === 'pass'
+                  ? 'bg-pass'
+                  : postureTone === 'block'
+                    ? 'bg-block'
+                    : postureTone === 'hold'
+                      ? 'bg-hold'
+                      : postureTone === 'info'
+                        ? 'bg-info'
+                        : 'bg-fg-dim'
+              }`}
+            />
+            <span className="text-fg-dim">Status:</span>
+            <span className="font-medium text-fg">{postureStatus}</span>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border text-xs">
+            <ShieldCheck className="w-3.5 h-3.5 text-pass" strokeWidth={1.6} />
+            <span className="text-fg-dim">Guardrail:</span>
+            <span className="font-medium text-fg">C ≥ 0.88 Enforced</span>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border text-xs">
+            <Lock className="w-3.5 h-3.5 text-fg-muted" strokeWidth={1.5} />
+            <span className="text-fg-dim">Privacy:</span>
+            <span className="ltr-pin font-mono text-[11px] text-fg">ZDR (store: false)</span>
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface border border-border text-xs">
+            <span className="text-fg-dim">Integrity:</span>
+            <span className="ltr-pin font-mono text-[11px] text-fg">RFC 8785 + Merkle</span>
+          </div>
+        </div>
+
+        <span className="text-[11px] text-fg-dim">
+          Synthetic Golden Corpus · Factual Draft · Not Legal Advice
+        </span>
       </div>
 
-      {/* Presets */}
-      <Card>
-        <CardHeader
-          title="1-Click Autonomous Investigation Presets"
-          subtitle="Synthetic fixtures mapped directly to POST /v1/agent/run with real text/event-stream SSE"
-          icon={<Sparkles className="w-4 h-4" strokeWidth={1.5} />}
-        />
-        <div className="p-3 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-2">
+      {/* Zero-Truncation Scenario Selector */}
+      <section aria-label="Synthetic case scenarios" className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold tracking-[-0.02em] text-fg">
+              Select a synthetic audit scenario
+            </h2>
+            <p className="text-xs text-fg-dim mt-0.5">
+              Each scenario runs live deterministic statutory rules over the Synthetic Golden Corpus.
+            </p>
+          </div>
+          {onNavigate ? (
+            <button
+              type="button"
+              onClick={() => onNavigate('studio')}
+              className="ease-sentinel inline-flex items-center gap-1.5 text-xs text-fg-muted hover:text-fg transition-colors"
+            >
+              <History className="w-3.5 h-3.5" strokeWidth={1.5} />
+              View Defect History
+            </button>
+          ) : null}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {AGENT_PRESETS.map((p) => {
             const active = selectedPreset === p.id;
             return (
@@ -243,238 +452,529 @@ export function AgentMissionControl({ locale }: { locale: Locale }) {
                 key={p.id}
                 type="button"
                 onClick={() => loadPreset(p)}
-                className={`text-start p-3 rounded-md border transition-colors ${
+                aria-pressed={active}
+                className={`ease-sentinel text-start rounded-lg p-4 transition-colors flex flex-col justify-between gap-3 ${
                   active
-                    ? 'bg-elevated border-info/60'
-                    : 'bg-bg border-border hover:border-border-strong hover:bg-elevated/40'
+                    ? 'bg-elevated border border-border-strong hero-specular'
+                    : 'bg-surface border border-border hover:bg-elevated/60 hover:border-border-strong'
                 }`}
               >
-                <div className="flex items-center justify-between gap-1.5 mb-1">
-                  <span className="text-[11px] font-semibold text-fg truncate">{p.label}</span>
-                  <Badge tone={p.id === 'blurry-scan' ? 'hold' : p.id === 'prompt-injection' ? 'block' : 'info'}>
-                    {p.tag}
-                  </Badge>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-fg-dim">{p.corridor}</span>
+                    <Badge tone={active ? p.tone : 'neutral'}>{p.tag}</Badge>
+                  </div>
+                  <div className="text-[14px] font-semibold tracking-[-0.015em] text-fg leading-snug">
+                    {p.label}
+                  </div>
+                  <p className="text-xs text-fg-muted leading-relaxed">{p.description}</p>
                 </div>
-                <p className="text-[10px] text-fg-muted leading-snug line-clamp-2">{p.description}</p>
+
+                <div className="pt-2.5 border-t border-border flex items-center justify-between gap-2 text-[11px]">
+                  <span className="text-fg-dim">{p.statutoryPack}</span>
+                  <span className="ltr-pin font-mono font-medium text-fg tabular-nums">
+                    {p.exposureLabel}
+                  </span>
+                </div>
               </button>
             );
           })}
         </div>
-      </Card>
+      </section>
 
-      {/* Main Split: Intake + Timeline */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-        <div className="xl:col-span-5 space-y-4">
+      {/* Asymmetric 5 / 7 Split Desktop Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+        {/* Left Column — Executive Case Intake */}
+        <div className="xl:col-span-5 space-y-5">
           <Card>
             <CardHeader
-              title="Unstructured / Structured Intake"
-              subtitle="Paste JSON payload or plain free-text invoice/dispute instructions"
-              icon={<Cpu className="w-4 h-4" strokeWidth={1.5} />}
+              title="Executive case intake"
+              subtitle={currentPreset.corridor}
+              icon={<FileSearch className="w-4 h-4" strokeWidth={1.5} />}
               action={
-                running ? (
-                  <Button variant="danger" size="xs" onClick={handleStop}>
-                    <Square className="w-3 h-3" strokeWidth={1.5} />
-                    Stop
-                  </Button>
-                ) : (
-                  <Button variant="primary" size="xs" onClick={handleLaunch}>
-                    <Play className="w-3 h-3" strokeWidth={1.5} />
-                    {t.runAgent}
-                  </Button>
-                )
+                <div
+                  className="inline-flex items-center p-0.5 rounded-md bg-elevated"
+                  role="tablist"
+                  aria-label="Intake mode"
+                >
+                  {(
+                    [
+                      { id: 'brief', label: 'Case Brief' },
+                      { id: 'upload', label: 'Upload' },
+                      { id: 'json', label: 'Raw JSON' },
+                    ] as Array<{ id: IntakeMode; label: string }>
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={intakeMode === m.id}
+                      onClick={() => setIntakeMode(m.id)}
+                      className={`ease-sentinel px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
+                        intakeMode === m.id
+                          ? 'bg-surface text-fg shadow-card'
+                          : 'text-fg-dim hover:text-fg'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
               }
             />
-            <div className="p-3 space-y-3">
-              <textarea
-                value={intakeText}
-                onChange={(e) => setIntakeText(e.target.value)}
-                rows={14}
-                spellCheck={false}
-                className="ltr-pin w-full px-3 py-2 text-[11px] font-mono rounded-md bg-bg border border-border text-fg focus:outline-none focus:border-info resize-y"
-              />
+
+            <div className="p-5 space-y-5">
+              {intakeMode === 'brief' ? (
+                <div className="space-y-4">
+                  <div className="rounded-md bg-elevated/60 divide-y divide-border">
+                    {currentPreset.briefFacts.map((fact) => (
+                      <div
+                        key={fact.label}
+                        className="px-3.5 py-2.5 flex items-baseline justify-between gap-4 text-xs"
+                      >
+                        <span className="text-fg-dim shrink-0">{fact.label}</span>
+                        <span className="text-fg font-medium text-end">{fact.value}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="sentinel-goal-input"
+                      className="block text-xs font-medium text-fg-muted"
+                    >
+                      Investigation instruction
+                    </label>
+                    <textarea
+                      id="sentinel-goal-input"
+                      value={goalText}
+                      onChange={(e) => setGoalText(e.target.value)}
+                      rows={3}
+                      className="w-full px-3.5 py-2.5 text-xs leading-relaxed rounded-md bg-bg border border-border text-fg placeholder:text-fg-dim focus:border-info resize-y"
+                    />
+                  </div>
+                </div>
+              ) : intakeMode === 'upload' ? (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) void ingestFile(file);
+                  }}
+                  className={`ease-sentinel rounded-lg border border-dashed p-8 text-center transition-colors ${
+                    dragOver
+                      ? 'border-pass bg-pass/5'
+                      : 'border-border-strong bg-elevated/40'
+                  }`}
+                >
+                  <Upload className="w-6 h-6 text-fg-dim mx-auto mb-3" strokeWidth={1.5} />
+                  <p className="text-xs font-medium text-fg">
+                    Drop an invoice JSON or plain-text notice
+                  </p>
+                  <p className="text-[11px] text-fg-dim mt-1">
+                    Processed statelessly under Zero Data Retention (store: false).
+                  </p>
+                  <label className="mt-4 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-elevated hover:bg-subtle border border-border-strong text-xs font-medium text-fg cursor-pointer">
+                    Browse file
+                    <input
+                      type="file"
+                      accept=".json,.txt"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void ingestFile(file);
+                      }}
+                    />
+                  </label>
+                  {uploadedFileMeta ? (
+                    <div className="mt-4 text-[11px] font-mono text-pass">
+                      Loaded {uploadedFileMeta.name} ({uploadedFileMeta.bytes.toLocaleString()} B)
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-fg-dim">
+                    <span>Editable payload (JSON or plain text)</span>
+                    <span className="ltr-pin font-mono">UTF-8</span>
+                  </div>
+                  <textarea
+                    value={intakeText}
+                    onChange={(e) => setIntakeText(e.target.value)}
+                    rows={12}
+                    spellCheck={false}
+                    className="ltr-pin w-full px-3.5 py-2.5 text-[11px] font-mono leading-relaxed rounded-md bg-bg border border-border text-fg focus:border-info resize-y"
+                  />
+                </div>
+              )}
+
               {error ? (
-                <div className="px-3 py-2 rounded-md border border-block/30 bg-block/10 text-block text-xs flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 shrink-0" strokeWidth={1.5} />
+                <div className="px-3.5 py-2.5 rounded-md bg-block/10 text-block text-xs flex items-start gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} />
                   <span>{error}</span>
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-fg-dim">
-                <span className="inline-flex items-center gap-1">
-                  <Lock className="w-3 h-3" strokeWidth={1.5} />
-                  Guardrails: C &lt; 0.88 Kill-Switch
-                </span>
-                <span>·</span>
-                <span>Loop Detector</span>
-                <span>·</span>
-                <span>Verdict Tamper Lock</span>
+              <div className="space-y-2.5 pt-1">
+                {running ? (
+                  <Button
+                    variant="danger"
+                    size="md"
+                    onClick={handleStop}
+                    className="w-full"
+                  >
+                    <Square className="w-3.5 h-3.5" strokeWidth={1.75} />
+                    Stop Audit
+                  </Button>
+                ) : (
+                  <Button
+                    variant="emerald"
+                    size="md"
+                    onClick={handleLaunch}
+                    className="w-full"
+                  >
+                    <Play className="w-3.5 h-3.5" strokeWidth={1.85} />
+                    {t.runAgent}
+                  </Button>
+                )}
+                <p className="text-[11px] text-fg-dim text-center">
+                  Deterministic rule execution · Zero Data Retention · Not legal advice
+                </p>
               </div>
             </div>
           </Card>
 
-          {/* Inline MRTR Resume Bar */}
+          {/* Inline Evidence Required Callout (MRTR Pause & Resume) */}
           {resumeState ? (
-            <Card className="border-hold/50">
+            <Card className="border-hold/35">
               <CardHeader
-                title="MRTR Input-Required Pause — Inline Resume"
-                subtitle={resumeState.reason || `Missing fields: ${resumeState.missingFields.join(', ')}`}
-                icon={<CornerDownRight className="w-4 h-4 text-hold" strokeWidth={1.5} />}
-                action={<Badge tone="hold">input-required</Badge>}
+                title="Evidence required to complete audit"
+                subtitle={
+                  resumeState.reason ||
+                  `Missing documentary evidence: ${resumeState.missingFields.join(', ')}`
+                }
+                icon={<CornerDownRight className="w-4 h-4 text-hold" strokeWidth={1.6} />}
+                action={<Badge tone="hold">Action Required</Badge>}
               />
-              <div className="p-3 space-y-2.5">
-                <div className="text-[11px] text-fg-muted">
-                  Task <span className="ltr-pin font-mono text-fg">{resumeState.taskId}</span> paused waiting for:{' '}
-                  <span className="ltr-pin font-mono text-hold">{resumeState.missingFields.join(', ')}</span>
-                </div>
+              <div className="p-5 space-y-4">
+                <p className="text-xs text-fg-muted leading-relaxed">
+                  Audit paused rather than guessing absent Letter of Credit terms. Missing fields:{' '}
+                  <span className="ltr-pin font-mono text-hold">
+                    {resumeState.missingFields.join(', ')}
+                  </span>
+                  . Attach the missing MT700 evidence below to resume verification and seal the proof.
+                </p>
                 <textarea
                   value={resumeJson}
                   onChange={(e) => setResumeJson(e.target.value)}
-                  rows={8}
+                  rows={7}
                   spellCheck={false}
-                  className="ltr-pin w-full px-3 py-2 text-[11px] font-mono rounded-md bg-bg border border-hold/40 text-fg focus:outline-none focus:border-hold"
+                  aria-label="Evidence patch JSON"
+                  className="ltr-pin w-full px-3 py-2 text-[11px] font-mono rounded-md bg-bg border border-border-strong text-fg focus:border-hold"
                 />
-                <div className="flex items-center justify-end gap-2">
-                  <Button variant="primary" size="xs" onClick={handleResume} disabled={resuming}>
-                    <ArrowRight className="w-3 h-3" strokeWidth={1.5} />
-                    {resuming ? 'Resuming...' : 'Resume via /v1/agent/runs/:id/resume'}
-                  </Button>
-                </div>
+                <Button
+                  variant="emerald"
+                  size="sm"
+                  onClick={handleResume}
+                  disabled={resuming}
+                  className="w-full"
+                >
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+                  {resuming ? 'Resuming Audit...' : 'Submit Evidence & Resume Audit'}
+                </Button>
               </div>
             </Card>
           ) : null}
         </div>
 
-        {/* Right: SSE Reasoning Timeline + Decision Artifacts */}
-        <div className="xl:col-span-7 space-y-4">
-          {killSwitch ? (
-            <div className="px-4 py-3 rounded-lg border border-hold/40 bg-hold/10 flex items-start gap-3">
-              <AlertTriangle className="w-4 h-4 text-hold mt-0.5 shrink-0" strokeWidth={1.5} />
-              <div>
-                <div className="text-xs font-semibold text-hold">{t.killSwitchTitle}</div>
-                <p className="text-[11px] text-fg-muted mt-0.5">{t.killSwitchDesc}</p>
+        {/* Right Column — Glass-Box Investigation Dossier */}
+        <div className="xl:col-span-7 space-y-5 min-h-[460px]">
+          {/* 5-Stage Neuro-Symbolic Gate Rail */}
+          <Card className="overflow-hidden">
+            {running ? <div className="progress-beam" aria-label="Audit executing" /> : null}
+            <div className="p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h2 className="text-[13px] font-semibold tracking-[-0.015em] text-fg">
+                  5-stage neuro-symbolic gate rail
+                </h2>
+                <span className="text-[11px] text-fg-dim">
+                  {running
+                    ? 'Streaming live execution...'
+                    : elapsedMs !== null
+                      ? `Completed in ${elapsedMs} ms`
+                      : 'Sequential fail-closed verification'}
+                </span>
               </div>
-            </div>
-          ) : null}
 
-          <Card>
-            <CardHeader
-              title="Live SSE Reasoning Timeline"
-              subtitle="PLAN -> TOOL CALL -> OBSERVATION -> COUNTER-VERIFY -> GUARDRAIL -> PROOF"
-              icon={<GitCommitHorizontal className="w-4 h-4" strokeWidth={1.5} />}
-              action={
-                running ? (
-                  <Badge tone="info">Streaming SSE</Badge>
-                ) : events.length > 0 ? (
-                  <Badge tone="pass">{events.length} events</Badge>
-                ) : null
-              }
-            />
-            <div className="p-4">
-              {events.length === 0 ? (
-                <div className="py-12 text-center border border-dashed border-border-strong rounded-md text-xs text-fg-dim">
-                  Select a preset above and click <strong className="text-fg">{t.runAgent}</strong> to stream real SSE reasoning frames from <span className="ltr-pin font-mono">/v1/agent/run</span>.
-                </div>
-              ) : (
-                <div className="space-y-2.5 max-h-[460px] overflow-auto pe-1">
-                  {events.map((ev, i) => {
-                    const meta = EVENT_META[ev.type] ?? {
-                      label: ev.type.toUpperCase(),
-                      color: 'text-fg-muted border-border bg-elevated',
-                    };
-                    const prevMs = i > 0 ? events[i - 1].receivedAtMs : 0;
-                    const deltaMs = Math.max(0, ev.receivedAtMs - prevMs);
-                    return (
-                      <div key={i} className="rounded-md border border-border bg-bg p-3 space-y-1.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className={`px-1.5 py-0.5 text-[10px] font-mono rounded-sm border ${meta.color}`}>
-                              {meta.label}
-                            </span>
-                            <span className="ltr-pin text-[11px] font-mono text-fg">
-                              step {ev.step}
-                              {typeof ev.data.tool === 'string' ? ` · ${ev.data.tool}` : ''}
-                            </span>
-                          </div>
-                          <span className="ltr-pin inline-flex items-center gap-1 text-[10px] font-mono text-fg-dim tabular-nums">
-                            <Clock className="w-3 h-3" strokeWidth={1.5} />
-                            +{deltaMs.toFixed(1)} ms (t={ev.receivedAtMs.toFixed(1)} ms)
-                          </span>
-                        </div>
-                        {typeof ev.data.rationale === 'string' && ev.data.rationale ? (
-                          <p className="text-[11px] text-fg-muted">{ev.data.rationale}</p>
-                        ) : null}
-                        <pre className="ltr-pin text-[10px] font-mono text-fg-dim bg-elevated/50 border border-border rounded p-2 overflow-auto max-h-28">
-                          {JSON.stringify(ev.data, null, 2)}
-                        </pre>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {GATE_STAGES.map((stage, idx) => {
+                  const completed = gateSeen.has(stage.id);
+                  const isActive =
+                    running &&
+                    events.length > 0 &&
+                    classifyEventStage(events[events.length - 1]) === stage.id;
+                  const heldStage = killSwitch && stage.id === 'extract';
+                  const latency = gateTimings[stage.id];
+                  return (
+                    <div
+                      key={stage.id}
+                      className={`ease-sentinel rounded-md p-3 transition-colors ${
+                        heldStage
+                          ? 'bg-hold/15 text-hold'
+                          : isActive
+                            ? 'bg-info/15 text-info'
+                            : completed
+                              ? 'bg-pass/10 text-fg'
+                              : 'bg-elevated/60 text-fg-dim'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 mb-1.5">
+                        <span className="ltr-pin font-mono text-[10px] opacity-80">
+                          0{idx + 1}
+                        </span>
+                        {heldStage ? (
+                          <AlertTriangle className="w-3.5 h-3.5 text-hold" strokeWidth={1.6} />
+                        ) : completed ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-pass" strokeWidth={1.6} />
+                        ) : (
+                          <span className="w-1.5 h-1.5 rounded-full bg-fg-dim/40" />
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                      <div className="text-xs font-medium leading-tight">{stage.label}</div>
+                      <div className="ltr-pin font-mono text-[10px] text-fg-dim mt-1 tabular-nums">
+                        {latency !== undefined ? `${latency.toFixed(1)} ms` : heldStage ? 'HOLD' : 'Standby'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </Card>
 
-          {taskRecord ? (
-            <Card>
-              <CardHeader
-                title="Final Authoritative Decision & Proof Anchor"
-                subtitle={`Model: ${String(taskRecord.modelUsed ?? 'deterministic-planner')} · Fallback: ${String(Boolean(taskRecord.fallbackTriggered))}`}
-                icon={
-                  verdictVal === 'PASS' ? (
-                    <CheckCircle2 className="w-4 h-4 text-pass" strokeWidth={1.5} />
-                  ) : (
-                    <ShieldCheck className="w-4 h-4 text-info" strokeWidth={1.5} />
-                  )
-                }
-                action={merkleRoot ? <HashChip label="merkle" value={merkleRoot} /> : null}
-              />
-              <div className="p-4 space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                  <div className="bg-elevated border border-border rounded p-2">
-                    <div className="text-[10px] font-mono text-fg-dim uppercase">Verdict</div>
-                    <div className="mt-1">
-                      <Badge tone={verdictTone(verdictVal || statusVal)}>{verdictVal || statusVal}</Badge>
+          {/* Kill-Switch Callout */}
+          {killSwitch ? (
+            <div className="px-5 py-4 rounded-lg bg-hold/10 border border-hold/30 flex items-start gap-3">
+              <AlertTriangle className="w-4 h-4 text-hold mt-0.5 shrink-0" strokeWidth={1.6} />
+              <div className="space-y-1">
+                <div className="text-xs font-semibold text-hold">{t.killSwitchTitle}</div>
+                <p className="text-xs text-fg-muted leading-relaxed">{t.killSwitchDesc}</p>
+              </div>
+            </div>
+          ) : null}
+
+          {/* Executive Verdict Anchor */}
+          <Card hero className="overflow-hidden min-h-[280px] flex flex-col">
+            <div className="p-6 flex-1 space-y-5">
+              {!taskRecord && !running ? (
+                <div className="space-y-5">
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-fg-dim">
+                      Pre-audit blueprint
                     </div>
+                    <h3 className="text-lg font-semibold tracking-[-0.025em] text-fg leading-tight">
+                      How five deterministic gates prevent AI hallucination
+                    </h3>
+                    <p className="text-xs text-fg-muted leading-relaxed max-w-2xl">
+                      No language model is allowed to invent a verdict, waive a guardrail, or forge a cryptographic root. Select any case on the left and run the statutory audit to inspect live evidence and generate a verifiable offline certificate.
+                    </p>
                   </div>
-                  <div className="bg-elevated border border-border rounded p-2">
-                    <div className="text-[10px] font-mono text-fg-dim uppercase">Pack</div>
-                    <div className="ltr-pin font-mono text-fg mt-1">{String(taskRecord.packId ?? '--')}</div>
-                  </div>
-                  <div className="bg-elevated border border-border rounded p-2">
-                    <div className="text-[10px] font-mono text-fg-dim uppercase">Exposure</div>
-                    <div className="ltr-pin font-mono text-fg mt-1 tabular-nums">
-                      {String(taskRecord.currency ?? 'USD')} {Number(taskRecord.totalExposure ?? 0).toLocaleString()}
-                    </div>
-                  </div>
-                  <div className="bg-elevated border border-border rounded p-2">
-                    <div className="text-[10px] font-mono text-fg-dim uppercase">Findings</div>
-                    <div className="font-mono text-fg mt-1 tabular-nums">
-                      {Array.isArray(taskRecord.findings) ? taskRecord.findings.length : 0}
-                    </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 pt-1">
+                    {GATE_STAGES.map((stage, idx) => (
+                      <div key={stage.id} className="flex items-start gap-2.5 text-xs">
+                        <span className="ltr-pin font-mono text-[10px] text-pass mt-0.5 shrink-0">
+                          0{idx + 1}
+                        </span>
+                        <div>
+                          <div className="font-medium text-fg">{stage.label}</div>
+                          <div className="text-[11px] text-fg-dim leading-snug">{stage.hint}</div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
-                <CodeBlock
-                  label="Task Record JSON"
-                  code={JSON.stringify(
-                    {
-                      taskId: taskRecord.taskId,
-                      status: taskRecord.status,
-                      verdict: taskRecord.verdict,
-                      voidable: taskRecord.voidable,
-                      killSwitchTriggered: taskRecord.killSwitchTriggered,
-                      minConfidence: taskRecord.minConfidence,
-                      merkleRoot: taskRecord.merkleRoot,
-                      guardrailEvents: taskRecord.guardrailEvents,
-                      dismissedFindings: taskRecord.dismissedFindings,
-                    },
-                    null,
-                    2
-                  )}
-                  maxHeight="240px"
-                />
+              ) : running && !taskRecord ? (
+                <div className="space-y-4">
+                  <div className="text-xs font-medium text-info">
+                    Evaluating statutory rules and anchoring evidence...
+                  </div>
+                  <div className="h-9 w-56 rounded-md skeleton-shimmer" />
+                  <div className="h-4 w-full max-w-md rounded skeleton-shimmer" />
+                  <div className="h-4 w-72 rounded skeleton-shimmer" />
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={verdictTone(verdictVal || statusVal)} mono>
+                          {verdictVal || statusVal || 'COMPLETE'}
+                        </Badge>
+                        {taskRecord?.packId ? (
+                          <Badge tone="neutral" mono>
+                            {String(taskRecord.packId)}
+                          </Badge>
+                        ) : null}
+                        {dismissedFindings.length > 0 || taskRecord?.counterVerifyRan ? (
+                          <Badge tone="pass">Counter-Verified</Badge>
+                        ) : null}
+                        {guardrailEvents.length > 0 ? (
+                          <Badge tone="hold">{guardrailEvents.length} Guardrail Trigger(s)</Badge>
+                        ) : null}
+                      </div>
+
+                      <div className="text-3xl font-semibold tracking-[-0.03em] tabular-nums text-fg leading-none pt-1">
+                        {killSwitch
+                          ? 'Human Review Hold'
+                          : totalExposure > 0
+                            ? `${currency} ${totalExposure.toLocaleString()}`
+                            : verdictVal === 'PASS'
+                              ? 'Compliant'
+                              : statusVal === 'INPUT_REQUIRED'
+                                ? 'Awaiting Evidence'
+                                : `${currency} 0`}
+                      </div>
+                      <p className="text-xs text-fg-muted leading-relaxed">
+                        {killSwitch
+                          ? 'Confidence fell below 0.88. Disputed amounts and XML compilation are suppressed until human sign-off.'
+                          : statusVal === 'INPUT_REQUIRED'
+                            ? 'Audit paused before verdict. Provide missing documentary evidence on the left to complete verification.'
+                            : findingsList.length > 0
+                              ? `${findingsList.length} factual finding(s) documented${dismissedFindings.length > 0 ? ` · ${dismissedFindings.length} vacated/invalid claim(s) dismissed` : ''}. Factual draft ready for operator review.`
+                              : 'All evaluated statutory rules passed with zero deterministic defects.'}
+                      </p>
+                    </div>
+
+                    {merkleRoot ? <HashChip label="merkle" value={merkleRoot} /> : null}
+                  </div>
+
+                  {citations.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {citations.map((c) => (
+                        <span
+                          key={c}
+                          className="ltr-pin px-2 py-0.5 rounded-sm bg-elevated text-[11px] font-mono text-fg-muted"
+                        >
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {/* Sleek 1-Row Action Bar */}
+                  <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-border">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={handleDownloadCertificate}
+                      disabled={!taskRecord?.certificateHtml && !taskRecord?.taskId}
+                    >
+                      <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      {t.downloadCert}
+                    </Button>
+
+                    <Button variant="secondary" size="sm" onClick={handleShareProof}>
+                      {copiedLink ? (
+                        <Check className="w-3.5 h-3.5 text-pass" strokeWidth={1.75} />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      )}
+                      {copiedLink ? 'Proof Link Copied' : 'Share Proof Link'}
+                    </Button>
+
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setTraceOpen((o) => !o)}
+                    >
+                      {traceOpen ? 'Hide Forensic Trace' : 'Inspect Forensic Trace'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Single-Click Collapsible Forensic Trace */}
+            <Disclosure
+              label="Forensic Trace"
+              summary={
+                events.length > 0
+                  ? `${events.length} timeline frame(s)${elapsedMs !== null ? ` · ${elapsedMs} ms` : ''}`
+                  : 'Inspect execution events & raw JSON'
+              }
+              open={traceOpen}
+              onToggle={setTraceOpen}
+            >
+              <div className="space-y-4">
+                {events.length === 0 ? (
+                  <p className="text-xs text-fg-dim">
+                    Run a statutory audit to record real-time execution frames and cryptographic receipts.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-[340px] overflow-auto pe-1">
+                    {events.map((ev, i) => {
+                      const meta = EVENT_LABELS[ev.type] ?? {
+                        label: ev.type,
+                        tone: 'neutral' as const,
+                      };
+                      const prevMs = i > 0 ? events[i - 1].receivedAtMs : 0;
+                      const deltaMs = Math.max(0, ev.receivedAtMs - prevMs);
+                      return (
+                        <div key={i} className="rounded-md bg-bg p-3 border border-border space-y-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <Badge tone={meta.tone}>{meta.label}</Badge>
+                              <span className="ltr-pin text-[11px] font-mono text-fg">
+                                step {ev.step}
+                                {typeof ev.data.tool === 'string' ? ` · ${ev.data.tool}` : ''}
+                              </span>
+                            </div>
+                            <span className="ltr-pin inline-flex items-center gap-1 text-[10px] font-mono text-fg-dim tabular-nums">
+                              <Clock className="w-3 h-3" strokeWidth={1.5} />
+                              +{deltaMs.toFixed(1)} ms
+                            </span>
+                          </div>
+                          {typeof ev.data.rationale === 'string' && ev.data.rationale ? (
+                            <p className="text-[11px] text-fg-muted leading-snug">{ev.data.rationale}</p>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {taskRecord ? (
+                  <CodeBlock
+                    label="Task Record JSON (Inspect Raw)"
+                    code={JSON.stringify(
+                      {
+                        taskId: taskRecord.taskId,
+                        status: taskRecord.status,
+                        verdict: taskRecord.verdict,
+                        voidable: taskRecord.voidable,
+                        killSwitchTriggered: taskRecord.killSwitchTriggered,
+                        minConfidence: taskRecord.minConfidence,
+                        merkleRoot: taskRecord.merkleRoot,
+                        eventChainValid: taskRecord.eventChainValid,
+                        modelUsed: taskRecord.modelUsed,
+                        guardrailEvents: taskRecord.guardrailEvents,
+                        dismissedFindings: taskRecord.dismissedFindings,
+                      },
+                      null,
+                      2
+                    )}
+                    maxHeight="240px"
+                  />
+                ) : null}
               </div>
-            </Card>
-          ) : null}
+            </Disclosure>
+          </Card>
         </div>
       </div>
     </div>

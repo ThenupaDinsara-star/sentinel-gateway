@@ -395,6 +395,7 @@ export class TenantApiKeyStore {
       const res = await fetch(`${baseUrl}/rest/v1/tenant_api_keys?${params.toString()}`, {
         method: 'GET',
         headers: buildSupabaseHeaders(apiKey),
+        signal: AbortSignal.timeout(4000),
       });
       if (!res.ok) return [];
       const rows = (await res.json()) as unknown;

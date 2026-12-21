@@ -145,6 +145,7 @@ const SAFE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const VALID_APPROVAL_STATUSES = new Set<string>(['PENDING', 'APPROVED', 'REJECTED']);
 const MAX_ERROR_LEN = 240;
+const SUPABASE_TIMEOUT_MS = 4000;
 
 /**
  * Builds Supabase PostgREST request headers safely for both modern `sb_secret_*`
@@ -316,6 +317,7 @@ export async function persistComplianceManifest(
         Prefer: 'return=representation',
       }),
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -388,6 +390,7 @@ export async function insertHumanApproval(
         Prefer: 'return=representation',
       }),
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -483,6 +486,7 @@ export async function listHumanApprovals(
     const res = await fetch(`${bound.baseUrl}/rest/v1/human_approvals?${params.toString()}`, {
       method: 'GET',
       headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -585,6 +589,7 @@ export async function decideHumanApproval(
       {
         method: 'GET',
         headers: buildSupabaseHeaders(bound.apiKey),
+        signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
       }
     );
 
@@ -675,6 +680,7 @@ export async function decideHumanApproval(
           decision_receipt_sha256: decisionReceiptSha256,
           updated_at: decidedAt,
         }),
+        signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
       }
     );
 
@@ -721,8 +727,6 @@ export async function decideHumanApproval(
 // ---------------------------------------------------------------------------
 // v2.0.1 Cross-Isolate Persistence Helpers (L2 backing for L1 in-memory Maps)
 // ---------------------------------------------------------------------------
-
-const SUPABASE_TIMEOUT_MS = 4000;
 
 export interface GenericPersistResult {
   persisted: boolean;
@@ -834,10 +838,11 @@ async function fetchClearingRunSnapshotByFilter(
   filterValue: string
 ): Promise<{ storedRun: unknown; tenantId: string | null } | null> {
   const bound = getBoundEnv(env);
-  if (!bound || !filterValue.trim()) return null;
+  const trimmed = typeof filterValue === 'string' ? filterValue.trim() : '';
+  if (!bound || !trimmed || !SAFE_ID_PATTERN.test(trimmed)) return null;
 
   const params = new URLSearchParams();
-  params.set(`manifest_payload->>${filterKey}`, `eq.${filterValue.trim()}`);
+  params.set(`manifest_payload->>${filterKey}`, `eq.${trimmed}`);
   params.set('select', 'tenant_id,manifest_payload,created_at');
   params.set('order', 'created_at.desc');
   params.set('limit', '1');
@@ -1186,10 +1191,11 @@ export async function fetchAgentTaskRecord(
   taskId: string
 ): Promise<{ tenantId: string | null; resultJson: Record<string, unknown> } | null> {
   const bound = getBoundEnv(env);
-  if (!bound || !taskId.trim()) return null;
+  const trimmed = typeof taskId === 'string' ? taskId.trim() : '';
+  if (!bound || !trimmed || !SAFE_ID_PATTERN.test(trimmed)) return null;
 
   const params = new URLSearchParams();
-  params.set('trace_handle', `eq.${taskId.trim()}`);
+  params.set('trace_handle', `eq.${trimmed}`);
   params.set('select', 'tenant_id,result_json,updated_at');
   params.set('order', 'updated_at.desc');
   params.set('limit', '1');

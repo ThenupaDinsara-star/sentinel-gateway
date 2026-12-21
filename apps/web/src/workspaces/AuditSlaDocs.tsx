@@ -20,6 +20,7 @@ import {
   Card,
   CardHeader,
   CodeBlock,
+  Disclosure,
   StatTile,
   verdictTone,
 } from '../components/ui';
@@ -87,7 +88,11 @@ export function AuditSlaDocs() {
     const res = await postJson<Record<string, unknown>>(`/v1/webhooks/${encodeURIComponent(id)}/test`, {
       tenantId,
     });
-    setWhMsg(res.error ? `Test ping failed: ${res.error}` : `Test delivery status: ${String((res.data?.delivery as Record<string, unknown>)?.status ?? 'sent')}`);
+    setWhMsg(
+      res.error
+        ? `Test ping failed: ${res.error}`
+        : `Test delivery status: ${String((res.data?.delivery as Record<string, unknown>)?.status ?? 'sent')}`
+    );
   };
 
   const loadOpenApi = async () => {
@@ -103,41 +108,42 @@ export function AuditSlaDocs() {
 
   const slaClocks = Array.isArray(sla?.clocks) ? (sla.clocks as Array<Record<string, unknown>>) : [];
   const slaSum = (sla?.summary ?? {}) as Record<string, unknown>;
-  const openApiPaths = openApi?.paths && typeof openApi.paths === 'object' ? Object.keys(openApi.paths as Record<string, unknown>) : [];
+  const openApiPaths =
+    openApi?.paths && typeof openApi.paths === 'object' ? Object.keys(openApi.paths as Record<string, unknown>) : [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Live SLA Urgency Countdown Board */}
       <Card>
         <CardHeader
-          title="Live Statutory & Operational SLA Countdown Board (GET /v1/sla/alerts)"
+          title="Statutory & operational SLA countdown board"
           subtitle={`As-of date: ${String(sla?.asOfDate ?? '--')} · Includes UAE MoF Phase 2 ASP deadline`}
           icon={<Clock className="w-4 h-4" strokeWidth={1.5} />}
           action={
-            <Button size="xs" variant="ghost" onClick={loadSla}>
-              <RefreshCw className="w-3 h-3" strokeWidth={1.5} />
+            <Button size="xs" variant="ghost" onClick={loadSla} aria-label="Refresh SLA clocks">
+              <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
             </Button>
           }
         />
-        <div className="p-4 space-y-3">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+        <div className="p-5 space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <StatTile label="Overdue" value={String(slaSum.overdue ?? 0)} tone={Number(slaSum.overdue ?? 0) > 0 ? 'block' : 'neutral'} />
-            <StatTile label="Critical <=48h" value={String(slaSum.critical48h ?? 0)} tone={Number(slaSum.critical48h ?? 0) > 0 ? 'hold' : 'neutral'} />
-            <StatTile label="Warning <=7d" value={String(slaSum.warning7d ?? 0)} tone="info" />
+            <StatTile label="Critical ≤ 48h" value={String(slaSum.critical48h ?? 0)} tone={Number(slaSum.critical48h ?? 0) > 0 ? 'hold' : 'neutral'} />
+            <StatTile label="Warning ≤ 7d" value={String(slaSum.warning7d ?? 0)} tone="info" />
             <StatTile label="Nominal" value={String(slaSum.nominal ?? 0)} tone="pass" />
           </div>
-          <div className="space-y-2">
+          <div className="divide-y divide-border rounded-lg bg-elevated/45 overflow-hidden">
             {slaClocks.map((clk) => (
-              <div key={String(clk.id)} className="px-3 py-2.5 rounded-md border border-border bg-bg flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div key={String(clk.id)} className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div>
                   <div className="font-medium text-fg">{String(clk.label)}</div>
-                  <div className="text-[11px] text-fg-dim">
+                  <div className="text-[11px] text-fg-dim mt-0.5">
                     {String(clk.authority)} · Ref <span className="ltr-pin font-mono">{String(clk.reference ?? '--')}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <span className="ltr-pin font-mono text-[11px] text-fg-muted">due {String(clk.dueDate)}</span>
-                  <Badge tone={verdictTone(String(clk.urgency))}>
+                  <Badge tone={verdictTone(String(clk.urgency))} mono>
                     {String(clk.urgency)} ({String(clk.daysRemaining)}d)
                   </Badge>
                 </div>
@@ -147,47 +153,47 @@ export function AuditSlaDocs() {
         </div>
       </Card>
 
-      {/* Verified Benchmark & Agent Evals Scorecards */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      {/* Synthetic Golden Corpus & Deterministic Trajectory Eval Scorecards */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <Card>
           <CardHeader
-            title="Synthetic Golden Corpus Benchmark"
-            subtitle={`Verified artifact: docs/BENCHMARK.json · Node ${VERIFIED_BENCHMARK.node_version}`}
-            icon={<Award className="w-4 h-4 text-pass" strokeWidth={1.5} />}
-            action={<Badge tone="pass">{VERIFIED_BENCHMARK.passed_fixtures}/{VERIFIED_BENCHMARK.total_fixtures} PASS</Badge>}
+            title="Synthetic Golden Corpus benchmark"
+            subtitle={`Verified artifact · Node ${VERIFIED_BENCHMARK.node_version}`}
+            icon={<Award className="w-4 h-4 text-pass" strokeWidth={1.6} />}
+            action={<Badge tone="pass" mono>{VERIFIED_BENCHMARK.passed_fixtures}/{VERIFIED_BENCHMARK.total_fixtures} PASS</Badge>}
           />
-          <div className="p-4 space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div className="p-5 space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <StatTile label="Recall" value={`${VERIFIED_BENCHMARK.compliance.violation_recall_pct}%`} tone="pass" sub="24/24 violations" />
-              <StatTile label="FP Rate" value={`${VERIFIED_BENCHMARK.compliance.false_positive_rate_pct}%`} tone="pass" sub="0/16 valid rejected" />
-              <StatTile label="Kill-Switch" value={`${VERIFIED_BENCHMARK.kill_switch.accuracy_pct}%`} tone="pass" sub="9/9 boundaries" />
-              <StatTile label="p50 / p95" value={`${VERIFIED_BENCHMARK.latency_ms.p50_ms}ms`} sub={`p95 ${VERIFIED_BENCHMARK.latency_ms.p95_ms}ms`} />
+              <StatTile label="FP rate" value={`${VERIFIED_BENCHMARK.compliance.false_positive_rate_pct}%`} tone="pass" sub="0/16 rejected" />
+              <StatTile label="Kill-switch" value={`${VERIFIED_BENCHMARK.kill_switch.accuracy_pct}%`} tone="pass" sub="9/9 boundaries" />
+              <StatTile label="p50 latency" value={`${VERIFIED_BENCHMARK.latency_ms.p50_ms}ms`} sub={`p95 ${VERIFIED_BENCHMARK.latency_ms.p95_ms}ms`} />
             </div>
-            <p className="text-[11px] text-fg-dim leading-snug">{VERIFIED_BENCHMARK.disclaimer}</p>
+            <p className="text-[11px] text-fg-dim leading-relaxed">{VERIFIED_BENCHMARK.disclaimer}</p>
           </div>
         </Card>
 
         <Card>
           <CardHeader
             title="Deterministic Trajectory Eval Suite"
-            subtitle={`Verified artifact: docs/AGENT_EVALS.json · llmCallsUsed: ${VERIFIED_AGENT_EVALS.llmCallsUsed}`}
-            icon={<Award className="w-4 h-4 text-info" strokeWidth={1.5} />}
-            action={<Badge tone="pass">{VERIFIED_AGENT_EVALS.passed}/{VERIFIED_AGENT_EVALS.total} PASS</Badge>}
+            subtitle={`Zero LLM calls used (${VERIFIED_AGENT_EVALS.llmCallsUsed}) · v${VERIFIED_AGENT_EVALS.version}`}
+            icon={<Award className="w-4 h-4 text-info" strokeWidth={1.6} />}
+            action={<Badge tone="pass" mono>{VERIFIED_AGENT_EVALS.passed}/{VERIFIED_AGENT_EVALS.total} PASS</Badge>}
           />
-          <div className="p-4 space-y-2">
-            <div className="max-h-44 overflow-auto border border-border rounded-md divide-y divide-border">
+          <div className="p-5 space-y-3">
+            <div className="max-h-48 overflow-auto rounded-lg bg-elevated/45 divide-y divide-border">
               {VERIFIED_AGENT_EVALS.results.slice(0, 12).map((r) => (
-                <div key={r.id} className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                <div key={r.id} className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0 truncate">
                     <span className="ltr-pin font-mono text-fg-dim me-2">{r.id}</span>
                     <span className="text-fg-muted">{r.description}</span>
                   </div>
-                  <Badge tone={r.pass ? 'pass' : 'block'}>{r.pass ? 'PASS' : 'FAIL'}</Badge>
+                  <Badge tone={r.pass ? 'pass' : 'block'} mono>{r.pass ? 'PASS' : 'FAIL'}</Badge>
                 </div>
               ))}
             </div>
             <p className="text-[11px] text-fg-dim">
-              Showing first 12 of {VERIFIED_AGENT_EVALS.total} deterministic agent trajectory checks (v{VERIFIED_AGENT_EVALS.version}).
+              Showing 12 of {VERIFIED_AGENT_EVALS.total} checks from the Deterministic Trajectory Eval Suite.
             </p>
           </div>
         </Card>
@@ -196,38 +202,56 @@ export function AuditSlaDocs() {
       {/* Paginated Audit Ledger */}
       <Card>
         <CardHeader
-          title="Paginated Zero-PII Audit Ledger (GET /v1/audit)"
+          title="Paginated zero-PII audit ledger"
           subtitle={`Total isolate-local runs: ${auditTotal}`}
           icon={<FileText className="w-4 h-4" strokeWidth={1.5} />}
           action={
             <div className="flex items-center gap-1.5">
-              <Button size="xs" variant="ghost" disabled={auditOffset === 0} onClick={() => { const next = Math.max(0, auditOffset - 10); setAuditOffset(next); void loadAudit(next); }}>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={auditOffset === 0}
+                onClick={() => {
+                  const next = Math.max(0, auditOffset - 10);
+                  setAuditOffset(next);
+                  void loadAudit(next);
+                }}
+              >
                 Prev
               </Button>
-              <Button size="xs" variant="ghost" disabled={auditOffset + 10 >= auditTotal} onClick={() => { const next = auditOffset + 10; setAuditOffset(next); void loadAudit(next); }}>
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={auditOffset + 10 >= auditTotal}
+                onClick={() => {
+                  const next = auditOffset + 10;
+                  setAuditOffset(next);
+                  void loadAudit(next);
+                }}
+              >
                 Next
               </Button>
-              <Button size="xs" variant="secondary" onClick={() => loadAudit(auditOffset)}>
+              <Button size="xs" variant="secondary" onClick={() => loadAudit(auditOffset)} aria-label="Refresh audit ledger">
                 <RefreshCw className="w-3 h-3" strokeWidth={1.5} />
               </Button>
             </div>
           }
         />
-        <div className="p-4">
+        <div className="p-5">
           {audit.length === 0 ? (
-            <p className="text-xs text-fg-dim text-center py-6">
-              No clearing runs recorded yet in this isolate. Run a scan in <strong className="text-fg">FMC 541 &amp; Clearing Desk</strong>.
+            <p className="text-xs text-fg-dim text-center py-8">
+              No clearing runs recorded yet in this isolate. Run an audit in <strong className="text-fg">Autonomous Agent</strong> or <strong className="text-fg">Clearing Desk</strong>.
             </p>
           ) : (
-            <div className="border border-border rounded-md overflow-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-elevated border-b border-border text-[10px] font-mono uppercase text-fg-dim">
+            <div className="rounded-lg overflow-x-auto border border-border">
+              <table className="w-full text-xs min-w-[540px]">
+                <thead className="bg-elevated border-b border-border text-[11px] font-medium text-fg-dim">
                   <tr>
-                    <th className="px-3 py-2 text-start">Run ID</th>
-                    <th className="px-3 py-2 text-start">Pack</th>
-                    <th className="px-3 py-2 text-start">Verdict</th>
-                    <th className="px-3 py-2 text-end">Exposure</th>
-                    <th className="px-3 py-2 text-end">Artifacts</th>
+                    <th className="px-4 py-2.5 text-start">Run ID</th>
+                    <th className="px-4 py-2.5 text-start">Pack</th>
+                    <th className="px-4 py-2.5 text-start">Verdict</th>
+                    <th className="px-4 py-2.5 text-end">Exposure</th>
+                    <th className="px-4 py-2.5 text-end">Artifacts</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -235,15 +259,15 @@ export function AuditSlaDocs() {
                     const id = String(row.run_id);
                     return (
                       <tr key={id} className="hover:bg-elevated/40">
-                        <td className="px-3 py-2 ltr-pin font-mono text-fg">{id.slice(0, 18)}...</td>
-                        <td className="px-3 py-2 ltr-pin font-mono text-fg-muted">{String(row.pack_id)}</td>
-                        <td className="px-3 py-2">
-                          <Badge tone={verdictTone(String(row.verdict))}>{String(row.verdict)}</Badge>
+                        <td className="px-4 py-2.5 ltr-pin font-mono text-fg">{id.slice(0, 18)}...</td>
+                        <td className="px-4 py-2.5 ltr-pin font-mono text-fg-muted">{String(row.pack_id)}</td>
+                        <td className="px-4 py-2.5">
+                          <Badge tone={verdictTone(String(row.verdict))} mono>{String(row.verdict)}</Badge>
                         </td>
-                        <td className="px-3 py-2 ltr-pin text-end font-mono tabular-nums text-fg">
+                        <td className="px-4 py-2.5 ltr-pin text-end font-mono tabular-nums text-fg">
                           {String(row.currency)} {Number(row.total_exposure ?? 0).toLocaleString()}
                         </td>
-                        <td className="px-3 py-2 text-end whitespace-nowrap space-x-2">
+                        <td className="px-4 py-2.5 text-end whitespace-nowrap space-x-3">
                           <a
                             href={resolveApiUrl(`/v1/runs/${encodeURIComponent(id)}/certificate.html`)}
                             download={`cert-${id}.html`}
@@ -271,11 +295,11 @@ export function AuditSlaDocs() {
       </Card>
 
       {/* Webhooks Manager + Governance */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <Card className="xl:col-span-7">
           <CardHeader
-            title="Developer Outbound Webhooks (GET/POST/DELETE /v1/webhooks)"
-            subtitle="SSRF-guarded HMAC-SHA256 signed webhook deliveries scoped by UUID tenantId"
+            title="Outbound developer webhooks"
+            subtitle="SSRF-guarded HMAC-SHA256 signed deliveries scoped by UUID tenantId"
             icon={<Webhook className="w-4 h-4" strokeWidth={1.5} />}
             action={
               <Button size="xs" variant="secondary" onClick={loadWebhooks}>
@@ -283,32 +307,32 @@ export function AuditSlaDocs() {
               </Button>
             }
           />
-          <div className="p-4 space-y-3">
+          <div className="p-5 space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
               <input
                 type="text"
                 value={tenantId}
                 onChange={(e) => setTenantId(e.target.value)}
                 placeholder="UUID tenantId"
-                className="sm:col-span-5 ltr-pin px-2.5 py-1.5 text-[11px] font-mono rounded-md bg-bg border border-border text-fg"
+                className="sm:col-span-5 ltr-pin px-3 py-1.5 text-[11px] font-mono rounded-md bg-bg border border-border text-fg"
               />
               <input
                 type="url"
                 value={whUrl}
                 onChange={(e) => setWhUrl(e.target.value)}
                 placeholder="https://your-server.example/hook"
-                className="sm:col-span-5 ltr-pin px-2.5 py-1.5 text-[11px] font-mono rounded-md bg-bg border border-border text-fg"
+                className="sm:col-span-5 ltr-pin px-3 py-1.5 text-[11px] font-mono rounded-md bg-bg border border-border text-fg"
               />
               <Button size="xs" variant="primary" className="sm:col-span-2" onClick={registerHook}>
-                <Plus className="w-3 h-3" strokeWidth={1.5} /> Add
+                <Plus className="w-3 h-3" strokeWidth={1.6} /> Add
               </Button>
             </div>
             {whMsg ? <p className="text-[11px] font-mono text-info">{whMsg}</p> : null}
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {webhooks.map((wh) => {
                 const id = String(wh.id);
                 return (
-                  <div key={id} className="px-3 py-2 rounded border border-border bg-bg flex items-center justify-between gap-2 text-xs">
+                  <div key={id} className="px-3.5 py-2.5 rounded-md bg-elevated/60 flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="min-w-0 truncate">
                       <span className="ltr-pin font-mono text-fg">{String(wh.url)}</span>
                     </div>
@@ -316,7 +340,7 @@ export function AuditSlaDocs() {
                       <Button size="xs" variant="ghost" onClick={() => testHook(id)}>
                         <Send className="w-3 h-3" strokeWidth={1.5} /> Test
                       </Button>
-                      <Button size="xs" variant="ghost" onClick={() => removeHook(id)}>
+                      <Button size="xs" variant="ghost" onClick={() => removeHook(id)} aria-label="Delete webhook">
                         <Trash2 className="w-3 h-3 text-block" strokeWidth={1.5} />
                       </Button>
                     </div>
@@ -329,33 +353,33 @@ export function AuditSlaDocs() {
 
         <Card className="xl:col-span-5">
           <CardHeader
-            title="Deployment & Governance"
-            subtitle="Verified architectural guardrails"
+            title="Architecture & governance"
+            subtitle="Verified deterministic runtime guarantees"
             icon={<Server className="w-4 h-4" strokeWidth={1.5} />}
           />
-          <div className="p-4 space-y-2 text-[11px] text-fg-muted">
-            <div className="flex justify-between py-1 border-b border-border">
-              <span>Core Engine Purity</span>
+          <div className="p-5 divide-y divide-border text-xs text-fg-muted">
+            <div className="flex justify-between py-2.5 first:pt-0">
+              <span>Core engine purity</span>
               <span className="font-mono text-pass">0 runtime deps</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-border">
-              <span>Human Kill-Switch</span>
+            <div className="flex justify-between py-2.5">
+              <span>Human kill-switch</span>
               <span className="font-mono text-hold">C &lt; 0.88 fail-closed</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-border">
-              <span>MCP Contract</span>
+            <div className="flex justify-between py-2.5">
+              <span>MCP contract</span>
               <span className="ltr-pin font-mono text-fg">2026-07-28 stateless</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-border">
-              <span>A2A Protocol</span>
+            <div className="flex justify-between py-2.5">
+              <span>A2A protocol</span>
               <span className="ltr-pin font-mono text-fg">v1.0 + RFC 8785 JCS</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-border">
-              <span>Gemini Extraction</span>
+            <div className="flex justify-between py-2.5">
+              <span>Gemini extraction</span>
               <span className="ltr-pin font-mono text-fg">store: false (ZDR)</span>
             </div>
-            <div className="flex justify-between py-1">
-              <span>OpenAPI 3.1 Routes</span>
+            <div className="flex justify-between py-2.5 last:pb-0">
+              <span>OpenAPI 3.1 routes</span>
               <span className="font-mono text-info tabular-nums">{openApiPaths.length || '--'}</span>
             </div>
           </div>
@@ -365,32 +389,34 @@ export function AuditSlaDocs() {
       {/* OpenAPI 3.1 Docs & SDK Snippets */}
       <Card>
         <CardHeader
-          title="OpenAPI 3.1 Specification & Quickstart Snippets"
-          subtitle="Live schema from GET /v1/openapi.json"
+          title="OpenAPI 3.1 specification & developer quickstart"
+          subtitle="Live schema exposed at GET /v1/openapi.json"
           icon={<BookOpen className="w-4 h-4" strokeWidth={1.5} />}
           action={
             <a
               href={resolveApiUrl('/v1/openapi.json')}
               target="_blank"
               rel="noreferrer"
-              className="text-[11px] font-mono text-info hover:underline"
+              className="text-xs font-medium text-info hover:underline"
             >
-              Open Raw JSON
+              Open raw JSON
             </a>
           }
         />
-        <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <CodeBlock
-            label="cURL — FMC 541 Scan"
-            code={`curl -X POST ${window.location.origin}/v1/scan/fmc541 \\\n  -H "Content-Type: application/json" \\\n  -d '{"mode":"teaser","invoice":{"invoice_number":"DND-1","total_amount_due":24200}}'`}
-            maxHeight="180px"
-          />
-          <CodeBlock
-            label="ESM SDK — @sentinel/sdk"
-            code={`import { SentinelClient } from '@sentinel/sdk';\nconst client = new SentinelClient({ baseUrl: '${window.location.origin}' });\nconst res = await client.clearAuto({ pack_id: 'fmc541', invoice });\nconsole.log(res.verdict, res.total_exposure, res.certificate_url);`}
-            maxHeight="180px"
-          />
-        </div>
+        <Disclosure label="Inspect cURL & @sentinel/sdk Snippets" defaultOpen={false}>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <CodeBlock
+              label="cURL — FMC 541 scan"
+              code={`curl -X POST ${window.location.origin}/v1/scan/fmc541 \\\n  -H "Content-Type: application/json" \\\n  -d '{"mode":"teaser","invoice":{"invoice_number":"DND-1","total_amount_due":24200}}'`}
+              maxHeight="180px"
+            />
+            <CodeBlock
+              label="ESM SDK — @sentinel/sdk"
+              code={`import { SentinelClient } from '@sentinel/sdk';\nconst client = new SentinelClient({ baseUrl: '${window.location.origin}' });\nconst res = await client.clearAuto({ pack_id: 'fmc541', invoice });\nconsole.log(res.verdict, res.total_exposure, res.certificate_url);`}
+              maxHeight="180px"
+            />
+          </div>
+        </Disclosure>
       </Card>
     </div>
   );

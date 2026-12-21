@@ -73,6 +73,7 @@ import {
   persistClearingRunSnapshot,
   persistRunEvents,
   persistTransparencyCheckpoint,
+  toStorageUuid,
   type LedgerEnv,
 } from './ledger';
 
@@ -81,6 +82,8 @@ export const CLEARING_DISCLAIMER =
 
 export const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SAFE_HANDLE_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const SUPABASE_TIMEOUT_MS = 4000;
 
 export const DEFAULT_UNLOCK_PRICE_USD = 149 as const;
 export const ENTERPRISE_UNLOCK_PRICE_USD = 299 as const;
@@ -235,6 +238,16 @@ function validateOptionalTenantId(raw: unknown): { ok: true; tenantId: string | 
     return { ok: false, error: 'tenant_id must be a valid UUID' };
   }
   return { ok: true, tenantId: raw.trim().toLowerCase() };
+}
+
+function extractRequestedTenantId(c: ClearingContext, body?: Record<string, unknown>): unknown {
+  return (
+    c.req.query('tenant_id') ??
+    c.req.query('tenantId') ??
+    c.req.header('x-tenant-id') ??
+    body?.tenant_id ??
+    body?.tenantId
+  );
 }
 
 function resolveUnlockPriceUsd(env: ClearingEnv | undefined, tier?: unknown): number {
@@ -451,6 +464,10 @@ async function tryPersistSupabaseRow(
     return { persisted: false, table, reason: 'env_not_bound' };
   }
   const baseUrl = rawUrl.replace(/\/+$/, '');
+  const sanitizedBody: Record<string, unknown> = { ...body };
+  if ('tenant_id' in sanitizedBody && !isValidUuid(sanitizedBody.tenant_id)) {
+    delete sanitizedBody.tenant_id;
+  }
   try {
     const res = await fetch(`${baseUrl}/rest/v1/${table}`, {
       method: 'POST',
@@ -458,7 +475,8 @@ async function tryPersistSupabaseRow(
         'Content-Type': 'application/json',
         Prefer: 'return=minimal',
       }),
-      body: JSON.stringify(body),
+      body: JSON.stringify(sanitizedBody),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     });
     if (!res.ok) {
       return {
@@ -471,8 +489,11 @@ async function tryPersistSupabaseRow(
     }
     return { persisted: true, table, http_status: res.status };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const safeMsg = msg.replace(/sb_secret_[A-Za-z0-9_-]+/g, '[REDACTED_SECRET]');
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const safeMsg = rawMsg
+      .split(rawKey).join('[REDACTED_SECRET]')
+      .replace(/sb_secret_[A-Za-z0-9_-]+/g, '[REDACTED_SECRET]')
+      .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[REDACTED_JWT]');
     return { persisted: false, table, reason: 'network_error', error: safeMsg.slice(0, 180) };
   }
 }
@@ -494,20 +515,24 @@ function hydrateStoredRun(candidate: unknown, fallbackTenantId: string | null): 
 }
 
 async function loadRunById(env: ClearingEnv | undefined, id: string): Promise<StoredRun | null> {
-  const cached = runsById.get(id);
+  const trimmed = typeof id === 'string' ? id.trim() : '';
+  if (!trimmed || !SAFE_HANDLE_RE.test(trimmed)) return null;
+  const cached = runsById.get(trimmed);
   if (cached) return cached;
-  const loaded = await fetchClearingRunSnapshotById(env, id);
+  const loaded = await fetchClearingRunSnapshotById(env, trimmed);
   if (!loaded) return null;
   return hydrateStoredRun(loaded.storedRun, loaded.tenantId);
 }
 
 async function loadRunByShareToken(env: ClearingEnv | undefined, token: string): Promise<StoredRun | null> {
-  const cachedId = runIdByShareToken.get(token);
+  const trimmed = typeof token === 'string' ? token.trim() : '';
+  if (!trimmed || !SAFE_HANDLE_RE.test(trimmed)) return null;
+  const cachedId = runIdByShareToken.get(trimmed);
   if (cachedId) {
     const cached = runsById.get(cachedId);
     if (cached) return cached;
   }
-  const loaded = await fetchClearingRunSnapshotByShareToken(env, token);
+  const loaded = await fetchClearingRunSnapshotByShareToken(env, trimmed);
   if (!loaded) return null;
   return hydrateStoredRun(loaded.storedRun, loaded.tenantId);
 }
@@ -1001,42 +1026,678 @@ function buildOpenApiSpec(baseUrl?: string) {
   };
 }
 
+const PROOF_PAGE_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data:; connect-src 'none';";
+
+const PROOF_FOOTER_DISCLAIMER =
+  'Automated Invoice Verification, Cryptographic Archiving & Factual Draft Generation — Not Legal Advice, Not a Bank, Not a Customs Broker, Not an FTA-Accredited ASP.';
+
+function formatMoneyAmount(amount: number): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  return safe.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function resolveProofBanner(run: StoredRun): { label: string; sub: string; tone: 'pass' | 'fail' | 'hold' } {
+  const upperVerdict = String(run.verdict ?? '').toUpperCase();
+  if (upperVerdict === 'PASS' && !run.voidable) {
+    return {
+      label: 'STATUTORY PROOF VERIFIED',
+      sub: 'Deterministic rule evaluation completed with zero voidable defects against the sealed policy IR.',
+      tone: 'pass',
+    };
+  }
+  if (upperVerdict === 'FAIL' || upperVerdict === 'VOIDABLE' || run.voidable) {
+    return {
+      label: 'DEFECTS DETECTED — DISPUTE PROOF READY',
+      sub: `${run.evaluation.findings.length} statutory defect finding(s) recorded and anchored to the RFC 6962 transparency log.`,
+      tone: 'fail',
+    };
+  }
+  return {
+    label: 'HOLD — REVIEW REQUIRED',
+    sub: 'Automated evaluation requires manual counterparty or compliance officer verification before clearing.',
+    tone: 'hold',
+  };
+}
+
 function renderShareableProofHtml(run: StoredRun): string {
+  const banner = resolveProofBanner(run);
   const safeTitle = escapeHtml(`Sentinel Proof — ${run.id}`);
-  const safeSummary = escapeHtml(JSON.stringify({
-    run_id: run.id,
-    pack_id: run.packId,
-    verdict: run.verdict,
-    voidable: run.voidable,
-    total_exposure: run.totalExposure,
-    currency: run.currency,
-    policy_ir_hash: run.policyIrHash,
-    leaf_hash: run.leafHash,
-    root_hash: run.checkpoint.rootHash,
-    tree_size: run.checkpoint.treeSize,
-    redacted_payload: run.redactedPayload,
-  }, null, 2));
+  const safeRunId = escapeHtml(run.id);
+  const safePack = escapeHtml(run.packId.toUpperCase());
+  const safeVerdict = escapeHtml(String(run.verdict));
+  const safeCurrency = escapeHtml(run.currency || 'USD');
+  const safeAmount = escapeHtml(formatMoneyAmount(run.totalExposure));
+  const safeTreeSize = escapeHtml(String(run.checkpoint.treeSize));
+  const safeLeafIndex = escapeHtml(String(run.leafIndex));
+  const safePolicyHash = escapeHtml(run.policyIrHash);
+  const safeRootHash = escapeHtml(run.checkpoint.rootHash);
+  const safeLeafHash = escapeHtml(run.leafHash);
+  const safeSigScheme = escapeHtml(run.checkpoint.signatureScheme || 'unsigned-checkpoint-sha256');
+  const safeAsOf = escapeHtml(run.asOfDate);
+  const safeCreatedAt = escapeHtml(run.createdAt);
+  const safeDisclaimer = escapeHtml(PROOF_FOOTER_DISCLAIMER);
+  const safeRedactedJson = escapeHtml(JSON.stringify(run.redactedPayload, null, 2));
+
+  const findingsList = Array.isArray(run.evaluation.findings) ? run.evaluation.findings : [];
+  const advisoriesList = Array.isArray(run.evaluation.advisories) ? run.evaluation.advisories : [];
+
+  const findingsHtml = findingsList.length > 0
+    ? findingsList.map((f) => {
+        const rec = f as unknown as Record<string, unknown>;
+        const ruleId = escapeHtml(redactTextPii(String(rec.ruleId ?? 'RULE')));
+        const clause = escapeHtml(redactTextPii(String(rec.clause ?? '—')));
+        const sevRaw = String(rec.severity ?? 'INFO').toUpperCase();
+        const sevClass = sevRaw === 'VOIDABLE' || sevRaw === 'CRITICAL' || sevRaw === 'HIGH'
+          ? 'chip-fail'
+          : sevRaw === 'ADVISORY'
+            ? 'chip-hold'
+            : 'chip-muted';
+        const severity = escapeHtml(sevRaw);
+        const message = escapeHtml(redactTextPii(String(rec.message ?? rec.description ?? rec.title ?? '')));
+        return `<li class="finding-item">
+          <div class="finding-head">
+            <span class="mono finding-rule" dir="ltr">${ruleId}</span>
+            <span class="chip ${sevClass}">${severity}</span>
+          </div>
+          <div class="finding-clause mono" dir="ltr">${clause}</div>
+          ${message ? `<p class="finding-msg">${message}</p>` : ''}
+        </li>`;
+      }).join('\n')
+    : `<li class="empty-row">No voidable or blocking statutory defects recorded for this run.</li>`;
+
+  const advisoriesHtml = advisoriesList.length > 0
+    ? `<div class="sub-block">
+        <div class="sub-label">Non-Voidable Advisories</div>
+        <ul class="finding-list">
+          ${advisoriesList.map((a) => {
+            const rec = a as unknown as Record<string, unknown>;
+            const ruleId = escapeHtml(redactTextPii(String(rec.ruleId ?? 'ADVISORY')));
+            const clause = escapeHtml(redactTextPii(String(rec.clause ?? '—')));
+            const message = escapeHtml(redactTextPii(String(rec.message ?? rec.description ?? rec.title ?? '')));
+            return `<li class="finding-item">
+              <div class="finding-head">
+                <span class="mono finding-rule" dir="ltr">${ruleId}</span>
+                <span class="chip chip-hold">ADVISORY</span>
+              </div>
+              <div class="finding-clause mono" dir="ltr">${clause}</div>
+              ${message ? `<p class="finding-msg">${message}</p>` : ''}
+            </li>`;
+          }).join('\n')}
+        </ul>
+      </div>`
+    : '';
+
+  const evaluatedClocks = run.slaClocks.length > 0
+    ? evaluateSlaClocks(run.slaClocks, run.asOfDate).clocks
+    : [];
+  const clocksHtml = evaluatedClocks.length > 0
+    ? evaluatedClocks.map((clock) => {
+        const label = escapeHtml(redactTextPii(clock.label));
+        const authority = escapeHtml(redactTextPii(clock.authority));
+        const deadline = escapeHtml(clock.dueDate);
+        const urgency = clock.urgency;
+        const chipClass = urgency === 'OVERDUE'
+          ? 'chip-fail'
+          : urgency === 'CRITICAL_48H' || urgency === 'WARNING_7D'
+            ? 'chip-hold'
+            : 'chip-pass';
+        const daysLabel = clock.daysRemaining < 0
+          ? `${Math.abs(clock.daysRemaining)}d overdue`
+          : `${clock.daysRemaining}d remaining`;
+        return `<div class="clock-row">
+          <div class="clock-main">
+            <span class="clock-name">${label}</span>
+            <span class="mono clock-meta" dir="ltr">${authority} · Due ${deadline} · ${escapeHtml(daysLabel)}</span>
+          </div>
+          <span class="chip ${chipClass}">${escapeHtml(urgency)}</span>
+        </div>`;
+      }).join('\n')
+    : `<div class="empty-row">No statutory deadline clocks attached to this evaluation packet (as of ${safeAsOf}).</div>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; connect-src 'none';">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="${PROOF_PAGE_CSP}">
 <title>${safeTitle}</title>
 <style>
-body{background:#0b0d10;color:#e6ebf2;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;padding:24px;margin:0}
-.box{max-width:860px;margin:0 auto;border:1px solid #262c36;background:#12161c;border-radius:6px;padding:20px}
-pre{background:#0b0d10;padding:12px;border:1px solid #262c36;border-radius:4px;overflow-x:auto;font-size:12px}
-small{color:#98a2b3;display:block;margin-top:12px}
+  :root {
+    --canvas: #07090D;
+    --surface: #0D1117;
+    --elevated: #131A24;
+    --hairline: rgba(255,255,255,0.065);
+    --hairline-strong: rgba(255,255,255,0.14);
+    --ink: #F1F5F9;
+    --muted: #94A3B8;
+    --emerald: #10B981;
+    --emerald-bg: rgba(16,185,129,0.12);
+    --emerald-border: rgba(16,185,129,0.32);
+    --amber: #F59E0B;
+    --amber-bg: rgba(245,158,11,0.12);
+    --amber-border: rgba(245,158,11,0.32);
+    --crimson: #EF4444;
+    --crimson-bg: rgba(239,68,68,0.12);
+    --crimson-border: rgba(239,68,68,0.32);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --canvas: #F8FAFC;
+      --surface: #FFFFFF;
+      --elevated: #F1F5F9;
+      --hairline: rgba(15,23,42,0.10);
+      --hairline-strong: rgba(15,23,42,0.20);
+      --ink: #0F172A;
+      --muted: #475569;
+      --emerald: #047857;
+      --emerald-bg: rgba(4,120,87,0.08);
+      --emerald-border: rgba(4,120,87,0.28);
+      --amber: #B45309;
+      --amber-bg: rgba(180,83,9,0.08);
+      --amber-border: rgba(180,83,9,0.28);
+      --crimson: #B91C1C;
+      --crimson-bg: rgba(185,28,28,0.08);
+      --crimson-border: rgba(185,28,28,0.28);
+    }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .shell {
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 28px 16px 40px;
+  }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .brand-mark {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    color: var(--ink);
+  }
+  .brand-name {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+  }
+  .version-pill {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--surface);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 999px;
+    padding: 2px 8px;
+  }
+  .ref-line {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    word-break: break-all;
+    overflow-wrap: anywhere;
+  }
+  .banner {
+    border-radius: 8px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+  }
+  .banner-pass {
+    background: var(--emerald-bg);
+    border-color: var(--emerald-border);
+  }
+  .banner-fail {
+    background: var(--crimson-bg);
+    border-color: var(--crimson-border);
+  }
+  .banner-hold {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+  }
+  .banner-kicker {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    margin: 0 0 4px;
+  }
+  .banner-title {
+    margin: 0 0 4px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .banner-pass .banner-title { color: var(--emerald); }
+  .banner-fail .banner-title { color: var(--crimson); }
+  .banner-hold .banner-title { color: var(--amber); }
+  .banner-sub {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink);
+    opacity: 0.9;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+    break-inside: avoid;
+  }
+  .card-title {
+    margin: 0 0 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .metric {
+    background: var(--elevated);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    padding: 11px 12px;
+    min-width: 0;
+  }
+  .metric-wide {
+    grid-column: 1 / -1;
+  }
+  .metric-label {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .metric-value {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+  }
+  .mono {
+    font-family: var(--mono);
+  }
+  .hash-grid {
+    display: grid;
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .hash-box {
+    background: var(--elevated);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    padding: 10px 12px;
+    min-width: 0;
+  }
+  .hash-val {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink);
+    word-break: break-all;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+  }
+  .hash-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    word-break: break-all;
+  }
+  .finding-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .finding-item {
+    background: var(--elevated);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    padding: 11px 12px;
+    min-width: 0;
+  }
+  .finding-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 4px;
+  }
+  .finding-rule {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink);
+    word-break: break-word;
+  }
+  .finding-clause {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    word-break: break-word;
+  }
+  .finding-msg {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--ink);
+    opacity: 0.9;
+  }
+  .chip {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid var(--hairline-strong);
+    white-space: nowrap;
+  }
+  .chip-pass { color: var(--emerald); background: var(--emerald-bg); border-color: var(--emerald-border); }
+  .chip-fail { color: var(--crimson); background: var(--crimson-bg); border-color: var(--crimson-border); }
+  .chip-hold { color: var(--amber); background: var(--amber-bg); border-color: var(--amber-border); }
+  .chip-muted { color: var(--muted); background: var(--surface); }
+  .sub-block { margin-top: 14px; }
+  .sub-label {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .clock-list {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .clock-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: var(--elevated);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .clock-main {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .clock-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .clock-meta {
+    font-size: 11px;
+    color: var(--muted);
+    word-break: break-word;
+  }
+  .empty-row {
+    font-size: 12.5px;
+    color: var(--muted);
+    background: var(--elevated);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  details {
+    margin-top: 12px;
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    background: var(--elevated);
+  }
+  summary {
+    cursor: pointer;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink);
+    user-select: none;
+    list-style: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::before {
+    content: '+ ';
+    color: var(--muted);
+  }
+  details[open] summary::before {
+    content: '− ';
+  }
+  details pre {
+    margin: 0;
+    padding: 12px;
+    border-top: 1px solid var(--hairline);
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    word-break: break-all;
+    overflow-wrap: anywhere;
+    overflow-x: auto;
+    border-bottom-left-radius: 6px;
+    border-bottom-right-radius: 6px;
+  }
+  footer {
+    margin-top: 20px;
+    padding-top: 16px;
+    border-top: 1px solid var(--hairline);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .disclaimer {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.55;
+  }
+  .footer-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .proof-cta {
+    color: var(--ink);
+    text-decoration: none;
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 500;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface);
+    border-radius: 6px;
+    padding: 6px 12px;
+    display: inline-block;
+  }
+  .proof-cta:hover {
+    border-color: var(--emerald);
+  }
+  @media (max-width: 640px) {
+    .shell { padding: 18px 12px 32px; }
+    .card { padding: 14px; }
+    .banner { padding: 14px; }
+    .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .metric-value { font-size: 14.5px; }
+  }
+  @media print {
+    :root {
+      --canvas: #FFFFFF;
+      --surface: #FFFFFF;
+      --elevated: #F8FAFC;
+      --hairline: #CBD5E1;
+      --hairline-strong: #94A3B8;
+      --ink: #0F172A;
+      --muted: #475569;
+      --emerald: #047857;
+      --emerald-bg: #ECFDF5;
+      --emerald-border: #6EE7B7;
+      --amber: #B45309;
+      --amber-bg: #FFFBEB;
+      --amber-border: #FCD34D;
+      --crimson: #B91C1C;
+      --crimson-bg: #FEF2F2;
+      --crimson-border: #FCA5A5;
+    }
+    html, body { background: #FFFFFF; color: #0F172A; }
+    .shell { max-width: 100%; padding: 0; }
+    .proof-cta { display: none; }
+    details pre { max-height: none; }
+  }
 </style>
 </head>
 <body>
-<div class="box">
-  <h1>${safeTitle}</h1>
-  <p>Verdict: <strong>${escapeHtml(run.verdict)}</strong> | Pack: <strong>${escapeHtml(run.packId)}</strong> | Tree Size: ${escapeHtml(String(run.checkpoint.treeSize))}</p>
-  <pre>${safeSummary}</pre>
-  <small>${escapeHtml(CLEARING_DISCLAIMER)}</small>
-</div>
+<main class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"></path>
+        <path d="M9 12l2 2 4-4"></path>
+      </svg>
+      <span class="brand-name">Sentinel Gateway</span>
+      <span class="version-pill">v2.1</span>
+    </div>
+    <span class="ref-line" dir="ltr">RUN ${safeRunId}</span>
+  </header>
+
+  <section class="banner banner-${banner.tone}" aria-live="polite">
+    <p class="banner-kicker">Counterparty Verification Record · Zero-PII</p>
+    <h1 class="banner-title">${escapeHtml(banner.label)}</h1>
+    <p class="banner-sub">${escapeHtml(banner.sub)}</p>
+  </section>
+
+  <section class="card" aria-label="Evaluation Summary">
+    <h2 class="card-title">Exposure &amp; Verdict Summary</h2>
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">Amount</div>
+        <div class="metric-value">${safeAmount}</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Currency</div>
+        <div class="metric-value">${safeCurrency}</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Policy Pack</div>
+        <div class="metric-value mono">${safePack}</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Verdict</div>
+        <div class="metric-value mono">${safeVerdict}</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Tree Size</div>
+        <div class="metric-value mono">${safeTreeSize}</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">As-Of Date</div>
+        <div class="metric-value mono">${safeAsOf}</div>
+      </div>
+      <div class="metric metric-wide">
+        <div class="metric-label">Policy IR Hash (RFC 8785 JCS)</div>
+        <div class="hash-val" dir="ltr">${safePolicyHash}</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Cryptographic Proof">
+    <h2 class="card-title">RFC 8785 &amp; Merkle Transparency Proof</h2>
+    <div class="hash-grid">
+      <div class="hash-box">
+        <div class="metric-label">Merkle Root Hash (RFC 6962)</div>
+        <div class="hash-val" dir="ltr">${safeRootHash}</div>
+      </div>
+      <div class="hash-box">
+        <div class="metric-label">Leaf Hash (Index ${safeLeafIndex})</div>
+        <div class="hash-val" dir="ltr">${safeLeafHash}</div>
+      </div>
+    </div>
+    <div class="hash-meta-row" dir="ltr">
+      <span>Scheme: ${safeSigScheme}</span>
+      <span>Timestamp: ${safeCreatedAt}</span>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Citations and Statutory Clocks">
+    <h2 class="card-title">Citations &amp; Statutory Clocks</h2>
+    <div class="clock-list">
+      ${clocksHtml}
+    </div>
+    <ul class="finding-list">
+      ${findingsHtml}
+    </ul>
+    ${advisoriesHtml}
+    <details>
+      <summary>Inspect Redacted Payload (Zero-PII)</summary>
+      <pre dir="ltr">${safeRedactedJson}</pre>
+    </details>
+  </section>
+
+  <footer>
+    <p class="disclaimer">${safeDisclaimer}</p>
+    <div class="footer-row">
+      <span dir="ltr">Zero-PII Counterparty Surface · No External Scripts</span>
+      <a class="proof-cta" href="/">Audit Your Own Invoice Free</a>
+    </div>
+  </footer>
+</main>
 </body>
 </html>`;
 }
@@ -1045,7 +1706,7 @@ function respondWithShareableProof(c: ClearingContext, run: StoredRun) {
   const format = c.req.query('format')?.toLowerCase();
   const accept = (c.req.header('accept') ?? '').toLowerCase();
   if (format === 'html' || (!format && accept.includes('text/html') && !accept.includes('application/json'))) {
-    c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; connect-src 'none';");
+    c.header('Content-Security-Policy', PROOF_PAGE_CSP);
     return c.html(renderShareableProofHtml(run), 200);
   }
   return c.json({
@@ -1285,13 +1946,19 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
     const createdAt = new Date().toISOString();
     const notes = typeof body.notes === 'string' ? redactTextPii(body.notes.slice(0, 1000)) : undefined;
 
+    const storageLeadId = await toStorageUuid(leadId);
     const persistResult = await tryPersistSupabaseRow(c.env, 'recovery_leads', {
-      id: leadId,
+      id: storageLeadId,
       ...(tenantCheck.tenantId ? { tenant_id: tenantCheck.tenantId } : {}),
       email: email.trim().toLowerCase(),
       company,
-      exposure_usd: Math.round(exposureUsd * 100) / 100,
-      ...(notes ? { notes } : {}),
+      corridor: 'fmc541',
+      estimated_exposure_usd: Math.round(exposureUsd * 100) / 100,
+      source: 'web',
+      metadata: {
+        lead_id: leadId,
+        ...(notes ? { notes } : {}),
+      },
       created_at: createdAt,
     });
 
@@ -1619,9 +2286,8 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
 
   // 9. Zero-LLM-cost Shadow Policy Diff Replay
   router.post('/v1/runs/:id/replay', async (c) => {
-    const id = c.req.param('id');
-    const run = await loadRunById(c.env, id);
-    if (!run) {
+    const id = c.req.param('id').trim();
+    if (!SAFE_HANDLE_RE.test(id)) {
       return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
     }
 
@@ -1633,6 +2299,19 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
       }
     } catch {
       // Empty body replays against current pack & default asOfDate.
+    }
+
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c, body));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+
+    const run = await loadRunById(c.env, id);
+    if (!run) {
+      return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
+    }
+    if (tenantCheck.tenantId && run.tenantId && tenantCheck.tenantId !== run.tenantId) {
+      return c.json({ ok: false, error: 'Run not found for specified tenant_id' }, 404);
     }
 
     const targetPackId =
@@ -1683,10 +2362,22 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
 
   // 10. Standalone self-verifying offline HTML5 Evidence Certificate
   router.get('/v1/runs/:id/certificate.html', async (c) => {
-    const id = c.req.param('id');
+    const id = c.req.param('id').trim();
+    if (!SAFE_HANDLE_RE.test(id)) {
+      return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
+    }
+
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+
     const run = await loadRunById(c.env, id);
     if (!run) {
       return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
+    }
+    if (tenantCheck.tenantId && run.tenantId && tenantCheck.tenantId !== run.tenantId) {
+      return c.json({ ok: false, error: 'Run not found for specified tenant_id' }, 404);
     }
 
     const html = generateOfflineCertificateHtml({
@@ -1710,15 +2401,19 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
 
   // 11. Full JSON evidence export
   router.get('/v1/runs/:id/export', async (c) => {
-    const id = c.req.param('id');
-    const run = await loadRunById(c.env, id);
-    if (!run) {
+    const id = c.req.param('id').trim();
+    if (!SAFE_HANDLE_RE.test(id)) {
       return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
     }
 
-    const tenantCheck = validateOptionalTenantId(c.req.query('tenant_id'));
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c));
     if (!tenantCheck.ok) {
       return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+
+    const run = await loadRunById(c.env, id);
+    if (!run) {
+      return c.json({ ok: false, error: `Run "${id}" not found` }, 404);
     }
     if (tenantCheck.tenantId && run.tenantId && tenantCheck.tenantId !== run.tenantId) {
       return c.json({ ok: false, error: 'Run not found for specified tenant_id' }, 404);

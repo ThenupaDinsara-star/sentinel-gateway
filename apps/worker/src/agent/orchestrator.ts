@@ -1160,6 +1160,8 @@ export async function resumeAgentTask(
   return { ok: true, task: resumed };
 }
 
+const SAFE_AGENT_TASK_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
 /**
  * Hono sub-router mounting `/v1/agent/run`, `/v1/agent/runs/:id/resume`, and `/v1/agent/runs/:id`.
  */
@@ -1169,7 +1171,11 @@ export function createAgentRouter() {
   router.post('/v1/agent/run', async (c) => {
     let body: AgentRunInput & { stream?: boolean };
     try {
-      body = (await c.req.json()) as AgentRunInput & { stream?: boolean };
+      const parsed = await c.req.json();
+      if (!isRecord(parsed)) {
+        return c.json({ ok: false, error: 'Request body must be a JSON object.' }, 400);
+      }
+      body = parsed as AgentRunInput & { stream?: boolean };
     } catch {
       return c.json({ ok: false, error: 'Invalid JSON request body.' }, 400);
     }
@@ -1188,12 +1194,28 @@ export function createAgentRouter() {
   });
 
   router.post('/v1/agent/runs/:id/resume', async (c) => {
-    const id = c.req.param('id');
+    const id = c.req.param('id').trim();
+    if (!SAFE_AGENT_TASK_ID_RE.test(id)) {
+      return c.json({ ok: false, error: 'Invalid agent task ID format.' }, 404);
+    }
     let body: Partial<AgentRunInput>;
     try {
-      body = (await c.req.json()) as Partial<AgentRunInput>;
+      const parsed = await c.req.json();
+      if (!isRecord(parsed)) {
+        return c.json({ ok: false, error: 'Request body must be a JSON object.' }, 400);
+      }
+      body = parsed as Partial<AgentRunInput>;
     } catch {
       return c.json({ ok: false, error: 'Invalid JSON request body.' }, 400);
+    }
+
+    const headerOrQueryTenant =
+      c.req.query('tenantId') ??
+      c.req.query('tenant_id') ??
+      c.req.header('X-Tenant-Id') ??
+      undefined;
+    if (!body.tenantId && !body.tenant_id && headerOrQueryTenant) {
+      body = { ...body, tenantId: headerOrQueryTenant };
     }
 
     const res = await resumeAgentTask(id, body, c.env);
@@ -1204,7 +1226,10 @@ export function createAgentRouter() {
   });
 
   router.get('/v1/agent/runs/:id', async (c) => {
-    const id = c.req.param('id');
+    const id = c.req.param('id').trim();
+    if (!SAFE_AGENT_TASK_ID_RE.test(id)) {
+      return c.json({ ok: false, error: 'Invalid agent task ID format.' }, 404);
+    }
     const tenantId =
       c.req.query('tenantId') ??
       c.req.query('tenant_id') ??

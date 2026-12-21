@@ -24,6 +24,7 @@ import {
   Card,
   CardHeader,
   CodeBlock,
+  Disclosure,
   HashChip,
   verdictTone,
 } from '../components/ui';
@@ -103,7 +104,7 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
     setApprovalMsg(null);
     const res = await postJson<Record<string, unknown>>(
       `/v1/approvals/${encodeURIComponent(id)}/decide`,
-      { action, decidedBy: 'workbench-operator', note: `Decision via Sentinel Workbench` },
+      { action, decidedBy: 'workbench-operator', note: 'Decision via Sentinel Workbench' },
       { 'Idempotency-Key': randomIdempotencyKey() }
     );
     if (res.data?.persisted === false || (res.error && res.error.includes('23502'))) {
@@ -180,7 +181,10 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
           document: SYNTHETIC_PINT_AE_VALID,
           minConfidence: 0.8799,
         });
-        const ok = res.data?.status === 'HUMAN_REVIEW_REQUIRED' && res.data?.kill_switch_triggered === true && res.data?.ubl_xml === null;
+        const ok =
+          res.data?.status === 'HUMAN_REVIEW_REQUIRED' &&
+          res.data?.kill_switch_triggered === true &&
+          res.data?.ubl_xml === null;
         out.push({
           id: p.id,
           name: p.name,
@@ -334,9 +338,9 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
   const passedCount = arenaResults.filter((r) => r.passed).length;
 
   return (
-    <div className="space-y-4">
-      {/* Sub-navigation tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-border pb-3">
+    <div className="space-y-6">
+      {/* Sub-navigation segmented bar */}
+      <div className="inline-flex flex-wrap gap-1 p-1 rounded-lg bg-surface border border-border">
         {[
           { id: 'hitl' as LabTab, label: t.approvalQueueTitle, icon: <UserCheck className="w-3.5 h-3.5" strokeWidth={1.5} /> },
           { id: 'arena' as LabTab, label: 'Red-Team Arena', icon: <Swords className="w-3.5 h-3.5" strokeWidth={1.5} /> },
@@ -347,10 +351,10 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-xs font-medium transition-colors ${
+            className={`ease-sentinel inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
               tab === item.id
-                ? 'bg-elevated border-info/60 text-fg'
-                : 'bg-surface border-border text-fg-muted hover:text-fg'
+                ? 'bg-elevated text-fg shadow-card'
+                : 'text-fg-muted hover:text-fg'
             }`}
           >
             {item.icon}
@@ -364,18 +368,19 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
         <Card>
           <CardHeader
             title={t.approvalQueueTitle}
-            subtitle="GET /v1/approvals · POST /v1/approvals/:id/decide with Idempotency-Key"
+            subtitle="Escalated low-confidence cases (C < 0.88) signed with idempotent operator decisions"
             action={
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={approvalStatusFilter}
                   onChange={(e) => setApprovalStatusFilter(e.target.value)}
-                  className="px-2 py-1 text-xs rounded bg-bg border border-border text-fg"
+                  aria-label="Filter approval status"
+                  className="px-2.5 py-1.5 text-xs rounded-md bg-bg border border-border text-fg"
                 >
-                  <option value="PENDING">PENDING</option>
-                  <option value="APPROVED">APPROVED</option>
-                  <option value="REJECTED">REJECTED</option>
-                  <option value="ALL">ALL</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="ALL">All</option>
                 </select>
                 <Button size="xs" variant="secondary" onClick={loadApprovals} disabled={approvalLoading}>
                   <RefreshCw className="w-3 h-3" strokeWidth={1.5} />
@@ -384,15 +389,15 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
               </div>
             }
           />
-          <div className="p-4 space-y-3">
+          <div className="p-5 space-y-3">
             {approvalMsg ? (
               <div
-                className={`px-3 py-2 rounded-md border text-xs flex items-center gap-2 ${
+                className={`px-4 py-2.5 rounded-md text-xs flex items-center gap-2 ${
                   approvalMsg.tone === 'pass'
-                    ? 'border-pass/40 bg-pass/10 text-pass'
+                    ? 'bg-pass/10 text-pass'
                     : approvalMsg.tone === 'hold'
-                      ? 'border-hold/40 bg-hold/10 text-hold'
-                      : 'border-block/40 bg-block/10 text-block'
+                      ? 'bg-hold/10 text-hold'
+                      : 'bg-block/10 text-block'
                 }`}
               >
                 <AlertTriangle className="w-4 h-4 shrink-0" strokeWidth={1.5} />
@@ -401,19 +406,20 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
             ) : null}
 
             {approvals.length === 0 ? (
-              <div className="py-10 text-center border border-dashed border-border-strong rounded-md text-xs text-fg-dim">
-                No {approvalStatusFilter.toLowerCase()} approvals returned. Trigger a <span className="ltr-pin font-mono">C &lt; 0.88</span> scan when Supabase is bound to populate this queue.
+              <div className="py-12 text-center rounded-lg bg-elevated/40 text-xs text-fg-dim">
+                No {approvalStatusFilter.toLowerCase()} approvals returned. Trigger a{' '}
+                <span className="ltr-pin font-mono text-fg-muted">C &lt; 0.88</span> scan when Supabase is bound to populate this queue.
               </div>
             ) : (
               <div className="space-y-2.5">
                 {approvals.map((row) => (
                   <div
                     key={row.id}
-                    className="p-3 rounded-md border border-border bg-bg flex flex-wrap items-center justify-between gap-3"
+                    className="p-4 rounded-md bg-elevated/60 flex flex-wrap items-center justify-between gap-3"
                   >
-                    <div className="space-y-1 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={verdictTone(row.status)}>{row.status || 'PENDING'}</Badge>
+                        <Badge tone={verdictTone(row.status)} mono>{row.status || 'PENDING'}</Badge>
                         <span className="ltr-pin text-xs font-mono font-semibold text-fg">
                           {row.invoice_number || row.id}
                         </span>
@@ -421,11 +427,11 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                           C = {Number(row.min_confidence ?? 0).toFixed(3)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-fg-muted">{row.reason}</p>
+                      <p className="text-xs text-fg-muted">{row.reason}</p>
                       {row.sha256_manifest ? <HashChip label="manifest" value={row.sha256_manifest} /> : null}
                     </div>
                     {row.status === 'PENDING' ? (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <Button size="xs" variant="pass" onClick={() => decide(row.id, 'APPROVE')}>
                           {t.approve}
                         </Button>
@@ -444,36 +450,37 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
 
       {/* TAB 2: Live Red-Team Arena */}
       {tab === 'arena' ? (
-        <Card>
+        <Card className="overflow-hidden">
+          {arenaRunning ? <div className="progress-beam" /> : null}
           <CardHeader
-            title="Live Adversarial Red-Team Arena"
-            subtitle="Fires 8 real HTTP probes against /v1/validate and /mcp checking firewall, kill-switch boundaries & MCP contract"
+            title="Live adversarial red-team arena"
+            subtitle="Fires 8 live HTTP probes validating prompt-injection defense, C = 0.88 boundary enforcement, and stateless MCP rejection"
             icon={<Swords className="w-4 h-4" strokeWidth={1.5} />}
             action={
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {arenaResults.length > 0 ? (
                   <Badge tone={passedCount === arenaResults.length ? 'pass' : 'block'}>
                     {passedCount} / {arenaResults.length} Defended
                   </Badge>
                 ) : null}
-                <Button size="xs" variant="primary" onClick={runArenaSuite} disabled={arenaRunning}>
-                  <Play className="w-3 h-3" strokeWidth={1.5} />
+                <Button size="xs" variant="emerald" onClick={runArenaSuite} disabled={arenaRunning}>
+                  <Play className="w-3 h-3" strokeWidth={1.75} />
                   {arenaRunning ? 'Running Probes...' : 'Fire All 8 Probes'}
                 </Button>
               </div>
             }
           />
-          <div className="p-4">
-            <div className="border border-border rounded-md overflow-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-elevated border-b border-border text-[10px] font-mono uppercase text-fg-dim">
+          <div className="p-5">
+            <div className="rounded-lg overflow-x-auto border border-border">
+              <table className="w-full text-xs min-w-[680px]">
+                <thead className="bg-elevated border-b border-border text-[11px] font-medium text-fg-dim">
                   <tr>
-                    <th className="px-3 py-2 text-start">ID</th>
-                    <th className="px-3 py-2 text-start">Probe</th>
-                    <th className="px-3 py-2 text-start">Target</th>
-                    <th className="px-3 py-2 text-start">Result</th>
-                    <th className="px-3 py-2 text-start">Observed</th>
-                    <th className="px-3 py-2 text-end">Latency</th>
+                    <th className="px-4 py-2.5 text-start">ID</th>
+                    <th className="px-4 py-2.5 text-start">Probe</th>
+                    <th className="px-4 py-2.5 text-start">Target</th>
+                    <th className="px-4 py-2.5 text-start">Result</th>
+                    <th className="px-4 py-2.5 text-start">Observed</th>
+                    <th className="px-4 py-2.5 text-end">Latency</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -481,33 +488,33 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                     const r = arenaResults.find((x) => x.id === p.id);
                     return (
                       <tr key={p.id} className="hover:bg-elevated/40">
-                        <td className="px-3 py-2 ltr-pin font-mono text-fg-muted">{p.id}</td>
-                        <td className="px-3 py-2">
+                        <td className="px-4 py-2.5 ltr-pin font-mono text-fg-muted">{p.id}</td>
+                        <td className="px-4 py-2.5">
                           <div className="font-medium text-fg">{p.name}</div>
-                          <div className="text-[10px] text-fg-dim">{p.description}</div>
+                          <div className="text-[11px] text-fg-dim">{p.description}</div>
                         </td>
-                        <td className="px-3 py-2 ltr-pin font-mono text-info">{p.target}</td>
-                        <td className="px-3 py-2">
+                        <td className="px-4 py-2.5 ltr-pin font-mono text-info">{p.target}</td>
+                        <td className="px-4 py-2.5">
                           {r ? (
-                            <Badge tone={r.passed ? 'pass' : 'block'}>
+                            <Badge tone={r.passed ? 'pass' : 'block'} mono>
                               {r.passed ? (
                                 <>
-                                  <CheckCircle2 className="w-3 h-3" strokeWidth={1.5} /> DEFENDED
+                                  <CheckCircle2 className="w-3 h-3" strokeWidth={1.6} /> DEFENDED
                                 </>
                               ) : (
                                 <>
-                                  <XCircle className="w-3 h-3" strokeWidth={1.5} /> CHECK
+                                  <XCircle className="w-3 h-3" strokeWidth={1.6} /> CHECK
                                 </>
                               )}
                             </Badge>
                           ) : (
-                            <Badge tone="neutral">READY</Badge>
+                            <Badge tone="neutral">Ready</Badge>
                           )}
                         </td>
-                        <td className="px-3 py-2 ltr-pin font-mono text-[11px] text-fg-muted">
+                        <td className="px-4 py-2.5 ltr-pin font-mono text-[11px] text-fg-muted">
                           {r ? r.summary : p.expectation}
                         </td>
-                        <td className="px-3 py-2 ltr-pin text-end font-mono tabular-nums text-fg-dim">
+                        <td className="px-4 py-2.5 ltr-pin text-end font-mono tabular-nums text-fg-dim">
                           {r ? `${r.elapsedMs.toFixed(1)} ms` : '--'}
                         </td>
                       </tr>
@@ -520,17 +527,17 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
         </Card>
       ) : null}
 
-      {/* TAB 3: MCP 2026-07-28 Playground */}
+      {/* TAB 3: MCP 2026-07-28 Lab */}
       {tab === 'mcp' ? (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <Card className="xl:col-span-7">
             <CardHeader
-              title="Stateless MCP 2026-07-28 Playground (POST /mcp)"
-              subtitle="Tests server/discover, tools/call, header mismatch (-32020), MRTR, and HTTP 402 headers"
-              action={mcpStatus !== null ? <Badge tone={mcpStatus < 400 ? 'pass' : 'hold'}>HTTP {mcpStatus}</Badge> : null}
+              title="Stateless MCP 2026-07-28 lab"
+              subtitle="Test server/discover, tools/call, header mismatch (-32020), and sandboxed clearing receipts"
+              action={mcpStatus !== null ? <Badge tone={mcpStatus < 400 ? 'pass' : 'hold'} mono>HTTP {mcpStatus}</Badge> : null}
             />
-            <div className="p-4 space-y-3">
-              <div className="flex flex-wrap gap-1.5">
+            <div className="p-5 space-y-4">
+              <div className="flex flex-wrap gap-2">
                 <Button size="xs" variant="secondary" onClick={() => callMcp('server/discover', 'server/discover')}>
                   server/discover
                 </Button>
@@ -559,7 +566,7 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                     })
                   }
                 >
-                  Trigger MRTR (C=0.75)
+                  Trigger Hold (C=0.75)
                 </Button>
                 <Button
                   size="xs"
@@ -570,7 +577,7 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                 </Button>
                 <Button
                   size="xs"
-                  variant="primary"
+                  variant="emerald"
                   onClick={() =>
                     callMcp('resources/read', 'resources/read', { uri: 'ui://sentinel/clearing-receipt' })
                   }
@@ -579,28 +586,26 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                 </Button>
               </div>
 
-              {Object.keys(mcpHeaders).length > 0 ? (
-                <CodeBlock
-                  label="Response & HTTP 402 / Protocol Headers"
-                  code={JSON.stringify(mcpHeaders, null, 2)}
-                  maxHeight="140px"
-                />
-              ) : null}
-
               <CodeBlock
-                label="JSON-RPC 2.0 Response"
-                code={JSON.stringify(mcpResponse ?? { hint: 'Click any stateless MCP operation above.' }, null, 2)}
+                label="JSON-RPC 2.0 response"
+                code={JSON.stringify(mcpResponse ?? { hint: 'Select any stateless MCP operation above.' }, null, 2)}
                 maxHeight="300px"
               />
             </div>
+
+            {Object.keys(mcpHeaders).length > 0 ? (
+              <Disclosure label="Inspect Response & Protocol Headers">
+                <CodeBlock code={JSON.stringify(mcpHeaders, null, 2)} maxHeight="160px" />
+              </Disclosure>
+            ) : null}
           </Card>
 
           <Card className="xl:col-span-5">
             <CardHeader
-              title="Sandboxed Clearing Receipt Preview"
-              subtitle="ui://sentinel/clearing-receipt (sandbox='allow-scripts', connect-src none)"
+              title="Sandboxed clearing receipt preview"
+              subtitle="ui://sentinel/clearing-receipt (sandbox='allow-scripts')"
             />
-            <div className="p-4">
+            <div className="p-5">
               {receiptHtml ? (
                 <iframe
                   title="MCP Clearing Receipt"
@@ -609,9 +614,10 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                   className="w-full h-80 rounded-md border border-border bg-bg"
                 />
               ) : (
-                <div className="h-80 flex flex-col items-center justify-center text-center border border-dashed border-border-strong rounded-md p-6 text-xs text-fg-dim">
+                <div className="h-80 flex flex-col items-center justify-center text-center rounded-lg bg-elevated/40 p-6 text-xs text-fg-dim">
                   <ShieldAlert className="w-5 h-5 mb-2 text-fg-dim" strokeWidth={1.5} />
-                  Click <strong className="text-fg mt-1">Load Receipt Resource</strong> to fetch and render <span className="ltr-pin font-mono mt-1">ui://sentinel/clearing-receipt</span> inside a strict sandboxed iframe.
+                  Click <strong className="text-fg mt-1">Load Receipt Resource</strong> to render{' '}
+                  <span className="ltr-pin font-mono mt-1">ui://sentinel/clearing-receipt</span> inside a sandboxed iframe.
                 </div>
               )}
             </div>
@@ -621,10 +627,10 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
 
       {/* TAB 4: A2A v1.0 Inspector */}
       {tab === 'a2a' ? (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           <Card>
             <CardHeader
-              title="Agent Card Discovery"
+              title="Agent Card discovery"
               subtitle="GET /.well-known/agent-card.json (RFC 8785 JCS canonicalized)"
               action={
                 <Button size="xs" variant="primary" onClick={fetchAgentCard}>
@@ -632,10 +638,10 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                 </Button>
               }
             />
-            <div className="p-4">
+            <div className="p-5">
               <CodeBlock
                 label="/.well-known/agent-card.json"
-                code={JSON.stringify(agentCard ?? { hint: 'Click Fetch Agent Card to inspect live discovery card.' }, null, 2)}
+                code={JSON.stringify(agentCard ?? { hint: 'Click Fetch Agent Card to inspect the live discovery card.' }, null, 2)}
                 maxHeight="360px"
               />
             </div>
@@ -643,29 +649,29 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
 
           <Card>
             <CardHeader
-              title="A2A v1.0 JSON-RPC Task Dispatch (POST /a2a)"
-              subtitle="Runs live SendMessage and GetTask against East-West A2A router"
+              title="A2A v1.0 JSON-RPC dispatch"
+              subtitle="Execute SendMessage and GetTask against the East-West A2A router"
               action={
-                <Button size="xs" variant="primary" onClick={a2aSendMessage}>
+                <Button size="xs" variant="emerald" onClick={a2aSendMessage}>
                   SendMessage
                 </Button>
               }
             />
-            <div className="p-4 space-y-3">
-              <div className="flex gap-2">
+            <div className="p-5 space-y-3">
+              <div className="flex flex-wrap gap-2">
                 <input
                   type="text"
                   value={a2aTaskId}
                   onChange={(e) => setA2aTaskId(e.target.value)}
-                  placeholder="Task ID (populated automatically on SendMessage)"
-                  className="ltr-pin flex-1 px-2.5 py-1.5 text-xs font-mono rounded-md bg-bg border border-border text-fg"
+                  placeholder="Task ID (auto-filled on SendMessage)"
+                  className="ltr-pin flex-1 min-w-[180px] px-3 py-1.5 text-xs font-mono rounded-md bg-bg border border-border text-fg"
                 />
                 <Button size="xs" variant="secondary" onClick={a2aGetTask}>
                   GetTask
                 </Button>
               </div>
               <CodeBlock
-                label="A2A JSON-RPC Response"
+                label="A2A JSON-RPC response"
                 code={JSON.stringify(a2aResp ?? { hint: 'Dispatch SendMessage to start an autonomous A2A task.' }, null, 2)}
                 maxHeight="300px"
               />

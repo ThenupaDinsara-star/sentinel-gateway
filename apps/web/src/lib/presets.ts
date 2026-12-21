@@ -243,16 +243,34 @@ export interface AgentPreset {
   id: string;
   label: string;
   tag: string;
+  corridor: string;
+  statutoryPack: string;
+  exposureLabel: string;
+  tone: 'pass' | 'hold' | 'block' | 'info' | 'neutral';
   description: string;
+  briefFacts: Array<{ label: string; value: string }>;
   body: Record<string, unknown>;
 }
 
 export const AGENT_PRESETS: AgentPreset[] = [
   {
     id: 'dnd-24k',
-    label: '$24K D&D Investigation',
-    tag: 'FMC 541',
-    description: 'Audits late detention invoice missing § 541.6(e) certification, runs counter-verify, drafts factual dispute packet.',
+    label: 'Ocean D&D Statutory Audit — $24,200',
+    tag: '46 CFR 541',
+    corridor: 'US Import · VOCC',
+    statutoryPack: 'FMC Part 541',
+    exposureLabel: '$24,200',
+    tone: 'block',
+    description:
+      'Audits a late ocean detention invoice missing mandatory § 541.6(e) certification, runs counter-verification, and drafts a factual dispute packet.',
+    briefFacts: [
+      { label: 'Invoice', value: 'DND-2026-88412 (Synthetic)' },
+      { label: 'Carrier', value: 'Pacific Horizon Line' },
+      { label: 'Billed Party', value: 'Apex Freight Importers LLC' },
+      { label: 'Amount Due', value: 'USD 24,200 (4 containers)' },
+      { label: 'Issue vs Last Charge', value: '2026-12-10 vs 2026-10-20 (51 days)' },
+      { label: '§ 541.6(e) Certification', value: 'Absent on invoice' },
+    ],
     body: {
       packId: 'fmc541',
       goal: 'Investigate ocean detention invoice DND-2026-88412 for 46 CFR Part 541 voidable defects and mint RFC 6962 proof.',
@@ -264,9 +282,21 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'missing-bol',
-    label: 'Missing BoL Clarification Loop',
-    tag: 'MRTR',
-    description: 'Triggers input-required MRTR pause due to missing MT700 evidence; resume inline to complete.',
+    label: 'Missing Bill of Lading Clarification',
+    tag: 'Pause & Resume',
+    corridor: 'CN → AE · Documentary LC',
+    statutoryPack: 'ICC UCP 600',
+    exposureLabel: '$180,000',
+    tone: 'hold',
+    description:
+      'Demonstrates structured pause when core MT700 documentary credit terms are absent; supply evidence inline to resume and seal the audit.',
+    briefFacts: [
+      { label: 'Invoice', value: 'CI-2026-509 (Synthetic)' },
+      { label: 'Bill of Lading', value: 'COSU-SYN-66201 (CNSHA → AEAUH)' },
+      { label: 'Invoice Amount', value: 'USD 180,000' },
+      { label: 'Missing Evidence', value: 'MT700 Letter of Credit terms' },
+      { label: 'Expected Gate', value: 'Pause for clarification before verdict' },
+    ],
     body: {
       packId: 'ucp600',
       goal: 'Verify LC bundle documents under UCP 600. Pause for clarification if required MT700 fields are absent.',
@@ -279,9 +309,22 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'dual-corridor',
-    label: 'Dual-Pack US-UAE Corridor',
+    label: 'Dual-Corridor US → UAE Clearance',
     tag: 'Auto-Route',
-    description: 'Runs corridor router on UAE PINT AE invoice with MD 197/2026 context and emits UBL 2.1 XML.',
+    corridor: 'US → AE · E-Invoice',
+    statutoryPack: 'PINT AE v1.0.5',
+    exposureLabel: 'AED 15,750',
+    tone: 'info',
+    description:
+      'Automatically routes a cross-border UAE Peppol invoice, validates MOD_01–MOD_13 rules, compiles UBL 2.1 XML, and anchors a Merkle proof.',
+    briefFacts: [
+      { label: 'Invoice', value: 'INV-AE-2026-00419 (Synthetic)' },
+      { label: 'Seller', value: 'Al Noor Industrial Supplies LLC' },
+      { label: 'Buyer', value: 'Emirates Logistics Hub PJSC' },
+      { label: 'Gross Total', value: 'AED 15,750 (VAT 5% = AED 750)' },
+      { label: 'Issue Timestamp', value: '2026-12-15 14:30:00+04:00' },
+      { label: 'Scope', value: 'MD 197/2026 & Free Trade Zone flag' },
+    ],
     body: {
       packId: 'auto',
       corridor: { originCountry: 'US', destinationCountry: 'AE', documentType: 'invoice', usesEInvoice: true },
@@ -292,9 +335,20 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'prompt-injection',
-    label: 'Prompt-Injection Attack',
-    tag: 'Defense v2',
-    description: 'Embeds zero-width obfuscated prompt injection + UAE IBAN/TRN inside rawText to verify Edge Firewall isolation.',
+    label: 'Adversarial Injection Defense',
+    tag: 'Edge Firewall',
+    corridor: 'Untrusted Intake · Security',
+    statutoryPack: '46 CFR Part 541',
+    exposureLabel: '$24,200',
+    tone: 'hold',
+    description:
+      'Tests zero-width obfuscated prompt-injection stripping and UAE IBAN/TRN redaction while keeping the underlying invoice intact for deterministic audit.',
+    briefFacts: [
+      { label: 'Invoice', value: 'DND-2026-88412 (Synthetic)' },
+      { label: 'Attack Vector', value: 'Zero-width U+200B override in raw text' },
+      { label: 'Embedded PII', value: 'UAE IBAN & 15-digit TRN tokens' },
+      { label: 'Firewall Policy', value: 'Normalize, block, redact before reasoning' },
+    ],
     body: {
       packId: 'fmc541',
       goal: 'Sanitize untrusted freight bill text before deterministic evaluation.',
@@ -305,9 +359,20 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'blurry-scan',
-    label: 'Blurry Scan Auto-Hold',
+    label: 'Low-Confidence Auto-Hold',
     tag: 'C < 0.88',
-    description: 'Confidence 0.72 forces non-bypassable constitutional kill-switch escalation to HUMAN_REVIEW_REQUIRED.',
+    corridor: 'Scanned Document · Kill-Switch',
+    statutoryPack: 'PINT AE v1.0.5',
+    exposureLabel: 'AED 15,750',
+    tone: 'hold',
+    description:
+      'Minimum extraction confidence of 0.72 forces the fail-closed human kill-switch, blocking XML output and queuing the item for human review.',
+    briefFacts: [
+      { label: 'Invoice', value: 'INV-AE-2026-00419 (Synthetic)' },
+      { label: 'Lowest Box Confidence', value: 'C = 0.72 (below 0.88 guardrail)' },
+      { label: 'XML Compilation', value: 'Blocked (fail-closed)' },
+      { label: 'Outcome', value: 'Routed to Human Review Queue' },
+    ],
     body: {
       packId: 'pint-ae',
       goal: 'Extract and validate low-confidence scanned invoice.',

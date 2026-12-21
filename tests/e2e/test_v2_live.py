@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Repeatable headless Chromium Playwright + Live API E2E suite for Sentinel Gateway v2.0.0-final.
+"""Repeatable headless Chromium Playwright + Live API E2E suite for Sentinel Gateway v2.1.0-final.
 
 Usage:
     BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_v2_live.py
 
 Covers:
-  - All 7 React workspaces clickable & rendering cleanly (desktop 1440x900)
-  - Mobile 390x844 clearing desk layout
-  - English -> Arabic RTL toggle (`dir="rtl"` with technical blocks pinned `dir="ltr"`)
-  - Light/Dark theme switch & Cmd/Ctrl+K command palette
+  - All 7 React workspaces clickable & rendering cleanly (desktop 1440x900, default: Autonomous Agent)
+  - Zero truncation on all 5 Autonomous Agent scenario card titles
+  - Mobile 390x844 layout with zero horizontal page overflow
+  - English -> Arabic RTL toggle (`dir="rtl"` with `.ltr-pin` computed `direction: ltr`)
+  - Light/Dark theme switch (plus `v2-13-light-mode.png` on Autonomous Agent) & Cmd/Ctrl+K command palette
   - Standalone `/embed` widget route
+  - Branded shareable proof HTML (`GET /r/:token` or `/verify/:id`) with strict CSP & zero inline handlers
   - Offline evidence certificate verification (`context.set_offline(True)` + inline Web Crypto)
   - Zero `force=True` clicks; captures every `console.error` and `pageerror`
   - Live API probes with real HTTP status codes, latencies, and `Server-Timing` headers
@@ -231,6 +233,8 @@ def run_api_probes(rec: Recorder) -> dict[str, Any]:
         f"HTTP {r['status']} mode={rj.get('mode')} locked={rj.get('locked_defect_count')} run_id={rj.get('run_id')}",
     )
     ctx["run_id"] = rj.get("run_id")
+    ctx["share_token"] = rj.get("share_token")
+    ctx["share_url"] = rj.get("share_url")
     ctx["merkle_proof"] = rj.get("merkle_proof")
     ctx["merkle_root"] = rj.get("merkle_root")
     ctx["manifest_payload"] = rj.get("leaf_payload") or rj.get("manifest_payload") or rj.get("canonical_leaf")
@@ -246,6 +250,8 @@ def run_api_probes(rec: Recorder) -> dict[str, Any]:
     )
     if rj_full.get("run_id"):
         ctx["run_id"] = rj_full["run_id"]
+        ctx["share_token"] = rj_full.get("share_token") or ctx.get("share_token")
+        ctx["share_url"] = rj_full.get("share_url") or ctx.get("share_url")
         ctx["full_run"] = rj_full
 
     # 5. /v1/clear/auto
@@ -522,6 +528,48 @@ def run_api_probes(rec: Recorder) -> dict[str, Any]:
             f"GET HTTP {r_cert['status']} (source={ctx.get('cert_source', 'none')})",
         )
 
+    # 19b. Branded shareable proof HTML (GET /r/:token or fallback /verify/:id)
+    proof_candidates: list[str] = []
+    if ctx.get("share_token"):
+        proof_candidates.append(f"/r/{ctx['share_token']}")
+    if ctx.get("run_id"):
+        proof_candidates.append(f"/verify/{ctx['run_id']}")
+    r_proof: dict[str, Any] = {"status": 0, "latency_ms": 0.0, "server_timing": None, "headers": {}, "text": ""}
+    chosen_proof_path = ""
+    for candidate in proof_candidates:
+        r_try = http_json("GET", candidate, headers={"Accept": "text/html"})
+        rec.probe(f"GET {candidate} (Accept: text/html)", r_try, "200")
+        r_proof = r_try
+        chosen_proof_path = candidate
+        if r_try["status"] == 200:
+            break
+    proof_html = r_proof.get("text") or ""
+    proof_csp = ""
+    for hk, hv in (r_proof.get("headers") or {}).items():
+        if hk.lower() == "content-security-policy":
+            proof_csp = str(hv)
+            break
+    has_strict_csp = "default-src 'none'" in proof_csp and "connect-src 'none'" in proof_csp
+    has_brand = "Sentinel Gateway" in proof_html and ">v2.1<" in proof_html
+    has_banner = 'class="banner ' in proof_html and "Counterparty Verification Record" in proof_html
+    has_cta = "Audit Your Own Invoice Free" in proof_html
+    has_inline_onclick = bool(re.search(r"\bonclick\s*=", proof_html, re.IGNORECASE))
+    proof_ok = (
+        r_proof["status"] == 200
+        and has_strict_csp
+        and has_brand
+        and has_banner
+        and has_cta
+        and not has_inline_onclick
+    )
+    if proof_ok:
+        ctx["branded_proof_url"] = f"{BASE_URL}{chosen_proof_path}"
+    rec.check(
+        "api.branded_proof_html",
+        proof_ok,
+        f"path={chosen_proof_path or 'none'} HTTP {r_proof['status']} csp={has_strict_csp} brand={has_brand} banner={has_banner} cta={has_cta} onclick={has_inline_onclick}",
+    )
+
     # 20. /v1/validate PASS (live Supabase compliance_passports probe)
     val_doc = copy.deepcopy(VALID_PINT_AE_DOC)
     val_doc["invoiceNumber"] = f"INV-V2-LIVE-{int(time.time())}"
@@ -554,7 +602,7 @@ def run_api_probes(rec: Recorder) -> dict[str, Any]:
     matching = [it for it in q_items if it.get("invoice_number") == hold_inv]
     if matching and matching[0].get("id"):
         aid = matching[0]["id"]
-        r_dec = http_json("POST", f"/v1/approvals/{aid}/decide", {"action": "APPROVE", "note": "v2.0.0-final automated E2E", "decidedBy": "qa-verifier"})
+        r_dec = http_json("POST", f"/v1/approvals/{aid}/decide", {"action": "APPROVE", "note": "v2.1.0-final automated E2E", "decidedBy": "qa-verifier"})
         rec.probe("POST /v1/approvals/:id/decide", r_dec, "200")
         rec.check(
             "api.approvals_roundtrip",
@@ -598,7 +646,7 @@ def run_api_probes(rec: Recorder) -> dict[str, Any]:
 
 
 def run_ui_suite(rec: Recorder, ctx: dict[str, Any]) -> None:
-    print("\n=== Playwright UI Suite (v2.0.0 7-Workspace Workbench) ===", flush=True)
+    print("\n=== Playwright UI Suite (v2.1.0-final 7-Workspace Workbench) ===", flush=True)
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width": 1440, "height": 900}, user_agent=USER_AGENT)
@@ -611,52 +659,116 @@ def run_ui_suite(rec: Recorder, ctx: dict[str, Any]) -> None:
             lambda msg: rec.console_errors.append(msg.text) if msg.type == "error" else None,
         )
 
-        # Load app
+        # Load app (default route / is now Autonomous Agent)
         page.goto(BASE_URL, wait_until="networkidle")
         page.wait_for_timeout(800)
         rec.check("ui.boot", "Sentinel Gateway" in page.content(), f"title={page.title()}")
 
-        # Workspace 2: Clearing Desk (default)
-        page.get_by_role("button", name="FMC 541 & Clearing Desk").click()
-        page.wait_for_timeout(500)
-        rec.snap(page, "v2-02-clearing-desk.png")
-        rec.check("ui.ws_clearing", page.locator("header h1").inner_text() == "FMC 541 & Clearing Desk", page.locator("header h1").inner_text())
-
-        # Workspace 1: Agent Mission Control
-        page.get_by_role("button", name="Agent Mission Control").click()
+        # Workspace 1: Autonomous Agent (default landing view on /)
+        page.get_by_role("button", name="Autonomous Agent").click()
         page.wait_for_timeout(500)
         rec.snap(page, "v2-01-mission-control.png")
-        rec.check("ui.ws_mission", page.locator("header h1").inner_text() == "Agent Mission Control", page.locator("header h1").inner_text())
+        rec.check(
+            "ui.ws_mission",
+            page.locator("header h1").inner_text() == "Autonomous Agent",
+            page.locator("header h1").inner_text(),
+        )
 
-        # Workspace 3: Vision Evidence Extractor
-        page.get_by_role("button", name="Vision Evidence Extractor").click()
+        # New Check 1: Zero truncation on all 5 Autonomous Agent scenario card titles at 1440x900
+        trunc_report = page.evaluate(
+            """() => {
+                const section = document.querySelector('section[aria-label="Synthetic case scenarios"]');
+                if (!section) return { count: 0, truncated: ['MISSING_SECTION'] };
+                const cards = Array.from(section.querySelectorAll('button[aria-pressed]'));
+                const truncated = [];
+                for (const card of cards) {
+                    const titleEl = card.querySelector('div.text-\\\\[14px\\\\]');
+                    if (!titleEl) {
+                        truncated.push('MISSING_TITLE');
+                        continue;
+                    }
+                    if (titleEl.scrollWidth > titleEl.clientWidth) {
+                        truncated.push(`${titleEl.textContent?.trim()} (${titleEl.scrollWidth}>${titleEl.clientWidth})`);
+                    }
+                }
+                return { count: cards.length, truncated };
+            }"""
+        )
+        rec.check(
+            "ui.no_preset_truncation",
+            trunc_report["count"] == 5 and len(trunc_report["truncated"]) == 0,
+            f"cards={trunc_report['count']} truncated={trunc_report['truncated']}",
+        )
+
+        # Capture refreshed Light Mode screenshot on Autonomous Agent (and test Dark->Light->Dark toggle)
+        page.get_by_role("button", name="Toggle theme").click()
+        page.wait_for_timeout(300)
+        is_light = page.evaluate("() => !document.documentElement.classList.contains('dark')")
+        rec.snap(page, "v2-13-light-mode.png")
+        page.get_by_role("button", name="Toggle theme").click()
+        page.wait_for_timeout(250)
+        is_dark_again = page.evaluate("() => document.documentElement.classList.contains('dark')")
+        rec.check("ui.theme_toggle", is_light and is_dark_again, f"light={is_light} dark_again={is_dark_again}")
+
+        # Workspace 2: Clearing Desk
+        page.get_by_role("button", name="Clearing Desk").click()
+        page.wait_for_timeout(500)
+        rec.snap(page, "v2-02-clearing-desk.png")
+        rec.check(
+            "ui.ws_clearing",
+            page.locator("header h1").inner_text() == "Clearing Desk",
+            page.locator("header h1").inner_text(),
+        )
+
+        # Workspace 3: Vision Extractor
+        page.get_by_role("button", name="Vision Extractor").click()
         page.wait_for_timeout(500)
         rec.snap(page, "v2-03-vision-extractor.png")
-        rec.check("ui.ws_vision", page.locator("header h1").inner_text() == "Vision Evidence Extractor", page.locator("header h1").inner_text())
+        rec.check(
+            "ui.ws_vision",
+            page.locator("header h1").inner_text() == "Vision Extractor",
+            page.locator("header h1").inner_text(),
+        )
 
-        # Workspace 4: Batch, Patterns & Policy IR
-        page.get_by_role("button", name="Batch, Patterns & Policy IR").click()
+        # Workspace 4: Fleet Batch & Policy IR
+        page.get_by_role("button", name="Fleet Batch & Policy IR").click()
         page.wait_for_timeout(500)
         rec.snap(page, "v2-04-batch-policy.png")
-        rec.check("ui.ws_studio", page.locator("header h1").inner_text() == "Batch, Patterns & Policy IR", page.locator("header h1").inner_text())
+        rec.check(
+            "ui.ws_studio",
+            page.locator("header h1").inner_text() == "Fleet Batch & Policy IR",
+            page.locator("header h1").inner_text(),
+        )
 
-        # Workspace 5: Merkle Transparency
-        page.get_by_role("button", name="Merkle Transparency").click()
+        # Workspace 5: Cryptographic Proofs
+        page.get_by_role("button", name="Cryptographic Proofs").click()
         page.wait_for_timeout(500)
         rec.snap(page, "v2-05-merkle-verifier.png")
-        rec.check("ui.ws_merkle", page.locator("header h1").inner_text() == "Merkle Transparency", page.locator("header h1").inner_text())
+        rec.check(
+            "ui.ws_merkle",
+            page.locator("header h1").inner_text() == "Cryptographic Proofs",
+            page.locator("header h1").inner_text(),
+        )
 
-        # Workspace 6: HITL, Arena & Protocol Lab
-        page.get_by_role("button", name="HITL, Arena & Protocol Lab").click()
+        # Workspace 6: Approvals & Red-Team
+        page.get_by_role("button", name="Approvals & Red-Team").click()
         page.wait_for_timeout(600)
         rec.snap(page, "v2-06-hitl-arena-protocols.png")
-        rec.check("ui.ws_lab", page.locator("header h1").inner_text() == "HITL, Arena & Protocol Lab", page.locator("header h1").inner_text())
+        rec.check(
+            "ui.ws_lab",
+            page.locator("header h1").inner_text() == "Approvals & Red-Team",
+            page.locator("header h1").inner_text(),
+        )
 
-        # Workspace 7: Audit Ledger, SLA & Docs
-        page.get_by_role("button", name="Audit Ledger, SLA & Docs").click()
+        # Workspace 7: Audit, SLA & Developer
+        page.get_by_role("button", name="Audit, SLA & Developer").click()
         page.wait_for_timeout(600)
         rec.snap(page, "v2-07-audit-sla-docs.png")
-        rec.check("ui.ws_audit", page.locator("header h1").inner_text() == "Audit Ledger, SLA & Docs", page.locator("header h1").inner_text())
+        rec.check(
+            "ui.ws_audit",
+            page.locator("header h1").inner_text() == "Audit, SLA & Developer",
+            page.locator("header h1").inner_text(),
+        )
 
         # Command Palette (Ctrl+K)
         page.keyboard.press("Control+k")
@@ -667,44 +779,86 @@ def run_ui_suite(rec: Recorder, ctx: dict[str, Any]) -> None:
             page.keyboard.press("Escape")
             page.wait_for_timeout(200)
 
-        # Light / Dark Theme toggle
-        page.get_by_role("button", name="Toggle theme").click()
-        page.wait_for_timeout(250)
-        is_light = page.evaluate("() => !document.documentElement.classList.contains('dark')")
-        page.get_by_role("button", name="Toggle theme").click()
-        page.wait_for_timeout(250)
-        is_dark_again = page.evaluate("() => document.documentElement.classList.contains('dark')")
-        rec.check("ui.theme_toggle", is_light and is_dark_again, f"light={is_light} dark_again={is_dark_again}")
-
-        # EN -> AR RTL switch
+        # EN -> AR RTL switch (assert document dir="rtl" and all .ltr-pin elements compute direction: ltr)
         page.get_by_role("button", name="AR", exact=True).click()
         page.wait_for_timeout(400)
-        rtl_dir = page.evaluate("() => document.documentElement.dir")
-        ltr_pin_count = page.locator(".ltr-pin").count()
+        rtl_info = page.evaluate(
+            """() => {
+                const pins = Array.from(document.querySelectorAll('.ltr-pin'));
+                const nonLtr = pins.filter((el) => getComputedStyle(el).direction !== 'ltr').length;
+                return { dir: document.documentElement.dir, pinCount: pins.length, nonLtr };
+            }"""
+        )
         rec.snap(page, "v2-09-rtl-arabic.png")
-        rec.check("ui.rtl_arabic", rtl_dir == "rtl" and ltr_pin_count > 0, f"dir={rtl_dir} ltr_pins={ltr_pin_count}")
+        rec.check(
+            "ui.rtl_arabic",
+            rtl_info["dir"] == "rtl" and rtl_info["pinCount"] > 0 and rtl_info["nonLtr"] == 0,
+            f"dir={rtl_info['dir']} ltr_pins={rtl_info['pinCount']} non_ltr={rtl_info['nonLtr']}",
+        )
         page.get_by_role("button", name="EN", exact=True).click()
         page.wait_for_timeout(250)
 
-        # Mobile 390x844 Clearing Desk
+        # Mobile 390x844 (default Autonomous Agent + drawer -> Clearing Desk)
         mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=USER_AGENT)
         mpage = mobile_ctx.new_page()
         mpage.on("pageerror", lambda err: rec.page_errors.append(f"[mobile] {err}"))
+        mpage.on(
+            "console",
+            lambda msg: rec.console_errors.append(f"[mobile] {msg.text}") if msg.type == "error" else None,
+        )
         mpage.goto(BASE_URL, wait_until="networkidle")
         mpage.wait_for_timeout(600)
+        home_overflow = mpage.evaluate(
+            "() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })"
+        )
+        # Navigate to Clearing Desk on mobile via drawer (no force=True)
+        mpage.get_by_role("button", name="Open navigation").click()
+        mpage.wait_for_timeout(250)
+        mpage.get_by_role("button", name="Clearing Desk").click()
+        mpage.wait_for_timeout(500)
+        clear_overflow = mpage.evaluate(
+            "() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })"
+        )
         rec.snap(mpage, "v2-08-mobile-clearing.png")
-        rec.check("ui.mobile_clearing", "FMC 541" in mpage.content(), f"viewport=390x844")
+        rec.check("ui.mobile_clearing", "FMC 541" in mpage.content() and mpage.locator("header h1").inner_text() == "Clearing Desk", "viewport=390x844 Clearing Desk")
+        rec.check(
+            "ui.mobile_no_overflow",
+            home_overflow["sw"] <= home_overflow["iw"] and clear_overflow["sw"] <= clear_overflow["iw"],
+            f"home={home_overflow['sw']}/{home_overflow['iw']} clearing={clear_overflow['sw']}/{clear_overflow['iw']}",
+        )
         mobile_ctx.close()
 
         # /embed route
         embed_ctx = browser.new_context(viewport={"width": 920, "height": 680}, user_agent=USER_AGENT)
         epage = embed_ctx.new_page()
         epage.on("pageerror", lambda err: rec.page_errors.append(f"[embed] {err}"))
+        epage.on(
+            "console",
+            lambda msg: rec.console_errors.append(f"[embed] {msg.text}") if msg.type == "error" else None,
+        )
         epage.goto(f"{BASE_URL}/embed?theme=dark&mode=teaser", wait_until="networkidle")
         epage.wait_for_timeout(600)
         rec.snap(epage, "v2-10-embed.png")
         rec.check("ui.embed_route", len(epage.inner_text("body").strip()) > 20, "rendered /embed")
         embed_ctx.close()
+
+        # Branded Shareable Proof HTML screenshot (GET /r/:token or /verify/:id)
+        branded_url = ctx.get("branded_proof_url")
+        if branded_url:
+            proof_ctx = browser.new_context(viewport={"width": 1100, "height": 900}, user_agent=USER_AGENT)
+            ppage = proof_ctx.new_page()
+            ppage.on("pageerror", lambda err: rec.page_errors.append(f"[branded-proof] {err}"))
+            ppage.on(
+                "console",
+                lambda msg: rec.console_errors.append(f"[branded-proof] {msg.text}") if msg.type == "error" else None,
+            )
+            ppage.goto(branded_url, wait_until="networkidle")
+            ppage.wait_for_timeout(500)
+            pbody = ppage.inner_text("body")
+            if "Sentinel Gateway" not in pbody or "Audit Your Own Invoice Free" not in pbody:
+                rec.page_errors.append("[branded-proof] missing expected brand/CTA text in rendered DOM")
+            rec.snap(ppage, "v2-12-branded-proof.png", full_page=True)
+            proof_ctx.close()
 
         # Offline Certificate verification
         cert_html = ctx.get("cert_html")
@@ -730,13 +884,13 @@ def run_ui_suite(rec: Recorder, ctx: dict[str, Any]) -> None:
             rec.check("ui.offline_cert_verify", False, "No live certificate.html available from /v1/runs/:id/certificate.html")
         off_ctx.close()
 
-        rec.check("ui.runtime_page_errors", len(rec.page_errors) == 0, f"page_errors={len(rec.page_errors)}")
+        rec.check("ui.runtime_page_errors", len(rec.page_errors) == 0, f"page_errors={len(rec.page_errors)} {rec.page_errors[:3]}")
         rec.check("ui.runtime_console_errors", len(rec.console_errors) == 0, f"console_errors={len(rec.console_errors)} {rec.console_errors[:3]}")
         browser.close()
 
 
 def main() -> int:
-    print(f"Sentinel Gateway v2.0.0-final Live E2E Suite -> {BASE_URL}", flush=True)
+    print(f"Sentinel Gateway v2.1.0-final Live E2E Suite -> {BASE_URL}", flush=True)
     rec = Recorder()
     ctx = run_api_probes(rec)
     run_ui_suite(rec, ctx)
@@ -745,6 +899,7 @@ def main() -> int:
     failed = len(rec.checks) - passed
     report = {
         "schema": "sentinel-e2e-v2/1",
+        "release": "v2.1.0-final",
         "base_url": BASE_URL,
         "started_at": rec.started_at,
         "finished_at": datetime.now(timezone.utc).isoformat(),

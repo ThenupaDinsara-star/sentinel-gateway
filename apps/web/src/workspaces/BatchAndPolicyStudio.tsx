@@ -18,6 +18,7 @@ import {
   Card,
   CardHeader,
   CodeBlock,
+  Disclosure,
   Drawer,
   HashChip,
   StatTile,
@@ -132,7 +133,7 @@ export function BatchAndPolicyStudio({
     setReplayError(null);
     setReplayResult(null);
     if (!replayRunId.trim()) {
-      setReplayError('Enter a run_id from Clearing Desk first.');
+      setReplayError('Enter a run ID from Clearing Desk first.');
       return;
     }
     const res = await postJson<Record<string, unknown>>(
@@ -155,84 +156,78 @@ export function BatchAndPolicyStudio({
       : [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {/* Top Batch Fleet Runner */}
-      <Card>
+      <Card className="overflow-hidden">
+        {batchLoading ? <div className="progress-beam" /> : null}
         <CardHeader
-          title="50-Document Fleet Batch Runner (POST /v1/batch)"
-          subtitle="Paste JSON array or simple CSV; evaluates deterministically across policy packs with zero LLM cost"
+          title="50-document fleet batch audit"
+          subtitle="Paste a JSON array or CSV to evaluate deterministically across policy packs with zero LLM cost"
           icon={<Layers className="w-4 h-4" strokeWidth={1.5} />}
           action={
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               <Button size="xs" variant="ghost" onClick={() => setBatchJson(JSON.stringify(buildBatchFleetPreset(10), null, 2))}>
-                Load 10 Docs
+                10 docs
               </Button>
               <Button size="xs" variant="ghost" onClick={() => setBatchJson(JSON.stringify(buildBatchFleetPreset(50), null, 2))}>
-                Load 50 Docs
+                50 docs
               </Button>
               <Button size="xs" variant="secondary" onClick={() => setReplayOpen(true)}>
-                <GitCompare className="w-3 h-3" strokeWidth={1.5} />
+                <GitCompare className="w-3.5 h-3.5" strokeWidth={1.5} />
                 Replay Diff
               </Button>
-              <Button size="xs" variant="primary" onClick={runBatch} disabled={batchLoading}>
-                <Play className="w-3 h-3" strokeWidth={1.5} />
-                {batchLoading ? 'Running...' : 'Run Fleet Audit'}
+              <Button size="xs" variant="emerald" onClick={runBatch} disabled={batchLoading}>
+                <Play className="w-3 h-3" strokeWidth={1.75} />
+                {batchLoading ? 'Auditing...' : 'Run Fleet Audit'}
               </Button>
             </div>
           }
         />
-        <div className="p-4 space-y-3">
-          <textarea
-            value={batchJson}
-            onChange={(e) => setBatchJson(e.target.value)}
-            rows={7}
-            spellCheck={false}
-            className="ltr-pin w-full px-3 py-2 text-[11px] font-mono rounded-md bg-bg border border-border text-fg focus:outline-none focus:border-info resize-y"
-          />
+        <div className="p-5 space-y-4">
           {batchError ? (
-            <div className="px-3 py-2 rounded-md border border-block/30 bg-block/10 text-block text-xs flex items-center gap-2">
+            <div className="px-4 py-2.5 rounded-md bg-block/10 text-block text-xs flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0" strokeWidth={1.5} />
               <span>{batchError}</span>
             </div>
           ) : null}
 
           {summary ? (
-            <div className="space-y-3 pt-2">
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
-                <StatTile label="Total Docs" value={String(summary.total ?? 0)} />
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                <StatTile label="Total documents" value={String(summary.total ?? 0)} />
                 <StatTile label="Passed" value={String(summary.passed ?? 0)} tone="pass" />
                 <StatTile label="Failed" value={String(summary.failed ?? 0)} tone="block" />
                 <StatTile label="Voidable" value={String(summary.voidable_count ?? 0)} tone="hold" />
                 <StatTile label="Total CPU" value={`${Number(summary.cpu_ms ?? 0).toFixed(2)} ms`} tone="info" />
               </div>
 
-              <div className="border border-border rounded-md overflow-auto max-h-64">
-                <table className="w-full text-xs">
-                  <thead className="bg-elevated border-b border-border text-[10px] font-mono uppercase text-fg-dim sticky top-0">
+              <div className="rounded-lg overflow-x-auto border border-border max-h-72">
+                <table className="w-full text-xs min-w-[560px]">
+                  <thead className="bg-elevated border-b border-border text-[11px] font-medium text-fg-dim sticky top-0">
                     <tr>
-                      <th className="px-3 py-2 text-start">#</th>
-                      <th className="px-3 py-2 text-start">Pack</th>
-                      <th className="px-3 py-2 text-start">Verdict</th>
-                      <th className="px-3 py-2 text-end">Exposure</th>
-                      <th className="px-3 py-2 text-end">Findings</th>
-                      <th className="px-3 py-2 text-end">CPU ms</th>
+                      <th className="px-4 py-2.5 text-start">#</th>
+                      <th className="px-4 py-2.5 text-start">Pack</th>
+                      <th className="px-4 py-2.5 text-start">Verdict</th>
+                      <th className="px-4 py-2.5 text-end">Exposure</th>
+                      <th className="px-4 py-2.5 text-end">Findings</th>
+                      <th className="px-4 py-2.5 text-end">CPU ms</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {results.map((r, i) => (
                       <tr key={i} className="hover:bg-elevated/40">
-                        <td className="px-3 py-1.5 font-mono tabular-nums text-fg-dim">{String(r.index ?? i)}</td>
-                        <td className="px-3 py-1.5 ltr-pin font-mono text-fg">{String(r.pack_id ?? '--')}</td>
-                        <td className="px-3 py-1.5">
-                          <Badge tone={verdictTone(String(r.verdict ?? ''))}>{String(r.verdict ?? 'ERR')}</Badge>
+                        <td className="px-4 py-2 font-mono tabular-nums text-fg-dim">{String(r.index ?? i)}</td>
+                        <td className="px-4 py-2 ltr-pin font-mono text-fg">{String(r.pack_id ?? '--')}</td>
+                        <td className="px-4 py-2">
+                          <Badge tone={verdictTone(String(r.verdict ?? ''))} mono>{String(r.verdict ?? 'ERR')}</Badge>
                         </td>
-                        <td className="px-3 py-1.5 ltr-pin text-end font-mono tabular-nums text-fg">
+                        <td className="px-4 py-2 ltr-pin text-end font-mono tabular-nums text-fg">
                           {String(r.currency ?? '')} {Number(r.total_exposure ?? 0).toLocaleString()}
                         </td>
-                        <td className="px-3 py-1.5 text-end font-mono tabular-nums text-fg-muted">
+                        <td className="px-4 py-2 text-end font-mono tabular-nums text-fg-muted">
                           {String(r.findings_count ?? 0)}
                         </td>
-                        <td className="px-3 py-1.5 ltr-pin text-end font-mono tabular-nums text-fg-dim">
+                        <td className="px-4 py-2 ltr-pin text-end font-mono tabular-nums text-fg-dim">
                           {Number(r.cpu_ms ?? 0).toFixed(2)}
                         </td>
                       </tr>
@@ -241,16 +236,30 @@ export function BatchAndPolicyStudio({
                 </table>
               </div>
             </div>
-          ) : null}
+          ) : (
+            <p className="text-xs text-fg-dim">
+              Synthetic Golden Corpus batch queue ready. Click <strong className="text-fg">Run Fleet Audit</strong> or inspect the raw batch array below.
+            </p>
+          )}
         </div>
+
+        <Disclosure label="Inspect Raw Batch JSON / CSV Input">
+          <textarea
+            value={batchJson}
+            onChange={(e) => setBatchJson(e.target.value)}
+            rows={8}
+            spellCheck={false}
+            className="ltr-pin w-full px-3.5 py-2.5 text-[11px] font-mono rounded-md bg-bg border border-border text-fg focus:border-info resize-y"
+          />
+        </Disclosure>
       </Card>
 
       {/* Carrier Patterns + Policy IR Compiler */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
         <Card className="xl:col-span-6">
           <CardHeader
-            title="Zero-PII Carrier Defect Patterns (GET /v1/patterns)"
-            subtitle="Honestly scoped between current-session runs and Synthetic Golden Corpus"
+            title="Zero-PII carrier defect history"
+            subtitle="Scoped explicitly between current-session runs and Synthetic Golden Corpus"
             icon={<BarChart3 className="w-4 h-4" strokeWidth={1.5} />}
             action={
               <div className="flex items-center gap-2">
@@ -259,29 +268,49 @@ export function BatchAndPolicyStudio({
                     {String(patterns.scope)}
                   </Badge>
                 ) : null}
-                <Button size="xs" variant="ghost" onClick={loadPatterns} disabled={patternsLoading}>
-                  <RefreshCw className="w-3 h-3" strokeWidth={1.5} />
+                <Button size="xs" variant="ghost" onClick={loadPatterns} disabled={patternsLoading} aria-label="Refresh patterns">
+                  <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
                 </Button>
               </div>
             }
           />
-          <div className="p-4 space-y-3">
-            {patterns ? (
-              <CodeBlock
-                label={`Pattern Matrix (total=${String(patterns.totalFingerprints ?? patternEntries.length)})`}
-                code={JSON.stringify(patterns, null, 2)}
-                maxHeight="260px"
-              />
+          <div className="p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-fg-muted">Total tracked fingerprints</span>
+              <span className="font-mono font-semibold text-fg tabular-nums">
+                {patterns ? String(patterns.totalFingerprints ?? patternEntries.length) : '--'}
+              </span>
+            </div>
+            {patternEntries.length > 0 ? (
+              <div className="divide-y divide-border rounded-md bg-elevated/50">
+                {patternEntries.slice(0, 6).map((item, idx) => (
+                  <div key={idx} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-fg font-medium truncate">
+                      {String(item.carrier ?? item.name ?? item.pack ?? `Carrier ${idx + 1}`)}
+                    </span>
+                    <span className="font-mono text-fg-muted tabular-nums shrink-0">
+                      {String(item.count ?? item.defects ?? item.total ?? '--')} hit(s)
+                    </span>
+                  </div>
+                ))}
+              </div>
             ) : (
-              <p className="text-xs text-fg-dim">Loading carrier defect patterns...</p>
+              <p className="text-xs text-fg-dim">
+                {patterns ? 'No carrier defect patterns recorded yet in this isolate.' : 'Loading carrier defect patterns...'}
+              </p>
             )}
           </div>
+          {patterns ? (
+            <Disclosure label="Inspect Raw Pattern Matrix JSON">
+              <CodeBlock code={JSON.stringify(patterns, null, 2)} maxHeight="240px" />
+            </Disclosure>
+          ) : null}
         </Card>
 
         <Card className="xl:col-span-6">
           <CardHeader
-            title="Policy IR Compiler (POST /v1/packs/compile)"
-            subtitle="Compiles selected policy packs into canonical RFC 8785 JCS bundleHash"
+            title="Policy IR compiler"
+            subtitle="Compiles selected statutory packs into a canonical RFC 8785 JCS bundle hash"
             icon={<Code2 className="w-4 h-4" strokeWidth={1.5} />}
             action={
               <Button size="xs" variant="primary" onClick={compileIr}>
@@ -289,8 +318,8 @@ export function BatchAndPolicyStudio({
               </Button>
             }
           />
-          <div className="p-4 space-y-3">
-            <div className="flex flex-wrap gap-1.5">
+          <div className="p-5 space-y-4">
+            <div className="flex flex-wrap gap-2">
               {(packs.length > 0
                 ? packs.map((p) => p.id)
                 : ['fmc541', 'ucp600', 'pint-ae', 'three-way-match', 'naic-mpci']
@@ -301,10 +330,10 @@ export function BatchAndPolicyStudio({
                     key={id}
                     type="button"
                     onClick={() => togglePack(id)}
-                    className={`ltr-pin px-2.5 py-1 rounded-md border text-[11px] font-mono transition-colors ${
+                    className={`ltr-pin ease-sentinel px-3 py-1.5 rounded-md text-[11px] font-mono transition-colors ${
                       active
-                        ? 'bg-info/15 border-info/50 text-info'
-                        : 'bg-bg border-border text-fg-muted'
+                        ? 'bg-info/15 text-info border border-info/30'
+                        : 'bg-elevated text-fg-muted hover:text-fg border border-transparent'
                     }`}
                   >
                     {id}
@@ -313,54 +342,56 @@ export function BatchAndPolicyStudio({
               })}
             </div>
             {compileResult ? (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-pass" strokeWidth={1.5} />
-                  <HashChip label="bundleHash" value={String(compileResult.bundleHash ?? '')} />
-                </div>
-                <CodeBlock
-                  label="Compiled Policy IR Snapshots"
-                  code={JSON.stringify(compileResult, null, 2)}
-                  maxHeight="210px"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-pass shrink-0" strokeWidth={1.6} />
+                <HashChip label="bundleHash" value={String(compileResult.bundleHash ?? '')} />
               </div>
             ) : (
-              <p className="text-xs text-fg-dim">Select packs and click Compile Bundle to inspect canonical IR hashes.</p>
+              <p className="text-xs text-fg-dim">
+                Select packs above and click <strong className="text-fg">Compile Bundle</strong> to compute the canonical IR snapshot hash.
+              </p>
             )}
           </div>
+          {compileResult ? (
+            <Disclosure label="Inspect Compiled Policy IR JSON">
+              <CodeBlock code={JSON.stringify(compileResult, null, 2)} maxHeight="220px" />
+            </Disclosure>
+          ) : null}
         </Card>
       </div>
 
-      {/* Email Forward Webhook Preview */}
+      {/* Inbound Email-Forward Webhook Preview */}
       <Card>
         <CardHeader
-          title="Inbound Email-Forward Webhook Preview (POST /v1/ingest/email)"
-          subtitle="Cloudflare Email Routing forwarder signs raw JSON with Web Crypto HMAC-SHA256 in x-ingest-signature"
+          title="Inbound email-forward ingestion"
+          subtitle="Cloudflare Email Routing forwarder signs payloads with Web Crypto HMAC-SHA256"
           icon={<Mail className="w-4 h-4" strokeWidth={1.5} />}
           action={<Badge tone="info">Idempotent message_id</Badge>}
         />
-        <div className="p-4 grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <CodeBlock
-            label="Expected Webhook Request"
-            code={JSON.stringify(
-              {
-                message_id: '<msg-20261221-001@shipper.example>',
-                from: 'ap@shipper.example',
-                subject: 'Carrier Detention Bill DND-2026-88412',
-                as_of_date: '2026-12-21',
-                invoice: { invoice_number: 'DND-2026-88412', total_amount_due: 24200 },
-              },
-              null,
-              2
-            )}
-            maxHeight="190px"
-          />
-          <CodeBlock
-            label="HMAC Verification Headers"
-            code={`POST /v1/ingest/email HTTP/1.1\nContent-Type: application/json\nx-ingest-signature: sha256=<HMAC_SHA256_HEX_OF_RAW_BODY>\n\n# Returns HTTP 503 if INGEST_WEBHOOK_SECRET is not bound.\n# Deduplicates repeated message_id with { deduplicated: true }.`}
-            maxHeight="190px"
-          />
-        </div>
+        <Disclosure label="Inspect Webhook Payload & HMAC Header Contract">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <CodeBlock
+              label="Expected webhook request"
+              code={JSON.stringify(
+                {
+                  message_id: '<msg-20261221-001@shipper.example>',
+                  from: 'ap@shipper.example',
+                  subject: 'Carrier Detention Bill DND-2026-88412',
+                  as_of_date: '2026-12-21',
+                  invoice: { invoice_number: 'DND-2026-88412', total_amount_due: 24200 },
+                },
+                null,
+                2
+              )}
+              maxHeight="190px"
+            />
+            <CodeBlock
+              label="HMAC verification headers"
+              code={`POST /v1/ingest/email HTTP/1.1\nContent-Type: application/json\nx-ingest-signature: sha256=<HMAC_SHA256_HEX_OF_RAW_BODY>\n\n# Returns HTTP 503 if INGEST_WEBHOOK_SECRET is not bound.\n# Deduplicates repeated message_id with { deduplicated: true }.`}
+              maxHeight="190px"
+            />
+          </div>
+        </Disclosure>
       </Card>
 
       {/* Time-Travel Replay & Shadow Policy Diff Drawer */}
@@ -368,27 +399,27 @@ export function BatchAndPolicyStudio({
         open={replayOpen}
         onClose={() => setReplayOpen(false)}
         title="Time-Travel Replay & Shadow Policy Diff"
-        subtitle="Zero-LLM replay against stored hash-chained run events (POST /v1/runs/:id/replay)"
+        subtitle="Zero-LLM replay against stored hash-chained run events"
       >
         <div className="space-y-4">
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <div>
-              <label className="block text-[11px] font-medium text-fg-muted mb-1">Run ID</label>
+              <label className="block text-xs font-medium text-fg-muted mb-1">Run ID</label>
               <input
                 type="text"
                 value={replayRunId}
                 onChange={(e) => setReplayRunId(e.target.value)}
                 placeholder="run_xxxxxxxx-..."
-                className="ltr-pin w-full px-3 py-1.5 text-xs font-mono rounded-md bg-bg border border-border text-fg focus:outline-none focus:border-info"
+                className="ltr-pin w-full px-3 py-2 text-xs font-mono rounded-md bg-bg border border-border text-fg focus:border-info"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-medium text-fg-muted mb-1">Target Policy Pack</label>
+                <label className="block text-xs font-medium text-fg-muted mb-1">Target policy pack</label>
                 <select
                   value={replayTargetPack}
                   onChange={(e) => setReplayTargetPack(e.target.value as PackId)}
-                  className="w-full px-3 py-1.5 text-xs rounded-md bg-bg border border-border text-fg focus:outline-none focus:border-info"
+                  className="w-full px-3 py-2 text-xs rounded-md bg-bg border border-border text-fg focus:border-info"
                 >
                   <option value="fmc541">fmc541</option>
                   <option value="ucp600">ucp600</option>
@@ -398,28 +429,28 @@ export function BatchAndPolicyStudio({
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-fg-muted mb-1">Replay As-Of Date</label>
+                <label className="block text-xs font-medium text-fg-muted mb-1">Replay as-of date</label>
                 <input
                   type="text"
                   value={replayAsOf}
                   onChange={(e) => setReplayAsOf(e.target.value)}
-                  className="ltr-pin w-full px-3 py-1.5 text-xs font-mono rounded-md bg-bg border border-border text-fg focus:outline-none focus:border-info"
+                  className="ltr-pin w-full px-3 py-2 text-xs font-mono rounded-md bg-bg border border-border text-fg focus:border-info"
                 />
               </div>
             </div>
-            <Button variant="primary" size="sm" onClick={runReplay}>
-              <GitCompare className="w-3.5 h-3.5" strokeWidth={1.5} />
+            <Button variant="emerald" size="sm" onClick={runReplay}>
+              <GitCompare className="w-3.5 h-3.5" strokeWidth={1.6} />
               Execute Shadow Policy Diff
             </Button>
           </div>
           {replayError ? (
-            <div className="px-3 py-2 rounded border border-block/30 bg-block/10 text-block text-xs">
+            <div className="px-3.5 py-2.5 rounded-md bg-block/10 text-block text-xs">
               {replayError}
             </div>
           ) : null}
           {replayResult ? (
             <CodeBlock
-              label="Shadow Policy Diff Output"
+              label="Shadow policy diff output"
               code={JSON.stringify(replayResult, null, 2)}
               maxHeight="420px"
             />

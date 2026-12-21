@@ -73,10 +73,15 @@
   wrapper.style.width = '100%';
   wrapper.style.maxWidth = '100%';
   wrapper.style.boxSizing = 'border-box';
-  wrapper.style.borderRadius = '8px';
+  wrapper.style.borderRadius = '10px';
   wrapper.style.overflow = 'hidden';
-  wrapper.style.border = theme === 'light' ? '1px solid #d0d7de' : '1px solid #262c36';
-  wrapper.style.backgroundColor = theme === 'light' ? '#ffffff' : '#0b0d10';
+  wrapper.style.border =
+    theme === 'light' ? '1px solid #E2E8F0' : '1px solid rgba(255, 255, 255, 0.08)';
+  wrapper.style.backgroundColor = theme === 'light' ? '#FFFFFF' : '#0D1117';
+  wrapper.style.boxShadow =
+    theme === 'light'
+      ? '0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04)'
+      : '0 8px 24px -14px rgba(0, 0, 0, 0.55)';
 
   const iframe = document.createElement('iframe');
   iframe.src = iframeUrl.toString();
@@ -91,15 +96,17 @@
   iframe.style.height = `${DEFAULT_HEIGHT}px`;
   iframe.style.border = '0';
   iframe.style.display = 'block';
-  iframe.style.backgroundColor = theme === 'light' ? '#ffffff' : '#0b0d10';
+  iframe.style.backgroundColor = theme === 'light' ? '#F8FAFC' : '#07090D';
 
   const fallback = document.createElement('div');
-  fallback.style.padding = '8px 12px';
+  fallback.style.padding = '9px 14px';
   fallback.style.fontSize = '12px';
   fallback.style.lineHeight = '1.4';
-  fallback.style.fontFamily = 'ui-sans-serif, system-ui, -apple-system, sans-serif';
-  fallback.style.borderTop = theme === 'light' ? '1px solid #e5e7eb' : '1px solid #1f252e';
-  fallback.style.color = theme === 'light' ? '#475569' : '#98a2b3';
+  fallback.style.fontFamily =
+    '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif';
+  fallback.style.borderTop =
+    theme === 'light' ? '1px solid #E2E8F0' : '1px solid rgba(255, 255, 255, 0.065)';
+  fallback.style.color = theme === 'light' ? '#475569' : '#94A3B8';
   fallback.style.display = 'flex';
   fallback.style.justifyContent = 'space-between';
   fallback.style.alignItems = 'center';
@@ -113,7 +120,7 @@
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   link.textContent = 'Open standalone scanner';
-  link.style.color = theme === 'light' ? '#0f172a' : '#e6ebf2';
+  link.style.color = theme === 'light' ? '#0F172A' : '#F1F5F9';
   link.style.textDecoration = 'underline';
   link.style.whiteSpace = 'nowrap';
 
