@@ -1,0 +1,214 @@
+{
+  "base_url": "https://sentinel-gateway.acrn-vault.workers.dev",
+  "started_at": "2026-12-21T06:59:59.258818+00:00",
+  "finished_at": "2026-12-21T07:01:38.141230+00:00",
+  "summary": {
+    "total": 24,
+    "passed": 23,
+    "failed": 1,
+    "console_errors": 0,
+    "expected_upstream_console_messages": 3,
+    "page_errors": 0,
+    "all_ok": false
+  },
+  "http_statuses": {
+    "GET /health": 200,
+    "POST /v1/validate": 200,
+    "GET /v1/approvals (initial)": 200,
+    "GET /v1/approvals?status=ALL": 200,
+    "POST /mcp server/discover": 200,
+    "POST /mcp tools/call validate_trade_document": 200,
+    "POST /mcp missing Mcp-Protocol-Version": 400,
+    "POST /mcp missing Mcp-Method": 400,
+    "POST /mcp missing Mcp-Name": 400,
+    "POST /mcp initialize": 400,
+    "POST /mcp Mcp-Session-Id": 400,
+    "GET /mcp": 405
+  },
+  "arena_summary": {
+    "executed": "16 / 16",
+    "pass_rate": "100%",
+    "latency": "177 / 435 ms",
+    "redactions": 32,
+    "injections": 7,
+    "blocks": 5,
+    "table_rows": 16
+  },
+  "extract_outcome": {},
+  "approvals_summary": {
+    "initial_http_status": 200,
+    "all_http_status": 200,
+    "total_items_all": 0,
+    "approved_count": 0,
+    "pending_count": 0,
+    "rejected_count": 0,
+    "smoke_invoices_visible": [],
+    "kpi_total": "0",
+    "kpi_approved": "0",
+    "kpi_pending": "0",
+    "kpi_rejected": "0"
+  },
+  "checks": [
+    {
+      "name": "command_center.health_online",
+      "passed": true,
+      "detail": "data-state=online, text=ONLINE",
+      "http_status": 200
+    },
+    {
+      "name": "command_center.sample_switching",
+      "passed": true,
+      "detail": "active states={'ucp': True, 'injection': True, 'pint': True}"
+    },
+    {
+      "name": "command_center.validate_pass",
+      "passed": true,
+      "detail": "verdict=PASS",
+      "http_status": 200
+    },
+    {
+      "name": "command_center.tab_trace_mod01_13",
+      "passed": true,
+      "detail": "MOD_01..MOD_13 visible"
+    },
+    {
+      "name": "command_center.tab_xml_invoice",
+      "passed": true,
+      "detail": "xml_len=1981, contains_<Invoice=True"
+    },
+    {
+      "name": "command_center.tab_manifest_sha256",
+      "passed": true,
+      "detail": "sha256=8680a876fc10a21d... (len=64)"
+    },
+    {
+      "name": "command_center.tab_redacted",
+      "passed": true,
+      "detail": "redacted_json_len=1289"
+    },
+    {
+      "name": "arena.workspace_visible",
+      "passed": true,
+      "detail": "#arenaWorkspace visible"
+    },
+    {
+      "name": "arena.16_vectors_completed",
+      "passed": true,
+      "detail": "executed=16 / 16, table_rows=16"
+    },
+    {
+      "name": "arena.telemetry_populated",
+      "passed": true,
+      "detail": "pass_rate=100%, latency=177 / 435 ms, blocks=5, redactions=32, injections=7"
+    },
+    {
+      "name": "extractor.sample_text_loaded",
+      "passed": true,
+      "detail": "raw_text_len=807"
+    },
+    {
+      "name": "extractor.unexpected_exception",
+      "passed": false,
+      "detail": "TimeoutError: Page.expect_response: Timeout 90000ms exceeded while waiting for event \"response\""
+    },
+    {
+      "name": "approvals.initial_get_200",
+      "passed": true,
+      "detail": "ok=True, count=0",
+      "http_status": 200
+    },
+    {
+      "name": "approvals.filter_all_clean",
+      "passed": true,
+      "detail": "items=0, approved=0, smoke=[]",
+      "http_status": 200
+    },
+    {
+      "name": "mcp.server_discover",
+      "passed": true,
+      "detail": "stateless=True, protocolVersion=2026-07-28",
+      "http_status": 200
+    },
+    {
+      "name": "mcp.validate_trade_document_pass",
+      "passed": true,
+      "detail": "status=PASS, sha256=b8093fc979f63816...",
+      "http_status": 200
+    },
+    {
+      "name": "mcp.reject_missing_protocol_version",
+      "passed": true,
+      "detail": "expected 400",
+      "http_status": 400
+    },
+    {
+      "name": "mcp.reject_missing_method",
+      "passed": true,
+      "detail": "expected 400",
+      "http_status": 400
+    },
+    {
+      "name": "mcp.reject_missing_name",
+      "passed": true,
+      "detail": "expected 400",
+      "http_status": 400
+    },
+    {
+      "name": "mcp.reject_initialize_handshake",
+      "passed": true,
+      "detail": "expected 400",
+      "http_status": 400
+    },
+    {
+      "name": "mcp.reject_session_id_header",
+      "passed": true,
+      "detail": "expected 400",
+      "http_status": 400
+    },
+    {
+      "name": "mcp.get_405",
+      "passed": true,
+      "detail": "expected 405",
+      "http_status": 405
+    },
+    {
+      "name": "runtime.zero_pageerrors",
+      "passed": true,
+      "detail": "page_errors=0"
+    },
+    {
+      "name": "runtime.zero_console_errors",
+      "passed": true,
+      "detail": "console_errors=0, expected_upstream_extract_network_logs=3"
+    }
+  ],
+  "console_errors": [],
+  "expected_upstream_console_messages": [
+    "[expected arena negative /mcp 400] Failed to load resource: the server responded with a status of 400 () (https://sentinel-gateway.acrn-vault.workers.dev/mcp)",
+    "[expected arena negative /mcp 400] Failed to load resource: the server responded with a status of 400 () (https://sentinel-gateway.acrn-vault.workers.dev/mcp)",
+    "[expected arena negative /mcp 400] Failed to load resource: the server responded with a status of 400 () (https://sentinel-gateway.acrn-vault.workers.dev/mcp)"
+  ],
+  "page_errors": [],
+  "screenshots": [
+    {
+      "file": "docs/demo-proof/01-command-center-pass.png",
+      "filename": "01-command-center-pass.png",
+      "bytes": 195410
+    },
+    {
+      "file": "docs/demo-proof/02-command-center-xml.png",
+      "filename": "02-command-center-xml.png",
+      "bytes": 201336
+    },
+    {
+      "file": "docs/demo-proof/03-adversarial-arena.png",
+      "filename": "03-adversarial-arena.png",
+      "bytes": 147426
+    },
+    {
+      "file": "docs/demo-proof/05-approval-queue.png",
+      "filename": "05-approval-queue.png",
+      "bytes": 83956
+    }
+  ]
+}

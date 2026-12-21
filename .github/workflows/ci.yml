@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Security, Type-Check, Tests & Worker Dry-Run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies (lockfile-free policy)
+        run: npm install --no-package-lock
+
+      - name: Regression & Security Scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          FAIL=0
+
+          echo "::group::1. Deprecated Gemini model IDs"
+          SCAN_DIRS=()
+          for target in apps packages .github tests; do
+            if [ -e "$target" ]; then
+              SCAN_DIRS+=("$target")
+            fi
+          done
+          if [ "${#SCAN_DIRS[@]}" -gt 0 ]; then
+            if grep -rnE 'gemini-2\.5-(flash|pro)' "${SCAN_DIRS[@]}" \
+              --exclude-dir=.git \
+              --exclude-dir=node_modules \
+              --exclude='ci.yml'; then
+              echo "::error::Deprecated Gemini 2.5 model identifier detected!"
+              FAIL=1
+            else
+              echo "PASS: No deprecated Gemini 2.5 model IDs found."
+            fi
+          fi
+          echo "::endgroup::"
+
+          echo "::group::2. Hardcoded secret patterns"
+          if grep -rnE 'sb_secret_[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[0-9A-Za-z]{30,}' . \
+            --exclude-dir=.git \
+            --exclude-dir=node_modules \
+            --exclude='*.test.ts' \
+            --exclude='ci.yml'; then
+            echo "::error::Potential hardcoded secret detected!"
+            FAIL=1
+          else
+            echo "PASS: No hardcoded secret patterns found (excluding *.test.ts fixtures)."
+          fi
+          echo "::endgroup::"
+
+          echo "::group::3. sb_secret_ inside Authorization: Bearer header"
+          if grep -rniE "Authorization['\"]?[[:space:]]*[:=][[:space:]]*['\"\`]?Bearer[[:space:]]+[^'\"\`]*sb_secret_" . \
+            --exclude-dir=.git \
+            --exclude-dir=node_modules \
+            --exclude='ci.yml' \
+            --exclude='AGENTS.md'; then
+            echo "::error::sb_secret_ key must never be sent in an Authorization: Bearer header!"
+            FAIL=1
+          else
+            echo "PASS: No sb_secret_ key passed inside Authorization: Bearer headers."
+          fi
+          echo "::endgroup::"
+
+          echo "::group::4. Lockfile policy (no package-lock.json)"
+          LOCKFILES="$(find . -name 'package-lock.json' -not -path './.git/*' -not -path '*/node_modules/*')"
+          if [ -n "$LOCKFILES" ]; then
+            echo "$LOCKFILES"
+            echo "::error::package-lock.json is forbidden by AGENTS.md lockfile policy!"
+            FAIL=1
+          else
+            echo "PASS: Zero package-lock.json files found."
+          fi
+          echo "::endgroup::"
+
+          if [ "$FAIL" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All regression & security checks passed."
+
+      - name: HTML5 Script Safety Check (apps/web/index.html)
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'EOF'
+          const fs = require('node:fs');
+          const os = require('node:os');
+          const path = require('node:path');
+          const { execFileSync } = require('node:child_process');
+
+          const htmlPath = 'apps/web/index.html';
+          const html = fs.readFileSync(htmlPath, 'utf8');
+          const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+          const scripts = [...html.matchAll(scriptRegex)];
+
+          if (scripts.length === 0) {
+            throw new Error(`No <script> blocks found in ${htmlPath}`);
+          }
+
+          let failed = false;
+          const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-html-check-'));
+          try {
+            scripts.forEach((match, idx) => {
+              const attrs = match[1] || '';
+              if (/\bsrc\s*=/i.test(attrs)) {
+                return;
+              }
+              const body = match[2];
+              if (body.includes('<!--')) {
+                console.error(`ERROR: Inline <script> #${idx + 1} contains literal "<!--" (HTML5 double-escaped state hazard).`);
+                failed = true;
+              }
+              if (/<script/i.test(body)) {
+                console.error(`ERROR: Inline <script> #${idx + 1} contains literal "<script" (HTML5 double-escaped state hazard).`);
+                failed = true;
+              }
+              if (/<\/script/i.test(body)) {
+                console.error(`ERROR: Inline <script> #${idx + 1} contains literal "</script" (premature tag close hazard).`);
+                failed = true;
+              }
+
+              const tmpFile = path.join(tmpDir, `inline-${idx + 1}.js`);
+              fs.writeFileSync(tmpFile, body, 'utf8');
+              execFileSync(process.execPath, ['--check', tmpFile], { stdio: 'inherit' });
+              console.log(`PASS: Inline <script> #${idx + 1} (${body.length} bytes) passed escape check & node --check.`);
+            });
+          } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+          }
+
+          if (failed) {
+            process.exit(1);
+          }
+          EOF
+
+      - name: Strict TypeScript Check (core & worker ledger)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution bundler packages/core/src/index.ts packages/core/src/arena.ts
+          npx tsc --noEmit --strict --target ES2022 --lib ES2022 --module ESNext --moduleResolution bundler --types @cloudflare/workers-types apps/worker/src/ledger.ts
+
+      - name: Full Vitest Suite (serial files to avoid cold-start cpu_ms contention)
+        run: npx vitest run --no-file-parallelism
+
+      - name: Cloudflare Worker Dry-Run
+        run: npx --prefix apps/worker wrangler deploy --dry-run --cwd apps/worker

@@ -1,0 +1,169 @@
+name: Live Smoke Check
+
+on:
+  schedule:
+    # Daily at 12:00 UTC (separate from existing 06:00 UTC keep-alive workflows)
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: 'Target Sentinel Gateway base URL'
+        required: false
+        default: 'https://sentinel-gateway.acrn-vault.workers.dev'
+
+permissions:
+  contents: read
+
+env:
+  BASE_URL: ${{ inputs.base_url || 'https://sentinel-gateway.acrn-vault.workers.dev' }}
+
+jobs:
+  smoke:
+    name: Read-Only Live Edge & MCP 2026-07-28 Smoke Probes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Run zero-secret live HTTP & MCP assertions
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          BASE="${BASE_URL%/}"
+          TMPDIR="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR"' EXIT
+
+          FAIL=0
+          PASS=0
+
+          pass() {
+            echo "PASS: $1"
+            PASS=$((PASS + 1))
+          }
+
+          fail() {
+            echo "FAIL: $1" >&2
+            FAIL=$((FAIL + 1))
+          }
+
+          # 1. GET /health -> 200, status=="ok", engine=="sentinel-gateway", spec=="PINT-AE-1.0.5"
+          BODY="$TMPDIR/health.json"
+          CODE="$(curl -sS --max-time 15 --retry 2 -o "$BODY" -w '%{http_code}' "$BASE/health")"
+          if [ "$CODE" -eq 200 ] && jq -e '.status == "ok" and .engine == "sentinel-gateway" and .spec == "PINT-AE-1.0.5"' "$BODY" >/dev/null; then
+            pass "GET /health -> HTTP $CODE ($(jq -c '{status,engine,spec}' "$BODY"))"
+          else
+            fail "GET /health -> HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 2. GET /v1/approvals?status=PENDING -> 200, ok==true
+          BODY="$TMPDIR/approvals.json"
+          CODE="$(curl -sS --max-time 15 --retry 2 -o "$BODY" -w '%{http_code}' "$BASE/v1/approvals?status=PENDING")"
+          if [ "$CODE" -eq 200 ] && jq -e '.ok == true' "$BODY" >/dev/null; then
+            pass "GET /v1/approvals?status=PENDING -> HTTP $CODE (ok=true, count=$(jq -r '(.items // []) | length' "$BODY"))"
+          else
+            fail "GET /v1/approvals?status=PENDING -> HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 3. POST /mcp server/discover -> 200, .result.stateless == true
+          BODY="$TMPDIR/mcp_discover.json"
+          DISCOVER_PAYLOAD='{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}'
+          CODE="$(curl -sS --max-time 15 --retry 2 -o "$BODY" -w '%{http_code}' \
+            -X POST "$BASE/mcp" \
+            -H 'Content-Type: application/json' \
+            -H 'Mcp-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Method: server/discover' \
+            -H 'Mcp-Name: sentinel-gateway' \
+            --data "$DISCOVER_PAYLOAD")"
+          if [ "$CODE" -eq 200 ] && jq -e '.result.stateless == true' "$BODY" >/dev/null; then
+            pass "POST /mcp server/discover -> HTTP $CODE (stateless=true)"
+          else
+            fail "POST /mcp server/discover -> HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 4a. Missing Mcp-Protocol-Version -> 400
+          BODY="$TMPDIR/mcp_no_ver.json"
+          CODE="$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' \
+            -X POST "$BASE/mcp" \
+            -H 'Content-Type: application/json' \
+            -H 'Mcp-Method: server/discover' \
+            -H 'Mcp-Name: sentinel-gateway' \
+            --data "$DISCOVER_PAYLOAD")"
+          if [ "$CODE" -eq 400 ]; then
+            pass "POST /mcp missing Mcp-Protocol-Version -> HTTP $CODE"
+          else
+            fail "POST /mcp missing Mcp-Protocol-Version -> expected 400, got HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 4b. Missing Mcp-Method -> 400
+          BODY="$TMPDIR/mcp_no_method.json"
+          CODE="$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' \
+            -X POST "$BASE/mcp" \
+            -H 'Content-Type: application/json' \
+            -H 'Mcp-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Name: sentinel-gateway' \
+            --data "$DISCOVER_PAYLOAD")"
+          if [ "$CODE" -eq 400 ]; then
+            pass "POST /mcp missing Mcp-Method -> HTTP $CODE"
+          else
+            fail "POST /mcp missing Mcp-Method -> expected 400, got HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 4c. Missing Mcp-Name -> 400
+          BODY="$TMPDIR/mcp_no_name.json"
+          CODE="$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' \
+            -X POST "$BASE/mcp" \
+            -H 'Content-Type: application/json' \
+            -H 'Mcp-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Method: server/discover' \
+            --data "$DISCOVER_PAYLOAD")"
+          if [ "$CODE" -eq 400 ]; then
+            pass "POST /mcp missing Mcp-Name -> HTTP $CODE"
+          else
+            fail "POST /mcp missing Mcp-Name -> expected 400, got HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 4d. Forbidden initialize handshake -> 400
+          BODY="$TMPDIR/mcp_init.json"
+          INIT_PAYLOAD='{"jsonrpc":"2.0","id":2,"method":"initialize","params":{}}'
+          CODE="$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' \
+            -X POST "$BASE/mcp" \
+            -H 'Content-Type: application/json' \
+            -H 'Mcp-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Method: initialize' \
+            -H 'Mcp-Name: sentinel-gateway' \
+            --data "$INIT_PAYLOAD")"
+          if [ "$CODE" -eq 400 ]; then
+            pass "POST /mcp forbidden initialize -> HTTP $CODE"
+          else
+            fail "POST /mcp forbidden initialize -> expected 400, got HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 4e. Forbidden Mcp-Session-Id header -> 400
+          BODY="$TMPDIR/mcp_session.json"
+          CODE="$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' \
+            -X POST "$BASE/mcp" \
+            -H 'Content-Type: application/json' \
+            -H 'Mcp-Protocol-Version: 2026-07-28' \
+            -H 'Mcp-Method: server/discover' \
+            -H 'Mcp-Name: sentinel-gateway' \
+            -H 'Mcp-Session-Id: smoke-forbidden-session' \
+            --data "$DISCOVER_PAYLOAD")"
+          if [ "$CODE" -eq 400 ]; then
+            pass "POST /mcp forbidden Mcp-Session-Id -> HTTP $CODE"
+          else
+            fail "POST /mcp forbidden Mcp-Session-Id -> expected 400, got HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          # 4f. GET /mcp -> 405
+          BODY="$TMPDIR/mcp_get.json"
+          CODE="$(curl -sS --max-time 15 -o "$BODY" -w '%{http_code}' "$BASE/mcp")"
+          if [ "$CODE" -eq 405 ]; then
+            pass "GET /mcp -> HTTP $CODE"
+          else
+            fail "GET /mcp -> expected 405, got HTTP $CODE body=$(cat "$BODY")"
+          fi
+
+          echo "Summary: $PASS passed, $FAIL failed (target: $BASE)"
+          if [ "$FAIL" -ne 0 ]; then
+            exit 1
+          fi
