@@ -214,12 +214,15 @@ describe('Sentinel Gateway Worker', () => {
     expect(data.sha256_manifest).toMatch(/^[a-f0-9]{64}$/);
   });
 
-  it('logs kill-switch event to Supabase human_approvals when env bindings are provided', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 201 }));
+  it('logs kill-switch event to Supabase human_approvals and persists manifest with sb_secret_ auth rule', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'ha-1' }]), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'cp-1' }]), { status: 201 }));
     const doc = createValidDocument();
     const env: Env = {
       SUPABASE_URL: 'https://example.supabase.co/',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+      SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_fixture_key_only',
     };
 
     const res = await postJson(
@@ -234,25 +237,30 @@ describe('Sentinel Gateway Worker', () => {
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.status).toBe('HUMAN_REVIEW_REQUIRED');
-    expect(data.human_approval_logged).toEqual({
+    expect(data.human_approval_logged).toMatchObject({
       logged: true,
       table: 'human_approvals',
       http_status: 201,
+      id: 'ha-1',
+    });
+    expect(data.ledger).toMatchObject({
+      persisted: true,
+      table: 'compliance_passports',
+      http_status: 201,
+      id: 'cp-1',
     });
 
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchSpy.mock.calls[0];
-    expect(url).toBe('https://example.supabase.co/rest/v1/human_approvals');
-    expect(init?.method).toBe('POST');
-    expect(init?.headers).toMatchObject({
-      'Content-Type': 'application/json',
-      apikey: 'test-service-role-key',
-      Authorization: 'Bearer test-service-role-key',
-      Prefer: 'return=minimal',
-    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const [haUrl, haInit] = fetchSpy.mock.calls[0];
+    expect(haUrl).toBe('https://example.supabase.co/rest/v1/human_approvals');
+    expect(haInit?.method).toBe('POST');
+    const haHeaders = haInit?.headers as Record<string, string>;
+    expect(haHeaders.apikey).toBe('sb_secret_fixture_key_only');
+    expect(haHeaders.Authorization).toBeUndefined();
 
-    const loggedBody = JSON.parse(String(init?.body));
+    const loggedBody = JSON.parse(String(haInit?.body));
     expect(loggedBody).toMatchObject({
+      tenant_id: 'default',
       invoice_number: doc.invoiceNumber,
       doc_type: doc.docType,
       min_confidence: 0.72,
@@ -261,13 +269,25 @@ describe('Sentinel Gateway Worker', () => {
       status: 'PENDING',
     });
     expect(loggedBody.redacted_payload.document.sellerTrn15).toBe('[REDACTED_TRN]');
+
+    const [cpUrl, cpInit] = fetchSpy.mock.calls[1];
+    expect(cpUrl).toBe('https://example.supabase.co/rest/v1/compliance_passports');
+    const cpHeaders = cpInit?.headers as Record<string, string>;
+    expect(cpHeaders.Authorization).toBeUndefined();
+    const cpBody = JSON.parse(String(cpInit?.body));
+    expect(cpBody).toMatchObject({
+      tenant_id: 'default',
+      sha256_manifest: data.sha256_manifest,
+      source: 'validate',
+      status: 'HUMAN_REVIEW_REQUIRED',
+    });
   });
 
-  it('handles Supabase network errors gracefully during kill-switch logging', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new Error('network down'));
+  it('handles Supabase network errors gracefully during kill-switch logging and manifest persistence', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
     const env: Env = {
       SUPABASE_URL: 'https://example.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+      SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_fixture_key_only',
     };
 
     const res = await postJson(
@@ -287,6 +307,11 @@ describe('Sentinel Gateway Worker', () => {
       table: 'human_approvals',
       reason: 'network_error',
       error: 'network down',
+    });
+    expect(data.ledger).toMatchObject({
+      persisted: false,
+      table: 'compliance_passports',
+      reason: 'network_error',
     });
   });
 
@@ -449,5 +474,198 @@ describe('Sentinel Gateway Worker', () => {
     expect(call.result.isError).toBe(false);
     expect(call.result.structuredContent.status).toBe('PASS');
     expect(call.result.structuredContent.sha256_manifest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('POST /v1/extract returns 503 GEMINI_KEY_MISSING when GEMINI_API_KEY is absent', async () => {
+    const res = await postJson('/v1/extract', { rawText: 'Invoice INV-1 from Al Noor Trading LLC' }, {});
+    expect(res.status).toBe(503);
+    const data = await res.json();
+    expect(data).toMatchObject({ ok: false, code: 'GEMINI_KEY_MISSING', status: 503 });
+    expect(res.headers.get('X-Sentinel-Firewall')).toBe('active');
+  });
+
+  it('POST /v1/extract persists manifest on PASS and logs human_approvals on low-confidence hold', async () => {
+    const doc = createValidDocument();
+    const geminiOkPayload = {
+      steps: [
+        {
+          type: 'model_output',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                document: doc,
+                extracted_tuples: [
+                  {
+                    field_name: 'invoiceNumber',
+                    value: doc.invoiceNumber,
+                    page: 1,
+                    bbox: [10, 20, 40, 200],
+                    confidence: 0.96,
+                    source_quote: doc.invoiceNumber,
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      ],
+    };
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(geminiOkPayload), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'cp-ext-1' }]), { status: 201 }));
+
+    const env: Env = {
+      GEMINI_API_KEY: 'test-gemini-key',
+      SUPABASE_URL: 'https://example.supabase.co',
+      SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_ext_fixture',
+    };
+
+    const passRes = await postJson('/v1/extract', { rawText: 'Invoice INV-2026-0001 AED 1050' }, env);
+    expect(passRes.status).toBe(200);
+    const passData = await passRes.json();
+    expect(passData.status).toBe('PASS');
+    expect(passData.model_used).toBe('gemini-helium');
+    expect(passData.ledger).toMatchObject({ persisted: true, table: 'compliance_passports', id: 'cp-ext-1' });
+    expect(passData.human_approval_logged).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy.mock.calls[1][0]).toBe('https://example.supabase.co/rest/v1/compliance_passports');
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).source).toBe('extract');
+
+    vi.restoreAllMocks();
+
+    const geminiLowPayload = {
+      steps: [
+        {
+          type: 'model_output',
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                document: doc,
+                extracted_tuples: [
+                  {
+                    field_name: 'grossTotal',
+                    value: 1050,
+                    page: 1,
+                    bbox: [200, 100, 230, 300],
+                    confidence: 0.79,
+                    source_quote: 'Total 1050',
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      ],
+    };
+
+    const lowSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify(geminiLowPayload), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'ha-ext-low' }]), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'cp-ext-low' }]), { status: 201 }));
+
+    const lowRes = await postJson('/v1/extract', { rawText: 'Blurry invoice scan' }, env);
+    expect(lowRes.status).toBe(200);
+    const lowData = await lowRes.json();
+    expect(lowData.status).toBe('HUMAN_REVIEW_REQUIRED');
+    expect(lowData.kill_switch_triggered).toBe(true);
+    expect(lowData.ubl_xml).toBeNull();
+    expect(lowData.human_approval_logged).toMatchObject({ logged: true, table: 'human_approvals', id: 'ha-ext-low' });
+    expect(lowData.ledger).toMatchObject({ persisted: true, table: 'compliance_passports', id: 'cp-ext-low' });
+    expect(lowSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('GET /v1/approvals returns 503 when unbound and lists redacted holds with sb_secret_ rule', async () => {
+    const unboundRes = await app.request('/v1/approvals?status=PENDING', { method: 'GET' }, {});
+    expect(unboundRes.status).toBe(503);
+    expect(await unboundRes.json()).toMatchObject({ ok: false, reason: 'env_not_bound' });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            id: 'ha-100',
+            tenant_id: 'acme',
+            invoice_number: 'INV-100',
+            doc_type: 'PINT_AE_INVOICE',
+            min_confidence: 0.72,
+            threshold: 0.88,
+            sha256_manifest: 'a'.repeat(64),
+            injection_blocked: false,
+            redacted_count: 1,
+            redacted_payload: {},
+            reason: 'Low confidence',
+            status: 'PENDING',
+            created_at: '2026-12-21T00:00:00.000Z',
+          },
+        ]),
+        { status: 200 }
+      )
+    );
+
+    const res = await app.request(
+      '/v1/approvals?status=PENDING&tenantId=acme',
+      { method: 'GET' },
+      { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_list_fixture' }
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.items).toHaveLength(1);
+    expect((fetchSpy.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('status=eq.PENDING');
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('tenant_id=eq.acme');
+  });
+
+  it('POST /v1/approvals/:id/decide approves hold with sanitized note and SHA-256 receipt', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: 'ha-200',
+              status: 'PENDING',
+              sha256_manifest: 'b'.repeat(64),
+              tenant_id: 'default',
+              invoice_number: 'INV-200',
+            },
+          ]),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: 'ha-200',
+              status: 'APPROVED',
+              decision_note: 'Verified against TRN [REDACTED_TRN]',
+              decided_by: 'ops-reviewer',
+              decided_at: '2026-12-21T01:00:00.000Z',
+              decision_receipt_sha256: 'c'.repeat(64),
+            },
+          ]),
+          { status: 200 }
+        )
+      );
+
+    const res = await postJson(
+      '/v1/approvals/ha-200/decide',
+      { action: 'APPROVE', note: 'Verified against TRN 100123456789012', decidedBy: 'ops-reviewer' },
+      { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_decide_fixture' }
+    );
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.ok).toBe(true);
+    expect(data.persisted).toBe(true);
+    expect(data.decision_receipt_sha256).toMatch(/^[a-f0-9]{64}$/);
+    const patchBody = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+    expect(patchBody.decision_note).toBe('Verified against TRN [REDACTED_TRN]');
+    expect((fetchSpy.mock.calls[1][1]?.headers as Record<string, string>).Authorization).toBeUndefined();
   });
 });

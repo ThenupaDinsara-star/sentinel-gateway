@@ -2110,6 +2110,826 @@
         font-size: 16px;
       }
     }
+
+    /* Mode tab active styling for Extract & Approvals */
+    .mode-btn[data-mode="extract"][aria-pressed="true"] {
+      border-color: var(--emerald-border);
+      background: var(--emerald-bg);
+      color: var(--emerald);
+    }
+
+    .mode-btn[data-mode="approvals"][aria-pressed="true"] {
+      border-color: var(--amber-border);
+      background: var(--amber-bg);
+      color: var(--amber);
+    }
+
+    .mode-btn[data-mode="approvals"][aria-pressed="true"] .mode-badge {
+      border-color: var(--amber-border);
+      color: var(--amber);
+      background: rgba(7, 10, 15, 0.65);
+    }
+
+    /* Shared sub-workspace shell (Extract & Approvals) */
+    .ops-shell {
+      width: 100%;
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 18px 20px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .ops-shell[hidden] {
+      display: none;
+    }
+
+    .extract-grid {
+      display: grid;
+      grid-template-columns: minmax(380px, 44%) minmax(0, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+
+    .extract-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    /* Input mode toggle */
+    .input-mode-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .input-mode-btn {
+      height: 28px;
+      padding: 0 11px;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .input-mode-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .input-mode-btn.active {
+      background: var(--bg-panel);
+      border-color: var(--border-strong);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    /* Drop zone */
+    .drop-zone {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 22px 16px;
+      background: var(--bg-input);
+      border: 1.5px dashed var(--border-strong);
+      border-radius: var(--radius-md);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.dragover {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.05);
+    }
+
+    .drop-zone-icon {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: var(--radius-sm);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      color: var(--cyan);
+    }
+
+    .drop-zone-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .drop-zone-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .file-input-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .file-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      flex-wrap: wrap;
+    }
+
+    .file-meta-info {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      color: var(--text-primary);
+    }
+
+    .file-meta-name {
+      max-width: 240px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
+    }
+
+    .file-meta-dim {
+      color: var(--text-muted);
+    }
+
+    /* Field input row */
+    .ops-field-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .ops-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 150px;
+      flex: 1;
+    }
+
+    .ops-field label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+
+    .ops-input {
+      height: 34px;
+      padding: 0 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-primary);
+      width: 100%;
+    }
+
+    .ops-input:focus {
+      outline: none;
+      border-color: var(--cyan);
+    }
+
+    /* Preview Stage + SVG 6-Tuple Bounding Box Overlay */
+    .preview-stage-wrap {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 180px;
+      overflow: auto;
+    }
+
+    .preview-stage {
+      position: relative;
+      display: inline-block;
+      max-width: 100%;
+      line-height: 0;
+      border-radius: 4px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: #05080d;
+    }
+
+    .preview-stage img {
+      display: block;
+      max-width: 100%;
+      max-height: 520px;
+      width: auto;
+      height: auto;
+      user-select: none;
+    }
+
+    .bbox-svg-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: auto;
+    }
+
+    .bbox-rect {
+      cursor: pointer;
+      transition: fill-opacity 0.12s, stroke-width 0.12s;
+    }
+
+    .bbox-rect.ok {
+      stroke: #10b981;
+      fill: #10b981;
+      fill-opacity: 0.10;
+      stroke-width: 2.5;
+    }
+
+    .bbox-rect.low {
+      stroke: #f59e0b;
+      fill: #f59e0b;
+      fill-opacity: 0.16;
+      stroke-width: 2.5;
+    }
+
+    .bbox-rect.active {
+      fill-opacity: 0.28;
+      stroke-width: 5;
+    }
+
+    .bbox-legend {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .bbox-legend-items {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .legend-swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-swatch::before {
+      content: '';
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      border: 1.5px solid var(--emerald);
+      background: var(--emerald-bg);
+    }
+
+    .legend-swatch.low::before {
+      border-color: var(--amber);
+      background: var(--amber-bg);
+    }
+
+    .pdf-preview-card {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 18px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+    }
+
+    .pdf-icon-box {
+      width: 46px;
+      height: 54px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      background: var(--bg-input);
+      border: 1px solid var(--crimson-border);
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--crimson);
+    }
+
+    /* 6-Tuple Coordinate Cards */
+    .tuple-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+    }
+
+    .tuple-card {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 11px 12px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--emerald);
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .tuple-card.low {
+      border-left-color: var(--amber);
+    }
+
+    .tuple-card:hover,
+    .tuple-card.active {
+      background: #172130;
+      border-color: var(--cyan);
+    }
+
+    .tuple-card.low:hover,
+    .tuple-card.low.active {
+      border-color: var(--amber);
+    }
+
+    .tuple-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .tuple-field {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--cyan);
+      word-break: break-word;
+    }
+
+    .tuple-val {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      word-break: break-word;
+    }
+
+    .tuple-coords {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-secondary);
+    }
+
+    .tuple-chip {
+      padding: 1px 6px;
+      border-radius: 3px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+    }
+
+    .conf-meter {
+      position: relative;
+      height: 6px;
+      width: 100%;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .conf-meter-fill {
+      height: 100%;
+      background: var(--emerald);
+      transition: width 0.2s ease;
+    }
+
+    .conf-meter-fill.low {
+      background: var(--amber);
+    }
+
+    .conf-meter-threshold {
+      position: absolute;
+      left: 88%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--text-primary);
+      opacity: 0.7;
+    }
+
+    .tuple-quote {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 7px;
+      word-break: break-word;
+      max-height: 68px;
+      overflow: auto;
+    }
+
+    /* Extract Inspector Tabs */
+    .extract-tabs {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-input);
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      overflow-x: auto;
+    }
+
+    .extract-panel {
+      display: none;
+      padding: 14px;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .extract-panel.active {
+      display: flex;
+    }
+
+    .extract-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    /* Structured error box */
+    .structured-error {
+      padding: 12px 14px;
+      background: var(--crimson-bg);
+      border: 1px solid var(--crimson-border);
+      border-radius: var(--radius-md);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .structured-error.warn {
+      background: var(--amber-bg);
+      border-color: var(--amber-border);
+    }
+
+    .structured-error-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: #fca5a5;
+    }
+
+    .structured-error.warn .structured-error-head {
+      color: #fcd34d;
+    }
+
+    .structured-error p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--text-primary);
+    }
+
+    /* Approval Queue */
+    .approvals-toolbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .approvals-controls-right {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .approvals-kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .approval-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .approval-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .approval-card[data-status="PENDING"] {
+      border-left-color: var(--amber);
+    }
+
+    .approval-card[data-status="APPROVED"] {
+      border-left-color: var(--emerald);
+    }
+
+    .approval-card[data-status="REJECTED"] {
+      border-left-color: var(--crimson);
+    }
+
+    .approval-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .approval-title-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .approval-inv {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .approval-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .approval-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .approval-reason {
+      padding: 8px 11px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .approval-hash-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 7px 10px;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .approval-hash-val {
+      color: var(--cyan);
+      word-break: break-all;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .approval-decide-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .approval-decide-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .approval-btn-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn-approve {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 14px;
+      background: var(--emerald);
+      color: #051610;
+      border: 0;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: filter 0.15s, opacity 0.15s;
+    }
+
+    .btn-approve:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+
+    .btn-approve:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-reject {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 34px;
+      padding: 0 14px;
+      background: var(--crimson-bg);
+      color: #fca5a5;
+      border: 1px solid var(--crimson-border);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, opacity 0.15s;
+    }
+
+    .btn-reject:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.22);
+    }
+
+    .btn-reject:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .approval-receipt-box {
+      padding: 10px 12px;
+      background: var(--bg-panel);
+      border: 1px solid var(--emerald-border);
+      border-radius: var(--radius-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .approval-receipt-box.rejected {
+      border-color: var(--crimson-border);
+    }
+
+    .approval-receipt-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .approval-payload-details {
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .approval-payload-details summary {
+      padding: 8px 10px;
+      cursor: pointer;
+      list-style: none;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .approval-payload-details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .approval-payload-details .payload-inner {
+      padding: 0 10px 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .source-badge.live {
+      color: var(--emerald);
+      border-color: var(--emerald-border);
+      background: var(--emerald-bg);
+    }
+
+    .source-badge.err {
+      color: var(--crimson);
+      border-color: var(--crimson-border);
+      background: var(--crimson-bg);
+    }
+
+    .source-badge.warn {
+      color: var(--amber);
+      border-color: var(--amber-border);
+      background: var(--amber-bg);
+    }
+
+    @media (max-width: 1180px) {
+      .extract-grid {
+        grid-template-columns: 1fr;
+      }
+      .extract-kpi-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 640px) {
+      .ops-shell {
+        padding: 14px 12px 32px;
+      }
+      .extract-kpi-grid,
+      .approvals-kpi-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
   </style>
 </head>
 <body>
@@ -2153,9 +2973,18 @@
         <span>Adversarial Arena</span>
         <span id="modeArenaCountBadge" class="mode-badge">16</span>
       </button>
+      <button id="modeExtractBtn" class="mode-btn" type="button" data-mode="extract" aria-pressed="false">
+        <span>Document Extractor</span>
+      </button>
+      <button id="modeApprovalsBtn" class="mode-btn" type="button" data-mode="approvals" aria-pressed="false">
+        <span>Approval Queue</span>
+        <span id="modeApprovalsCountBadge" class="mode-badge">—</span>
+      </button>
     </div>
     <div class="mode-meta">
       <span class="ep-chip">/v1/validate</span>
+      <span class="ep-chip">/v1/extract</span>
+      <span class="ep-chip">/v1/approvals</span>
       <span class="ep-chip">/mcp · Stateless 2026-07-28</span>
       <span>Live edge telemetry · Zero mocks</span>
     </div>
@@ -2614,11 +3443,422 @@
     </footer>
   </main>
 
+  <main id="extractWorkspace" class="ops-shell" hidden aria-label="Document Extractor Multimodal 6-Tuple Console">
+    <section class="arena-header-panel" aria-label="Document Extractor Header">
+      <div class="arena-head-top">
+        <div class="arena-title-group">
+          <h2>
+            <span>Document Extractor</span>
+            <span class="pill pass">GEMINI INTERACTIONS · STORE: FALSE</span>
+          </h2>
+          <p>
+            Extracts structured trade fields with normalized 6-tuple bounding boxes <code>[ymin, xmin, ymax, xmax]</code> (0–1000) via <code>POST /v1/extract</code> using <code>gemini-helium</code> (fallback: <code>gemini-3.5-flash-lite</code>), then runs the edge firewall, <code>0.88</code> confidence kill-switch, and deterministic MOD_01–MOD_13 compliance.
+          </p>
+          <div class="arena-target-line">
+            <span>TARGET ORIGIN</span>
+            <span id="extractTargetUrl" class="arena-target-url">https://sentinel-gateway.acrn-vault.workers.dev</span>
+            <span class="mono">· POST /v1/extract</span>
+          </div>
+        </div>
+        <div class="arena-actions">
+          <span id="extractSourceBadge" class="source-badge">AWAITING EXTRACTION</span>
+        </div>
+      </div>
+    </section>
+
+    <div class="extract-grid">
+      <!-- LEFT COLUMN: INPUT + PREVIEW WITH BBOX OVERLAY -->
+      <section class="extract-col" aria-label="Document Input and Bounding Box Preview">
+        <div class="panel" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="section-label" style="margin-bottom:0;">
+            <span>Extraction Input</span>
+            <div class="input-mode-tabs" role="group" aria-label="Input mode">
+              <button id="extractModeFileBtn" class="input-mode-btn active" type="button" data-extract-input="file">File Upload</button>
+              <button id="extractModeTextBtn" class="input-mode-btn" type="button" data-extract-input="text">Raw Text Paste</button>
+            </div>
+          </div>
+
+          <!-- File Upload Mode -->
+          <div id="extractFilePanel" style="display:flex; flex-direction:column; gap:10px;">
+            <label id="extractDropZone" class="drop-zone" for="extractFileInput">
+              <input id="extractFileInput" class="file-input-hidden" type="file" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf,image/png,image/jpeg,image/webp,image/gif,application/pdf" />
+              <div class="drop-zone-icon" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+              </div>
+              <div class="drop-zone-title">Drop invoice image or PDF, or click to browse</div>
+              <div class="drop-zone-sub">PNG · JPG · WEBP · GIF · PDF (max 10 MB)</div>
+            </label>
+
+            <div id="extractFileMeta" class="file-meta-bar" hidden>
+              <div class="file-meta-info">
+                <span class="pill cyan" id="extractFileMimePill">—</span>
+                <span class="file-meta-name" id="extractFileName">—</span>
+                <span class="file-meta-dim" id="extractFileSize">—</span>
+              </div>
+              <button id="extractClearFileBtn" class="mini-btn" type="button">Clear</button>
+            </div>
+          </div>
+
+          <!-- Raw Text Mode -->
+          <div id="extractTextPanel" hidden style="display:flex; flex-direction:column; gap:8px;">
+            <div class="field-label" style="margin-top:0;">
+              <label for="extractRawTextInput">Raw Invoice / LC Text</label>
+              <button id="extractLoadSampleBtn" class="mini-btn" type="button">Load Sample UAE Invoice Text</button>
+            </div>
+            <textarea id="extractRawTextInput" class="editor-textarea" rows="8" spellcheck="false" placeholder="Paste raw UAE tax invoice, credit note, or Letter of Credit text..."></textarea>
+          </div>
+
+          <div class="ops-field-row">
+            <div class="ops-field">
+              <label for="extractTenantInput">tenantId (optional)</label>
+              <input id="extractTenantInput" class="ops-input" type="text" value="default" placeholder="default" spellcheck="false" autocomplete="off" />
+            </div>
+            <div class="ops-field">
+              <label for="extractDocTypeInput">docType hint (optional)</label>
+              <select id="extractDocTypeInput" class="ops-input">
+                <option value="">Auto-detect</option>
+                <option value="PINT_AE_INVOICE">PINT_AE_INVOICE</option>
+                <option value="UCP_600_LC">UCP_600_LC</option>
+                <option value="NAIC_MPCI">NAIC_MPCI</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="cta-row">
+            <button id="extractRunBtn" class="btn-primary" type="button">
+              <span id="extractRunSpinner" class="spinner" hidden aria-hidden="true"></span>
+              <span id="extractRunBtnLabel">Extract &amp; Validate 6-Tuples</span>
+            </button>
+          </div>
+
+          <div id="extractErrorBox" class="structured-error" hidden role="alert">
+            <div class="structured-error-head">
+              <span id="extractErrorTitle">EXTRACTION FAILED</span>
+              <span id="extractErrorCodePill" class="pill fail">ERROR</span>
+            </div>
+            <p id="extractErrorMessage"></p>
+            <div id="extractErrorMeta" class="approval-meta"></div>
+            <pre id="extractErrorJson" class="code-block nowrap detail-pre" hidden></pre>
+          </div>
+        </div>
+
+        <!-- Live Image Preview + 6-Tuple Bounding Box SVG Overlay -->
+        <div class="panel" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="section-label" style="margin-bottom:0;">
+            <span>Document Preview &amp; 6-Tuple Overlay</span>
+            <span id="extractOverlayHint" class="meta-hint">0–1000 normalized [ymin, xmin, ymax, xmax]</span>
+          </div>
+
+          <div id="extractPreviewWrap" class="preview-stage-wrap">
+            <div id="extractPreviewEmpty" class="empty-state" style="padding:26px 16px;">
+              <div class="empty-title">No Document Loaded</div>
+              <p>Upload a PNG, JPG, WEBP, or GIF invoice to view live interactive 6-tuple bounding box overlays, or switch to Raw Text Paste.</p>
+            </div>
+
+            <div id="extractPreviewStage" class="preview-stage" hidden>
+              <img id="extractPreviewImg" alt="Uploaded trade document preview" />
+              <svg id="extractBboxSvg" class="bbox-svg-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-label="6-tuple bounding box overlay"></svg>
+            </div>
+
+            <div id="extractPdfPreview" class="pdf-preview-card" hidden>
+              <div class="pdf-icon-box">PDF</div>
+              <div style="min-width:0; display:flex; flex-direction:column; gap:3px;">
+                <div id="extractPdfName" style="font-family:var(--font-mono); font-size:12.5px; font-weight:600; color:var(--text-primary); word-break:break-all;">—</div>
+                <div id="extractPdfMeta" style="font-family:var(--font-mono); font-size:11px; color:var(--text-muted);">—</div>
+                <div style="font-size:11.5px; color:var(--text-secondary);">PDF inline binary will be sent directly to the stateless Gemini Interactions API. Coordinate cards appear on the right after extraction.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bbox-legend">
+            <div class="bbox-legend-items">
+              <span class="legend-swatch">Confidence &ge; 0.88</span>
+              <span class="legend-swatch low">Confidence &lt; 0.88 (Kill-Switch)</span>
+            </div>
+            <span id="extractOverlayCount">0 overlays</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: TELEMETRY + 6-TUPLE CARDS + XML + MANIFEST -->
+      <section class="extract-col" aria-label="Extraction Telemetry and Inspector">
+        <article id="extractVerdictCard" class="verdict-card" data-status="READY" aria-live="polite">
+          <div class="verdict-top">
+            <div id="extractVerdictStatus" class="verdict-status">READY</div>
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span id="extractModelBadge" class="pill">MODEL: —</span>
+              <span id="extractFallbackBadge" class="pill" hidden>FALLBACK</span>
+              <span id="extractVerdictSourceBadge" class="source-badge">AWAITING</span>
+            </div>
+          </div>
+          <p id="extractVerdictReason" class="verdict-reason">
+            Upload an invoice image/PDF or paste raw UAE invoice text, then click <strong>Extract &amp; Validate 6-Tuples</strong> to call the live edge worker.
+          </p>
+          <div class="extract-kpi-grid">
+            <div class="kpi-item">
+              <div class="kpi-label">Model Used</div>
+              <div id="extKpiModel" class="kpi-value" style="font-size:12px;">—</div>
+              <div id="extKpiFallback" class="kpi-sub">primary path</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Worker CPU</div>
+              <div id="extKpiCpu" class="kpi-value">—</div>
+              <div id="extKpiRtt" class="kpi-sub">RTT — ms</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Min Confidence</div>
+              <div id="extKpiConf" class="kpi-value">—</div>
+              <div class="kpi-sub">threshold 0.88</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">6-Tuples</div>
+              <div id="extKpiTuples" class="kpi-value">—</div>
+              <div id="extKpiTuplesSub" class="kpi-sub">extracted fields</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Penalty Est.</div>
+              <div id="extKpiPenalty" class="kpi-value">—</div>
+              <div id="extKpiBreaches" class="kpi-sub">0 breaches</div>
+            </div>
+            <div class="kpi-item">
+              <div class="kpi-label">Ledger Persist</div>
+              <div id="extKpiLedger" class="kpi-value" style="font-size:12px;">—</div>
+              <div id="extKpiLedgerSub" class="kpi-sub">awaiting run</div>
+            </div>
+          </div>
+        </article>
+
+        <div class="panel" style="padding:0; overflow:hidden;">
+          <div class="extract-tabs" role="tablist" aria-label="Extraction inspector tabs">
+            <button id="extTab-tuples" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="extPanel-tuples" data-ext-tab="tuples">
+              <span>6-Tuple Coordinates</span>
+              <span id="extTabCountTuples" class="tab-count">0</span>
+            </button>
+            <button id="extTab-xml" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extPanel-xml" data-ext-tab="xml">
+              <span>UBL 2.1 XML</span>
+              <span id="extTabCountXml" class="tab-count">—</span>
+            </button>
+            <button id="extTab-firewall" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extPanel-firewall" data-ext-tab="firewall">
+              <span>Firewall &amp; Redacted</span>
+              <span id="extTabCountFw" class="tab-count">0</span>
+            </button>
+            <button id="extTab-manifest" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extPanel-manifest" data-ext-tab="manifest">
+              <span>SHA-256 &amp; Ledger</span>
+              <span id="extTabCountManifest" class="tab-count">—</span>
+            </button>
+          </div>
+
+          <div id="extPanel-tuples" class="extract-panel active" role="tabpanel" aria-labelledby="extTab-tuples">
+            <div id="extractTuplesEmpty" class="empty-state">
+              <div class="empty-title">No 6-Tuples Extracted Yet</div>
+              <p>Each extracted field renders with its <code>page</code>, normalized <code>bbox [ymin, xmin, ymax, xmax]</code>, confidence meter against the <code>0.88</code> gate, and verbatim <code>source_quote</code>.</p>
+            </div>
+            <div id="extractTuplesGrid" class="tuple-grid" hidden></div>
+          </div>
+
+          <div id="extPanel-xml" class="extract-panel" role="tabpanel" aria-labelledby="extTab-xml">
+            <div class="panel-toolbar">
+              <span class="section-label" style="margin-bottom:0;">Compiled Peppol PINT AE 1.0.5 UBL 2.1 XML</span>
+              <div class="toolbar-actions">
+                <button id="extCopyXmlBtn" class="action-btn" type="button" disabled>Copy XML</button>
+                <button id="extDownloadXmlBtn" class="action-btn" type="button" disabled>Download .xml</button>
+              </div>
+            </div>
+            <div id="extXmlEmpty" class="empty-state">
+              <div id="extXmlEmptyTitle" class="empty-title">No UBL 2.1 XML Compiled</div>
+              <p id="extXmlEmptyDesc">UBL XML is emitted only when <code>min_confidence &ge; 0.88</code> and deterministic compliance returns <code>PASS</code>.</p>
+            </div>
+            <pre id="extXmlViewer" class="code-block nowrap" hidden></pre>
+          </div>
+
+          <div id="extPanel-firewall" class="extract-panel" role="tabpanel" aria-labelledby="extTab-firewall">
+            <div id="extFwEmpty" class="empty-state">
+              <div class="empty-title">Firewall Output Pending</div>
+              <p>Run extraction to inspect blocked prompt injections, redacted UAE IBANs / TRNs, and <code>redacted_payload</code>.</p>
+            </div>
+            <div id="extFwContent" hidden style="display:flex; flex-direction:column; gap:12px;">
+              <div class="stats-strip">
+                <div class="stat-box">
+                  <div class="s-label">Injections Blocked</div>
+                  <div id="extFwInj" class="s-val">0</div>
+                </div>
+                <div class="stat-box">
+                  <div class="s-label">PII Redacted</div>
+                  <div id="extFwPii" class="s-val">0</div>
+                </div>
+                <div class="stat-box">
+                  <div class="s-label">Audit Entries</div>
+                  <div id="extFwAudit" class="s-val">0</div>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Type</th>
+                      <th>Field</th>
+                      <th>Count</th>
+                      <th>Replacement</th>
+                      <th>Masked Sample</th>
+                    </tr>
+                  </thead>
+                  <tbody id="extFwAuditBody"></tbody>
+                </table>
+              </div>
+              <div>
+                <div class="panel-toolbar" style="margin-bottom:6px;">
+                  <span class="section-label" style="margin-bottom:0;">redacted_payload</span>
+                  <button id="extCopyRedactedBtn" class="action-btn" type="button">Copy JSON</button>
+                </div>
+                <pre id="extRedactedJsonPre" class="code-block nowrap"></pre>
+              </div>
+            </div>
+          </div>
+
+          <div id="extPanel-manifest" class="extract-panel" role="tabpanel" aria-labelledby="extTab-manifest">
+            <div id="extManifestEmpty" class="empty-state">
+              <div class="empty-title">Manifest &amp; Ledger Status Pending</div>
+              <p>SHA-256 canonical manifest digest and Supabase ledger persistence status appear here after extraction.</p>
+            </div>
+            <div id="extManifestContent" hidden style="display:flex; flex-direction:column; gap:12px;">
+              <div class="digest-box">
+                <div class="panel-toolbar">
+                  <span class="section-label" style="margin-bottom:0; color:var(--cyan);">sha256_manifest</span>
+                  <button id="extCopyHashBtn" class="action-btn" type="button">Copy Hash</button>
+                </div>
+                <div id="extManifestHash" class="digest-hash"></div>
+              </div>
+              <div id="extLedgerMetaGrid" class="meta-grid"></div>
+              <div>
+                <div class="panel-toolbar" style="margin-bottom:6px;">
+                  <span class="section-label" style="margin-bottom:0;">Raw Extraction Response JSON</span>
+                  <button id="extCopyRawJsonBtn" class="action-btn" type="button">Copy JSON</button>
+                </div>
+                <pre id="extRawJsonPre" class="code-block nowrap detail-pre"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="arena-footer">
+      <span>Sentinel Gateway · Document Extractor · Zero-data-retention Gemini Interactions API</span>
+      <span>Honest live edge status · All extracted quotes and payloads HTML-escaped</span>
+    </footer>
+  </main>
+
+  <main id="approvalsWorkspace" class="ops-shell" hidden aria-label="Human-in-the-Loop Approval Queue">
+    <section class="arena-header-panel" aria-label="Approval Queue Controls">
+      <div class="arena-head-top">
+        <div class="arena-title-group">
+          <h2>
+            <span>Approval Queue</span>
+            <span class="pill warn">C &lt; 0.88 KILL-SWITCH</span>
+          </h2>
+          <p>
+            Review low-confidence and flagged trade documents persisted to <code>human_approvals</code> via <code>GET /v1/approvals</code>. Decisions post atomically to <code>POST /v1/approvals/:id/decide</code> and return a deterministic updated SHA-256 receipt (<code>decision_receipt_sha256</code>).
+          </p>
+          <div class="arena-target-line">
+            <span>TARGET ORIGIN</span>
+            <span id="approvalsTargetUrl" class="arena-target-url">https://sentinel-gateway.acrn-vault.workers.dev</span>
+            <span class="mono">· /v1/approvals</span>
+          </div>
+        </div>
+        <div class="arena-actions">
+          <span id="approvalsSourceBadge" class="source-badge">IDLE</span>
+          <button id="approvalsRefreshBtn" class="arena-btn-run" type="button">
+            <span id="approvalsRefreshSpinner" class="spinner" hidden aria-hidden="true"></span>
+            <span id="approvalsRefreshLabel">Refresh Queue</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="approvals-toolbar">
+        <div class="filter-group" role="group" aria-label="Filter approvals by status">
+          <span class="filter-label">Status</span>
+          <button class="filter-chip active" type="button" data-approval-status="PENDING">PENDING</button>
+          <button class="filter-chip" type="button" data-approval-status="APPROVED">APPROVED</button>
+          <button class="filter-chip" type="button" data-approval-status="REJECTED">REJECTED</button>
+          <button class="filter-chip" type="button" data-approval-status="ALL">ALL</button>
+        </div>
+
+        <div class="approvals-controls-right">
+          <div class="ops-field" style="min-width:150px; flex:0 1 170px;">
+            <label for="approvalsTenantInput">tenantId filter</label>
+            <input id="approvalsTenantInput" class="ops-input" type="text" placeholder="all tenants" spellcheck="false" autocomplete="off" />
+          </div>
+          <div class="ops-field" style="min-width:170px; flex:0 1 210px;">
+            <label for="approvalsReviewerInput">Reviewer Name</label>
+            <input id="approvalsReviewerInput" class="ops-input" type="text" value="Compliance Officer" placeholder="Reviewer name" autocomplete="name" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="approvals-kpi-strip" aria-label="Approval Queue Metrics">
+      <div class="arena-kpi">
+        <div class="k-label">Loaded Items</div>
+        <div id="appKpiTotal" class="k-val muted">0</div>
+        <div id="appKpiFilterSub" class="k-sub">filter: PENDING</div>
+      </div>
+      <div class="arena-kpi">
+        <div class="k-label">Pending Review</div>
+        <div id="appKpiPending" class="k-val muted">0</div>
+        <div class="k-sub">awaiting human decision</div>
+      </div>
+      <div class="arena-kpi">
+        <div class="k-label">Approved</div>
+        <div id="appKpiApproved" class="k-val muted">0</div>
+        <div class="k-sub">SHA-256 receipt signed</div>
+      </div>
+      <div class="arena-kpi">
+        <div class="k-label">Rejected</div>
+        <div id="appKpiRejected" class="k-val muted">0</div>
+        <div class="k-sub">blocked from emission</div>
+      </div>
+    </section>
+
+    <div id="approvalsErrorBox" class="structured-error warn" hidden role="alert">
+      <div class="structured-error-head">
+        <span id="approvalsErrorTitle">LEDGER UNAVAILABLE</span>
+        <span id="approvalsErrorPill" class="pill warn">STATUS</span>
+      </div>
+      <p id="approvalsErrorMessage"></p>
+    </div>
+
+    <section id="approvalsListWrap" aria-label="Approval Queue Items">
+      <div id="approvalsEmpty" class="panel">
+        <div class="empty-state" style="padding:28px 16px;">
+          <div id="approvalsEmptyTitle" class="empty-title">Queue Not Loaded</div>
+          <p id="approvalsEmptyDesc">Click <strong>Refresh Queue</strong> to query <code>GET /v1/approvals</code> from the live edge worker.</p>
+        </div>
+      </div>
+      <div id="approvalsList" class="approval-list" hidden></div>
+    </section>
+
+    <footer class="arena-footer">
+      <span>Sentinel Gateway · Human Approval Queue · Supabase PostgREST Ledger</span>
+      <span>Redacted payloads only · Honest live status · Zero fake rows</span>
+    </footer>
+  </main>
+
   <script>
     (function () {
       'use strict';
 
-      const DEFAULT_ENDPOINT = 'https://sentinel-gateway.acrn-vault.workers.dev';
+      const FALLBACK_ENDPOINT = 'https://sentinel-gateway.acrn-vault.workers.dev';
+      const DEFAULT_ENDPOINT = (
+        typeof window !== 'undefined' &&
+        window.location &&
+        window.location.protocol === 'https:' &&
+        window.location.hostname === 'sentinel-gateway.acrn-vault.workers.dev' &&
+        window.location.origin
+      ) ? window.location.origin : FALLBACK_ENDPOINT;
       const KILL_SWITCH_THRESHOLD = 0.88;
       const HEALTH_INTERVAL_MS = 30000;
 
@@ -4483,15 +5723,32 @@
       }
 
       function switchMode(mode) {
-        const isArena = mode === 'arena';
-        arenaState.mode = isArena ? 'arena' : 'command';
-        arenaEl.modeCommandBtn.setAttribute('aria-pressed', String(!isArena));
-        arenaEl.modeArenaBtn.setAttribute('aria-pressed', String(isArena));
-        arenaEl.commandWorkspace.hidden = isArena;
-        arenaEl.arenaWorkspace.hidden = !isArena;
-        if (isArena) {
+        const valid = mode === 'arena' || mode === 'extract' || mode === 'approvals' ? mode : 'command';
+        arenaState.mode = valid;
+        arenaEl.modeCommandBtn.setAttribute('aria-pressed', String(valid === 'command'));
+        arenaEl.modeArenaBtn.setAttribute('aria-pressed', String(valid === 'arena'));
+        const extBtn = document.getElementById('modeExtractBtn');
+        const appBtn = document.getElementById('modeApprovalsBtn');
+        if (extBtn) extBtn.setAttribute('aria-pressed', String(valid === 'extract'));
+        if (appBtn) appBtn.setAttribute('aria-pressed', String(valid === 'approvals'));
+
+        arenaEl.commandWorkspace.hidden = valid !== 'command';
+        arenaEl.arenaWorkspace.hidden = valid !== 'arena';
+        const extWs = document.getElementById('extractWorkspace');
+        const appWs = document.getElementById('approvalsWorkspace');
+        if (extWs) extWs.hidden = valid !== 'extract';
+        if (appWs) appWs.hidden = valid !== 'approvals';
+
+        if (valid === 'arena') {
           syncArenaTargetUrl();
           renderArenaAll();
+        } else if (valid === 'extract') {
+          syncOpsTargetUrls();
+        } else if (valid === 'approvals') {
+          syncOpsTargetUrls();
+          if (typeof window.__sentinelOnApprovalsOpen === 'function') {
+            window.__sentinelOnApprovalsOpen();
+          }
         }
       }
 
@@ -5130,9 +6387,1145 @@
         }
       });
 
+      // =========================================================================
+      // DAY 3: DOCUMENT EXTRACTOR & APPROVAL QUEUE
+      // =========================================================================
+      const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+      const SUPPORTED_MIMES = new Set([
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'image/gif',
+        'application/pdf'
+      ]);
+
+      const SAMPLE_UAE_INVOICE_TEXT = [
+        'TAX INVOICE',
+        'Invoice Number: INV-2026-AE-0912',
+        'Issue Date: 2026-12-20',
+        'Due Date: 2027-01-19',
+        'Invoice Type Code: 380 (Standard Commercial Invoice)',
+        'Transaction Flag (BTAE-02): 00000000',
+        'Currency: AED',
+        '',
+        'Seller: Al Masaood Industrial Solutions LLC',
+        'Seller TRN: 100234567890123',
+        'Address: Plot 42, Mussafah Industrial Area, Abu Dhabi, UAE',
+        'Bank IBAN: AE070331234567890123456',
+        '',
+        'Buyer: Dubai Maritime Logistics PJSC',
+        'Buyer TRN: 100876543210987',
+        'Address: Jebel Ali Free Zone South, Dubai, UAE',
+        '',
+        'Line Items:',
+        '1. Peppol Access Point Gateway Annual License | Qty: 1 | Unit Price: 2400.00 | VAT 5% (S) | Line Total: 2400.00',
+        '2. Edge Compliance Rulepack Support (Q4 2026) | Qty: 2 | Unit Price: 800.00 | VAT 5% (S) | Line Total: 1600.00',
+        '',
+        'Net Total (excl. VAT): AED 4000.00',
+        'Total VAT (5%): AED 200.00',
+        'Gross Total (incl. VAT): AED 4200.00'
+      ].join('\n');
+
+      const opsEl = {
+        modeExtractBtn: document.getElementById('modeExtractBtn'),
+        modeApprovalsBtn: document.getElementById('modeApprovalsBtn'),
+        modeApprovalsCountBadge: document.getElementById('modeApprovalsCountBadge'),
+
+        extractTargetUrl: document.getElementById('extractTargetUrl'),
+        extractSourceBadge: document.getElementById('extractSourceBadge'),
+        extractModeFileBtn: document.getElementById('extractModeFileBtn'),
+        extractModeTextBtn: document.getElementById('extractModeTextBtn'),
+        extractFilePanel: document.getElementById('extractFilePanel'),
+        extractTextPanel: document.getElementById('extractTextPanel'),
+        extractDropZone: document.getElementById('extractDropZone'),
+        extractFileInput: document.getElementById('extractFileInput'),
+        extractFileMeta: document.getElementById('extractFileMeta'),
+        extractFileMimePill: document.getElementById('extractFileMimePill'),
+        extractFileName: document.getElementById('extractFileName'),
+        extractFileSize: document.getElementById('extractFileSize'),
+        extractClearFileBtn: document.getElementById('extractClearFileBtn'),
+        extractRawTextInput: document.getElementById('extractRawTextInput'),
+        extractLoadSampleBtn: document.getElementById('extractLoadSampleBtn'),
+        extractTenantInput: document.getElementById('extractTenantInput'),
+        extractDocTypeInput: document.getElementById('extractDocTypeInput'),
+        extractRunBtn: document.getElementById('extractRunBtn'),
+        extractRunSpinner: document.getElementById('extractRunSpinner'),
+        extractRunBtnLabel: document.getElementById('extractRunBtnLabel'),
+
+        extractErrorBox: document.getElementById('extractErrorBox'),
+        extractErrorTitle: document.getElementById('extractErrorTitle'),
+        extractErrorCodePill: document.getElementById('extractErrorCodePill'),
+        extractErrorMessage: document.getElementById('extractErrorMessage'),
+        extractErrorMeta: document.getElementById('extractErrorMeta'),
+        extractErrorJson: document.getElementById('extractErrorJson'),
+
+        extractPreviewEmpty: document.getElementById('extractPreviewEmpty'),
+        extractPreviewStage: document.getElementById('extractPreviewStage'),
+        extractPreviewImg: document.getElementById('extractPreviewImg'),
+        extractBboxSvg: document.getElementById('extractBboxSvg'),
+        extractPdfPreview: document.getElementById('extractPdfPreview'),
+        extractPdfName: document.getElementById('extractPdfName'),
+        extractPdfMeta: document.getElementById('extractPdfMeta'),
+        extractOverlayCount: document.getElementById('extractOverlayCount'),
+
+        extractVerdictCard: document.getElementById('extractVerdictCard'),
+        extractVerdictStatus: document.getElementById('extractVerdictStatus'),
+        extractModelBadge: document.getElementById('extractModelBadge'),
+        extractFallbackBadge: document.getElementById('extractFallbackBadge'),
+        extractVerdictSourceBadge: document.getElementById('extractVerdictSourceBadge'),
+        extractVerdictReason: document.getElementById('extractVerdictReason'),
+        extKpiModel: document.getElementById('extKpiModel'),
+        extKpiFallback: document.getElementById('extKpiFallback'),
+        extKpiCpu: document.getElementById('extKpiCpu'),
+        extKpiRtt: document.getElementById('extKpiRtt'),
+        extKpiConf: document.getElementById('extKpiConf'),
+        extKpiTuples: document.getElementById('extKpiTuples'),
+        extKpiTuplesSub: document.getElementById('extKpiTuplesSub'),
+        extKpiPenalty: document.getElementById('extKpiPenalty'),
+        extKpiBreaches: document.getElementById('extKpiBreaches'),
+        extKpiLedger: document.getElementById('extKpiLedger'),
+        extKpiLedgerSub: document.getElementById('extKpiLedgerSub'),
+
+        extTabBtns: document.querySelectorAll('[data-ext-tab]'),
+        extTabCountTuples: document.getElementById('extTabCountTuples'),
+        extTabCountXml: document.getElementById('extTabCountXml'),
+        extTabCountFw: document.getElementById('extTabCountFw'),
+        extTabCountManifest: document.getElementById('extTabCountManifest'),
+        extractTuplesEmpty: document.getElementById('extractTuplesEmpty'),
+        extractTuplesGrid: document.getElementById('extractTuplesGrid'),
+        extCopyXmlBtn: document.getElementById('extCopyXmlBtn'),
+        extDownloadXmlBtn: document.getElementById('extDownloadXmlBtn'),
+        extXmlEmpty: document.getElementById('extXmlEmpty'),
+        extXmlEmptyTitle: document.getElementById('extXmlEmptyTitle'),
+        extXmlEmptyDesc: document.getElementById('extXmlEmptyDesc'),
+        extXmlViewer: document.getElementById('extXmlViewer'),
+        extFwEmpty: document.getElementById('extFwEmpty'),
+        extFwContent: document.getElementById('extFwContent'),
+        extFwInj: document.getElementById('extFwInj'),
+        extFwPii: document.getElementById('extFwPii'),
+        extFwAudit: document.getElementById('extFwAudit'),
+        extFwAuditBody: document.getElementById('extFwAuditBody'),
+        extCopyRedactedBtn: document.getElementById('extCopyRedactedBtn'),
+        extRedactedJsonPre: document.getElementById('extRedactedJsonPre'),
+        extManifestEmpty: document.getElementById('extManifestEmpty'),
+        extManifestContent: document.getElementById('extManifestContent'),
+        extCopyHashBtn: document.getElementById('extCopyHashBtn'),
+        extManifestHash: document.getElementById('extManifestHash'),
+        extLedgerMetaGrid: document.getElementById('extLedgerMetaGrid'),
+        extCopyRawJsonBtn: document.getElementById('extCopyRawJsonBtn'),
+        extRawJsonPre: document.getElementById('extRawJsonPre'),
+
+        approvalsTargetUrl: document.getElementById('approvalsTargetUrl'),
+        approvalsSourceBadge: document.getElementById('approvalsSourceBadge'),
+        approvalsRefreshBtn: document.getElementById('approvalsRefreshBtn'),
+        approvalsRefreshSpinner: document.getElementById('approvalsRefreshSpinner'),
+        approvalsRefreshLabel: document.getElementById('approvalsRefreshLabel'),
+        approvalsStatusChips: document.querySelectorAll('[data-approval-status]'),
+        approvalsTenantInput: document.getElementById('approvalsTenantInput'),
+        approvalsReviewerInput: document.getElementById('approvalsReviewerInput'),
+        appKpiTotal: document.getElementById('appKpiTotal'),
+        appKpiFilterSub: document.getElementById('appKpiFilterSub'),
+        appKpiPending: document.getElementById('appKpiPending'),
+        appKpiApproved: document.getElementById('appKpiApproved'),
+        appKpiRejected: document.getElementById('appKpiRejected'),
+        approvalsErrorBox: document.getElementById('approvalsErrorBox'),
+        approvalsErrorTitle: document.getElementById('approvalsErrorTitle'),
+        approvalsErrorPill: document.getElementById('approvalsErrorPill'),
+        approvalsErrorMessage: document.getElementById('approvalsErrorMessage'),
+        approvalsEmpty: document.getElementById('approvalsEmpty'),
+        approvalsEmptyTitle: document.getElementById('approvalsEmptyTitle'),
+        approvalsEmptyDesc: document.getElementById('approvalsEmptyDesc'),
+        approvalsList: document.getElementById('approvalsList')
+      };
+
+      const extractState = {
+        inputMode: 'file', // 'file' | 'text'
+        file: null,        // { name, mimeType, size, base64, dataUrl }
+        tuples: [],
+        activeTupleIndex: -1,
+        running: false,
+        lastResponse: null,
+        lastXml: '',
+        lastHash: '',
+        lastInvoiceNumber: 'sentinel-extracted'
+      };
+
+      const approvalsState = {
+        statusFilter: 'PENDING',
+        items: [],
+        loadedOnce: false,
+        loading: false,
+        notes: {},
+        deciding: {},
+        itemErrors: {}
+      };
+
+      function syncOpsTargetUrls() {
+        const ep = getCurrentEndpoint();
+        if (opsEl.extractTargetUrl) opsEl.extractTargetUrl.textContent = ep;
+        if (opsEl.approvalsTargetUrl) opsEl.approvalsTargetUrl.textContent = ep;
+      }
+
+      function formatBytes(bytes) {
+        const n = Number(bytes) || 0;
+        if (n < 1024) return n + ' B';
+        if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+        return (n / (1024 * 1024)).toFixed(2) + ' MB';
+      }
+
+      function formatIsoShort(iso) {
+        if (!iso) return '—';
+        try {
+          const d = new Date(iso);
+          if (Number.isNaN(d.getTime())) return String(iso);
+          return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+        } catch (_) {
+          return String(iso);
+        }
+      }
+
+      function inferMimeFromFile(file) {
+        if (file.type && SUPPORTED_MIMES.has(file.type.toLowerCase())) {
+          return file.type.toLowerCase();
+        }
+        const name = String(file.name || '').toLowerCase();
+        if (name.endsWith('.png')) return 'image/png';
+        if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+        if (name.endsWith('.webp')) return 'image/webp';
+        if (name.endsWith('.gif')) return 'image/gif';
+        if (name.endsWith('.pdf')) return 'application/pdf';
+        return file.type || 'application/octet-stream';
+      }
+
+      function setSourceBadge(badgeEl, text, tone) {
+        if (!badgeEl) return;
+        badgeEl.textContent = text;
+        badgeEl.className = 'source-badge' + (tone ? ' ' + tone : '');
+      }
+
+      function showExtractError(title, code, message, metaText, jsonObj, isWarn) {
+        opsEl.extractErrorBox.hidden = false;
+        opsEl.extractErrorBox.classList.toggle('warn', Boolean(isWarn));
+        opsEl.extractErrorTitle.textContent = title;
+        opsEl.extractErrorCodePill.textContent = code || 'ERROR';
+        opsEl.extractErrorCodePill.className = isWarn ? 'pill warn' : 'pill fail';
+        opsEl.extractErrorMessage.textContent = message;
+        opsEl.extractErrorMeta.textContent = metaText || '';
+        opsEl.extractErrorMeta.hidden = !metaText;
+        if (jsonObj !== undefined && jsonObj !== null) {
+          opsEl.extractErrorJson.hidden = false;
+          opsEl.extractErrorJson.textContent = typeof jsonObj === 'string'
+            ? jsonObj
+            : JSON.stringify(jsonObj, null, 2);
+        } else {
+          opsEl.extractErrorJson.hidden = true;
+          opsEl.extractErrorJson.textContent = '';
+        }
+      }
+
+      function clearExtractError() {
+        opsEl.extractErrorBox.hidden = true;
+        opsEl.extractErrorJson.hidden = true;
+        opsEl.extractErrorJson.textContent = '';
+      }
+
+      function switchExtractInputMode(mode) {
+        const isFile = mode !== 'text';
+        extractState.inputMode = isFile ? 'file' : 'text';
+        opsEl.extractModeFileBtn.classList.toggle('active', isFile);
+        opsEl.extractModeTextBtn.classList.toggle('active', !isFile);
+        opsEl.extractFilePanel.hidden = !isFile;
+        opsEl.extractTextPanel.hidden = isFile;
+        clearExtractError();
+      }
+
+      function activateExtractTab(tabName) {
+        opsEl.extTabBtns.forEach((btn) => {
+          const active = btn.dataset.extTab === tabName;
+          btn.setAttribute('aria-selected', String(active));
+        });
+        ['tuples', 'xml', 'firewall', 'manifest'].forEach((name) => {
+          const panel = document.getElementById('extPanel-' + name);
+          if (panel) panel.classList.toggle('active', name === tabName);
+        });
+      }
+
+      function updateExtractPreview() {
+        const f = extractState.file;
+        if (!f) {
+          opsEl.extractFileMeta.hidden = true;
+          opsEl.extractPreviewEmpty.hidden = false;
+          opsEl.extractPreviewStage.hidden = true;
+          opsEl.extractPdfPreview.hidden = true;
+          opsEl.extractPreviewImg.removeAttribute('src');
+          opsEl.extractBboxSvg.innerHTML = '';
+          opsEl.extractOverlayCount.textContent = '0 overlays';
+          return;
+        }
+
+        opsEl.extractFileMeta.hidden = false;
+        opsEl.extractFileMimePill.textContent = f.mimeType;
+        opsEl.extractFileName.textContent = f.name;
+        opsEl.extractFileSize.textContent = formatBytes(f.size);
+        opsEl.extractPreviewEmpty.hidden = true;
+
+        if (f.mimeType.startsWith('image/')) {
+          opsEl.extractPdfPreview.hidden = true;
+          opsEl.extractPreviewStage.hidden = false;
+          opsEl.extractPreviewImg.src = f.dataUrl;
+          renderExtractBboxOverlay();
+        } else {
+          opsEl.extractPreviewStage.hidden = true;
+          opsEl.extractPdfPreview.hidden = false;
+          opsEl.extractPdfName.textContent = f.name;
+          opsEl.extractPdfMeta.textContent = f.mimeType + ' · ' + formatBytes(f.size);
+          opsEl.extractBboxSvg.innerHTML = '';
+          opsEl.extractOverlayCount.textContent = 'PDF (coordinate cards shown)';
+        }
+      }
+
+      function clearExtractFile() {
+        extractState.file = null;
+        opsEl.extractFileInput.value = '';
+        updateExtractPreview();
+      }
+
+      function handleExtractFileSelected(file) {
+        clearExtractError();
+        if (!file) return;
+        const mime = inferMimeFromFile(file);
+        if (!SUPPORTED_MIMES.has(mime)) {
+          showExtractError(
+            'UNSUPPORTED FILE TYPE',
+            'BAD_MIME',
+            'Supported types are PNG, JPG, WEBP, GIF, and PDF. Received: ' + mime,
+            '',
+            null,
+            true
+          );
+          return;
+        }
+        if (file.size > MAX_UPLOAD_BYTES) {
+          showExtractError(
+            'FILE TOO LARGE',
+            'LIMIT_10MB',
+            'Maximum supported upload size is 10 MB. Selected file is ' + formatBytes(file.size) + '.',
+            '',
+            null,
+            true
+          );
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          const commaIdx = dataUrl.indexOf(',');
+          const rawBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+          extractState.file = {
+            name: file.name || 'document',
+            mimeType: mime,
+            size: file.size,
+            base64: rawBase64,
+            dataUrl
+          };
+          extractState.tuples = [];
+          extractState.activeTupleIndex = -1;
+          updateExtractPreview();
+        };
+        reader.onerror = () => {
+          showExtractError('FILE READ FAILED', 'IO_ERROR', 'Could not read the selected file in the browser.', '', null, false);
+        };
+        reader.readAsDataURL(file);
+      }
+
+      function normalizeTupleCoords(tuple) {
+        const bbox = Array.isArray(tuple && tuple.bbox) ? tuple.bbox : null;
+        if (!bbox || bbox.length !== 4) return null;
+        const ymin = Number(bbox[0]);
+        const xmin = Number(bbox[1]);
+        const ymax = Number(bbox[2]);
+        const xmax = Number(bbox[3]);
+        if (![ymin, xmin, ymax, xmax].every(Number.isFinite)) return null;
+        const clampedY1 = Math.max(0, Math.min(1000, ymin));
+        const clampedX1 = Math.max(0, Math.min(1000, xmin));
+        const clampedY2 = Math.max(clampedY1, Math.min(1000, ymax));
+        const clampedX2 = Math.max(clampedX1, Math.min(1000, xmax));
+        return {
+          ymin: clampedY1,
+          xmin: clampedX1,
+          ymax: clampedY2,
+          xmax: clampedX2,
+          width: Math.max(8, clampedX2 - clampedX1),
+          height: Math.max(8, clampedY2 - clampedY1)
+        };
+      }
+
+      function renderExtractBboxOverlay() {
+        const isImage = Boolean(extractState.file && extractState.file.mimeType.startsWith('image/'));
+        if (!isImage) {
+          opsEl.extractBboxSvg.innerHTML = '';
+          opsEl.extractOverlayCount.textContent = extractState.file ? 'PDF (coordinate cards shown)' : '0 overlays';
+          return;
+        }
+
+        const svgParts = [];
+        let rendered = 0;
+        extractState.tuples.forEach((t, idx) => {
+          const coords = normalizeTupleCoords(t);
+          if (!coords) return;
+          const conf = Number(t.confidence);
+          const isLow = !Number.isFinite(conf) || conf < KILL_SWITCH_THRESHOLD;
+          const activeCls = extractState.activeTupleIndex === idx ? ' active' : '';
+          const stateCls = isLow ? 'low' : 'ok';
+          const label = String(t.field_name || ('field_' + (idx + 1))) + ' · C=' + (Number.isFinite(conf) ? conf.toFixed(2) : '0.00');
+          svgParts.push(
+            '<rect class="bbox-rect ' + stateCls + activeCls + '"'
+            + ' data-tuple-idx="' + idx + '"'
+            + ' x="' + coords.xmin.toFixed(1) + '"'
+            + ' y="' + coords.ymin.toFixed(1) + '"'
+            + ' width="' + coords.width.toFixed(1) + '"'
+            + ' height="' + coords.height.toFixed(1) + '"'
+            + ' rx="6" ry="6">'
+            + '<title>' + escapeHtml(label) + '</title>'
+            + '</rect>'
+          );
+          rendered++;
+        });
+
+        opsEl.extractBboxSvg.innerHTML = svgParts.join('');
+        opsEl.extractOverlayCount.textContent = rendered + (rendered === 1 ? ' overlay' : ' overlays');
+      }
+
+      function setActiveTuple(idx, scrollCardIntoView) {
+        extractState.activeTupleIndex = idx;
+        opsEl.extractBboxSvg.querySelectorAll('.bbox-rect').forEach((node) => {
+          const nIdx = Number(node.getAttribute('data-tuple-idx'));
+          node.classList.toggle('active', nIdx === idx);
+        });
+        let targetCard = null;
+        opsEl.extractTuplesGrid.querySelectorAll('.tuple-card').forEach((card) => {
+          const cIdx = Number(card.getAttribute('data-tuple-idx'));
+          const isActive = cIdx === idx;
+          card.classList.toggle('active', isActive);
+          if (isActive) targetCard = card;
+        });
+        if (scrollCardIntoView && targetCard) {
+          targetCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+
+      function renderExtractTuples(tuples) {
+        const list = Array.isArray(tuples) ? tuples : [];
+        extractState.tuples = list;
+        opsEl.extTabCountTuples.textContent = String(list.length);
+        opsEl.extKpiTuples.textContent = String(list.length);
+
+        const lowCount = list.filter((t) => {
+          const c = Number(t && t.confidence);
+          return !Number.isFinite(c) || c < KILL_SWITCH_THRESHOLD;
+        }).length;
+        opsEl.extKpiTuplesSub.textContent = lowCount > 0 ? (lowCount + ' below 0.88') : 'all >= 0.88';
+
+        if (list.length === 0) {
+          opsEl.extractTuplesEmpty.hidden = false;
+          opsEl.extractTuplesGrid.hidden = true;
+          opsEl.extractTuplesGrid.innerHTML = '';
+          renderExtractBboxOverlay();
+          return;
+        }
+
+        opsEl.extractTuplesEmpty.hidden = true;
+        opsEl.extractTuplesGrid.hidden = false;
+        opsEl.extractTuplesGrid.innerHTML = list.map((t, idx) => {
+          const fieldName = t.field_name || ('field_' + (idx + 1));
+          const val = t.value === null || t.value === undefined ? 'null' : String(t.value);
+          const page = Number.isFinite(Number(t.page)) ? Number(t.page) : 1;
+          const conf = Number(t.confidence);
+          const confSafe = Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0;
+          const isLow = confSafe < KILL_SWITCH_THRESHOLD;
+          const bboxArr = Array.isArray(t.bbox) ? t.bbox.map((v) => Math.round(Number(v) || 0)) : [0, 0, 0, 0];
+          const quote = t.source_quote ? String(t.source_quote) : '';
+          const activeCls = extractState.activeTupleIndex === idx ? ' active' : '';
+          return '<article class="tuple-card' + (isLow ? ' low' : '') + activeCls + '" data-tuple-idx="' + idx + '">'
+            + '<div class="tuple-head">'
+              + '<span class="tuple-field">' + escapeHtml(fieldName) + '</span>'
+              + '<span class="pill ' + (isLow ? 'warn' : 'pass') + '">C ' + confSafe.toFixed(2) + '</span>'
+            + '</div>'
+            + '<div class="tuple-val">' + escapeHtml(val) + '</div>'
+            + '<div class="conf-meter" aria-label="Confidence ' + confSafe.toFixed(2) + '">'
+              + '<div class="conf-meter-fill' + (isLow ? ' low' : '') + '" style="width:' + (confSafe * 100).toFixed(1) + '%;"></div>'
+              + '<div class="conf-meter-threshold" title="0.88 kill-switch threshold"></div>'
+            + '</div>'
+            + '<div class="tuple-coords">'
+              + '<span class="tuple-chip">p.' + escapeHtml(page) + '</span>'
+              + '<span class="tuple-chip">[' + escapeHtml(bboxArr.join(', ')) + ']</span>'
+            + '</div>'
+            + (quote ? '<div class="tuple-quote">' + escapeHtml(quote) + '</div>' : '')
+            + '</article>';
+        }).join('');
+
+        renderExtractBboxOverlay();
+      }
+
+      function renderExtractResult(res, rttMs) {
+        extractState.lastResponse = res;
+        const status = res.status || 'UNKNOWN';
+        const minC = Number(res.min_confidence);
+        const minCSafe = Number.isFinite(minC) ? minC : 0;
+        const threshold = Number.isFinite(Number(res.threshold)) ? Number(res.threshold) : KILL_SWITCH_THRESHOLD;
+        const modelUsed = res.model_used || '—';
+        const fallbackTriggered = Boolean(res.fallback_triggered);
+        const cpuMs = Number(res.cpu_ms);
+        const breaches = Array.isArray(res.breaches) ? res.breaches : [];
+
+        setSourceBadge(opsEl.extractSourceBadge, 'LIVE EDGE', 'live');
+        setSourceBadge(opsEl.extractVerdictSourceBadge, 'LIVE EDGE', 'live');
+
+        opsEl.extractVerdictCard.setAttribute('data-status', status);
+        opsEl.extractVerdictStatus.textContent = status;
+        opsEl.extractModelBadge.textContent = 'MODEL: ' + modelUsed;
+        opsEl.extractModelBadge.className = 'pill cyan';
+        opsEl.extractFallbackBadge.hidden = !fallbackTriggered;
+        if (fallbackTriggered) {
+          opsEl.extractFallbackBadge.className = 'pill warn';
+          opsEl.extractFallbackBadge.textContent = 'FALLBACK TRIGGERED';
+        }
+
+        if (res.reason) {
+          opsEl.extractVerdictReason.textContent = String(res.reason);
+        } else if (status === 'PASS') {
+          opsEl.extractVerdictReason.textContent = 'All extracted 6-tuples met the ' + threshold.toFixed(2) + ' confidence gate and deterministic MOD_01–MOD_13 compliance passed.';
+        } else if (status === 'HUMAN_REVIEW_REQUIRED') {
+          opsEl.extractVerdictReason.textContent = 'Extraction halted fail-closed: minimum confidence (' + minCSafe.toFixed(2) + ') is below ' + threshold.toFixed(2) + '. Queued for human review.';
+        } else {
+          opsEl.extractVerdictReason.textContent = breaches.length + ' deterministic compliance breach(es) detected on extracted trade fields.';
+        }
+
+        opsEl.extKpiModel.textContent = modelUsed;
+        opsEl.extKpiFallback.textContent = fallbackTriggered ? 'fallback from primary' : 'primary model';
+        opsEl.extKpiCpu.textContent = Number.isFinite(cpuMs) ? cpuMs.toFixed(3) + ' ms' : '—';
+        opsEl.extKpiRtt.textContent = 'RTT ' + Math.round(rttMs) + ' ms';
+        opsEl.extKpiConf.textContent = minCSafe.toFixed(2);
+        opsEl.extKpiConf.style.color = minCSafe < threshold ? 'var(--amber)' : 'var(--emerald)';
+        opsEl.extKpiPenalty.textContent = formatAed(res.penalty_exposure_aed || 0);
+        opsEl.extKpiPenalty.style.color = Number(res.penalty_exposure_aed || 0) > 0 ? 'var(--crimson)' : 'var(--emerald)';
+        opsEl.extKpiBreaches.textContent = breaches.length + (breaches.length === 1 ? ' breach' : ' breaches');
+
+        const ledgerObj = (res.ledger && typeof res.ledger === 'object')
+          ? res.ledger
+          : ((res.human_approval_logged && typeof res.human_approval_logged === 'object')
+            ? {
+              persisted: Boolean(res.human_approval_logged.logged || res.human_approval_logged.persisted),
+              table: res.human_approval_logged.table || 'human_approvals',
+              reason: res.human_approval_logged.reason,
+              http_status: res.human_approval_logged.http_status,
+              id: res.human_approval_logged.id,
+              error: res.human_approval_logged.error
+            }
+            : null);
+
+        if (ledgerObj) {
+          opsEl.extKpiLedger.textContent = ledgerObj.persisted ? 'PERSISTED' : 'NOT STORED';
+          opsEl.extKpiLedger.style.color = ledgerObj.persisted ? 'var(--emerald)' : 'var(--amber)';
+          opsEl.extKpiLedgerSub.textContent = ledgerObj.persisted
+            ? (ledgerObj.table || 'ledger')
+            : (ledgerObj.reason || 'unavailable');
+        } else {
+          opsEl.extKpiLedger.textContent = 'N/A';
+          opsEl.extKpiLedger.style.color = 'var(--text-muted)';
+          opsEl.extKpiLedgerSub.textContent = 'not reported';
+        }
+
+        // Tuples
+        renderExtractTuples(res.extracted_tuples || []);
+
+        // XML
+        const invNum = (res.manifest && res.manifest.invoice_number) || 'sentinel-extracted';
+        extractState.lastInvoiceNumber = invNum;
+        if (res.ubl_xml && typeof res.ubl_xml === 'string') {
+          extractState.lastXml = res.ubl_xml;
+          opsEl.extXmlEmpty.hidden = true;
+          opsEl.extXmlViewer.hidden = false;
+          opsEl.extXmlViewer.innerHTML = highlightXml(res.ubl_xml);
+          opsEl.extCopyXmlBtn.disabled = false;
+          opsEl.extDownloadXmlBtn.disabled = false;
+          opsEl.extTabCountXml.textContent = (res.ubl_xml.length / 1024).toFixed(1) + 'KB';
+        } else {
+          extractState.lastXml = '';
+          opsEl.extXmlEmpty.hidden = false;
+          opsEl.extXmlViewer.hidden = true;
+          opsEl.extXmlViewer.innerHTML = '';
+          opsEl.extCopyXmlBtn.disabled = true;
+          opsEl.extDownloadXmlBtn.disabled = true;
+          opsEl.extTabCountXml.textContent = 'null';
+          if (status === 'HUMAN_REVIEW_REQUIRED') {
+            opsEl.extXmlEmptyTitle.textContent = 'XML Blocked by 0.88 Confidence Kill-Switch';
+            opsEl.extXmlEmptyDesc.textContent = 'ubl_xml is null because min_confidence (' + minCSafe.toFixed(2) + ') is below ' + threshold.toFixed(2) + '.';
+          } else {
+            opsEl.extXmlEmptyTitle.textContent = 'No UBL 2.1 XML Emitted';
+            opsEl.extXmlEmptyDesc.textContent = breaches.length > 0
+              ? breaches.length + ' compliance breach(es) must be resolved before Peppol emission.'
+              : 'Worker did not return ubl_xml for this extraction.';
+          }
+        }
+
+        // Firewall
+        const fw = (res.firewall && typeof res.firewall === 'object') ? res.firewall : {};
+        const injCount = Number(fw.injection_count || (fw.injection_blocked ? 1 : 0));
+        const piiCount = Number(fw.redacted_count || 0);
+        const auditTrail = Array.isArray(fw.audit_trail) ? fw.audit_trail : [];
+        opsEl.extFwEmpty.hidden = true;
+        opsEl.extFwContent.hidden = false;
+        opsEl.extFwInj.textContent = String(injCount);
+        opsEl.extFwInj.style.color = injCount > 0 ? 'var(--crimson)' : 'var(--emerald)';
+        opsEl.extFwPii.textContent = String(piiCount);
+        opsEl.extFwPii.style.color = piiCount > 0 ? 'var(--amber)' : 'var(--emerald)';
+        opsEl.extFwAudit.textContent = String(auditTrail.length);
+        opsEl.extTabCountFw.textContent = String(injCount + piiCount);
+
+        if (auditTrail.length > 0) {
+          opsEl.extFwAuditBody.innerHTML = auditTrail.map((entry) => {
+            const type = String(entry.type || 'REDACTION');
+            const cls = type.toUpperCase().includes('INJECT') ? 'pill fail' : (type.toUpperCase().includes('IBAN') ? 'pill warn' : 'pill cyan');
+            return '<tr>'
+              + '<td><span class="' + cls + '">' + escapeHtml(type) + '</span></td>'
+              + '<td>' + escapeHtml(entry.field || 'rawText') + '</td>'
+              + '<td>' + escapeHtml(entry.count !== undefined ? entry.count : 1) + '</td>'
+              + '<td>' + escapeHtml(entry.replacement || '—') + '</td>'
+              + '<td>' + escapeHtml(entry.sample_masked || '—') + '</td>'
+              + '</tr>';
+          }).join('');
+        } else {
+          opsEl.extFwAuditBody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);">No prompt injections or sensitive PII patterns detected.</td></tr>';
+        }
+        const redPayload = res.redacted_payload !== undefined ? res.redacted_payload : fw.redacted_payload;
+        opsEl.extRedactedJsonPre.innerHTML = highlightRedactionTokens(
+          typeof redPayload === 'string' ? redPayload : JSON.stringify(redPayload || {}, null, 2)
+        );
+
+        // Manifest & Ledger
+        const hash = res.sha256_manifest || (res.manifest && res.manifest.hash) || '';
+        extractState.lastHash = hash;
+        opsEl.extManifestEmpty.hidden = true;
+        opsEl.extManifestContent.hidden = false;
+        opsEl.extManifestHash.textContent = hash || '—';
+        opsEl.extTabCountManifest.textContent = hash ? hash.slice(0, 6) + '…' : '—';
+
+        const metaRows = [
+          { k: 'spec', v: res.spec || 'PINT-AE-1.0.5' },
+          { k: 'model_used', v: modelUsed },
+          { k: 'fallback_triggered', v: String(fallbackTriggered) },
+          { k: 'ledger.persisted', v: ledgerObj ? String(Boolean(ledgerObj.persisted)) : 'not reported' },
+          { k: 'ledger.table', v: ledgerObj && ledgerObj.table ? ledgerObj.table : '—' },
+          { k: 'ledger.reason / status', v: ledgerObj ? (ledgerObj.reason || (ledgerObj.http_status ? 'HTTP ' + ledgerObj.http_status : 'ok')) : '—' },
+          { k: 'ledger.id', v: ledgerObj && ledgerObj.id ? ledgerObj.id : '—' },
+          { k: 'invoice_number', v: (res.manifest && res.manifest.invoice_number) || '—' }
+        ];
+        opsEl.extLedgerMetaGrid.innerHTML = metaRows.map((m) =>
+          '<div class="meta-cell"><div class="m-k">' + escapeHtml(m.k) + '</div><div class="m-v">' + escapeHtml(m.v) + '</div></div>'
+        ).join('');
+        opsEl.extRawJsonPre.textContent = JSON.stringify(res, null, 2);
+      }
+
+      async function runExtraction() {
+        if (extractState.running) return;
+        clearExtractError();
+
+        const tenantId = (opsEl.extractTenantInput.value || '').trim() || 'default';
+        const docType = (opsEl.extractDocTypeInput.value || '').trim();
+        const payload = { tenantId };
+        if (docType) payload.docType = docType;
+
+        if (extractState.inputMode === 'file') {
+          if (!extractState.file) {
+            showExtractError('NO FILE SELECTED', 'EMPTY_INPUT', 'Upload a PNG, JPG, WEBP, GIF, or PDF file, or switch to Raw Text Paste.', '', null, true);
+            return;
+          }
+          payload.base64 = extractState.file.base64;
+          payload.mimeType = extractState.file.mimeType;
+          payload.filename = extractState.file.name;
+        } else {
+          const rawText = (opsEl.extractRawTextInput.value || '').trim();
+          if (!rawText) {
+            showExtractError('EMPTY TEXT', 'EMPTY_INPUT', 'Paste raw invoice text or click "Load Sample UAE Invoice Text".', '', null, true);
+            return;
+          }
+          payload.rawText = rawText;
+        }
+
+        const ep = getCurrentEndpoint();
+        extractState.running = true;
+        opsEl.extractRunBtn.disabled = true;
+        opsEl.extractRunSpinner.hidden = false;
+        opsEl.extractRunBtnLabel.textContent = 'Extracting via Edge…';
+        setSourceBadge(opsEl.extractSourceBadge, 'EXTRACTING…', 'warn');
+        const started = performance.now();
+
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 45000);
+          const res = await fetch(ep + '/v1/extract', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          const rttMs = performance.now() - started;
+
+          const text = await res.text();
+          let json = null;
+          try { json = JSON.parse(text); } catch (_) { json = null; }
+
+          if (!res.ok) {
+            const code = (json && json.code) ? String(json.code) : ('HTTP_' + res.status);
+            const msg = (json && json.error) ? String(json.error) : ('Endpoint returned HTTP ' + res.status + ' ' + (res.statusText || ''));
+            const metaParts = ['HTTP ' + res.status, Math.round(rttMs) + ' ms'];
+            if (json && json.model_attempted) metaParts.push('model: ' + json.model_attempted);
+            if (json && json.retry_after) metaParts.push('retry-after: ' + json.retry_after + 's');
+            const isConfigOrLimit = res.status === 503 || res.status === 429 || code === 'GEMINI_KEY_MISSING' || code === 'GEMINI_RATE_LIMITED';
+            setSourceBadge(opsEl.extractSourceBadge, 'HTTP ERROR (' + res.status + ')', isConfigOrLimit ? 'warn' : 'err');
+            setSourceBadge(opsEl.extractVerdictSourceBadge, 'HTTP ' + res.status, 'err');
+            showExtractError(
+              code === 'GEMINI_KEY_MISSING'
+                ? 'GEMINI_API_KEY NOT CONFIGURED'
+                : (code === 'GEMINI_RATE_LIMITED' ? 'GEMINI RATE LIMITED (429)' : 'EXTRACTION HTTP ERROR'),
+              code,
+              msg,
+              metaParts.join(' · '),
+              json || text,
+              isConfigOrLimit
+            );
+            return;
+          }
+
+          if (!json || typeof json !== 'object') {
+            setSourceBadge(opsEl.extractSourceBadge, 'HTTP ERROR', 'err');
+            showExtractError('INVALID RESPONSE', 'INVALID_JSON', 'Edge worker returned HTTP ' + res.status + ' with non-JSON content.', Math.round(rttMs) + ' ms', text, false);
+            return;
+          }
+
+          renderExtractResult(json, rttMs);
+        } catch (err) {
+          const rttMs = performance.now() - started;
+          const isAbort = err && err.name === 'AbortError';
+          setSourceBadge(opsEl.extractSourceBadge, 'CORS / OFFLINE', 'err');
+          setSourceBadge(opsEl.extractVerdictSourceBadge, 'CORS / OFFLINE', 'err');
+          showExtractError(
+            isAbort ? 'REQUEST TIMEOUT' : 'CORS / NETWORK OFFLINE',
+            isAbort ? 'TIMEOUT' : 'OFFLINE',
+            isAbort
+              ? 'Extraction request timed out after 45s. Verify Worker health and Gemini upstream availability.'
+              : 'Could not reach POST ' + ep + '/v1/extract (' + (err && err.message ? err.message : 'network/CORS error') + '). No mock response was substituted.',
+            Math.round(rttMs) + ' ms',
+            null,
+            false
+          );
+        } finally {
+          extractState.running = false;
+          opsEl.extractRunBtn.disabled = false;
+          opsEl.extractRunSpinner.hidden = true;
+          opsEl.extractRunBtnLabel.textContent = 'Extract & Validate 6-Tuples';
+        }
+      }
+
+      // --- Approval Queue ---
+      function showApprovalsError(title, pill, message, isWarn) {
+        opsEl.approvalsErrorBox.hidden = false;
+        opsEl.approvalsErrorBox.classList.toggle('warn', Boolean(isWarn));
+        opsEl.approvalsErrorTitle.textContent = title;
+        opsEl.approvalsErrorPill.textContent = pill;
+        opsEl.approvalsErrorPill.className = isWarn ? 'pill warn' : 'pill fail';
+        opsEl.approvalsErrorMessage.textContent = message;
+      }
+
+      function clearApprovalsError() {
+        opsEl.approvalsErrorBox.hidden = true;
+      }
+
+      function updateApprovalsKpis() {
+        const items = approvalsState.items;
+        const pending = items.filter((r) => r.status === 'PENDING').length;
+        const approved = items.filter((r) => r.status === 'APPROVED').length;
+        const rejected = items.filter((r) => r.status === 'REJECTED').length;
+
+        opsEl.appKpiTotal.textContent = String(items.length);
+        opsEl.appKpiTotal.classList.toggle('muted', items.length === 0);
+        opsEl.appKpiFilterSub.textContent = 'filter: ' + approvalsState.statusFilter;
+
+        opsEl.appKpiPending.textContent = String(pending);
+        opsEl.appKpiPending.classList.toggle('muted', pending === 0);
+        opsEl.appKpiPending.style.color = pending > 0 ? 'var(--amber)' : '';
+
+        opsEl.appKpiApproved.textContent = String(approved);
+        opsEl.appKpiApproved.classList.toggle('muted', approved === 0);
+        opsEl.appKpiApproved.style.color = approved > 0 ? 'var(--emerald)' : '';
+
+        opsEl.appKpiRejected.textContent = String(rejected);
+        opsEl.appKpiRejected.classList.toggle('muted', rejected === 0);
+        opsEl.appKpiRejected.style.color = rejected > 0 ? 'var(--crimson)' : '';
+
+        if (opsEl.modeApprovalsCountBadge) {
+          opsEl.modeApprovalsCountBadge.textContent = approvalsState.loadedOnce
+            ? String(approvalsState.statusFilter === 'PENDING' ? items.length : pending)
+            : '—';
+        }
+      }
+
+      function renderApprovalsList() {
+        updateApprovalsKpis();
+        const items = approvalsState.items;
+
+        if (!items.length) {
+          opsEl.approvalsList.hidden = true;
+          opsEl.approvalsList.innerHTML = '';
+          opsEl.approvalsEmpty.hidden = false;
+          if (approvalsState.loadedOnce) {
+            opsEl.approvalsEmptyTitle.textContent = 'No ' + (approvalsState.statusFilter === 'ALL' ? '' : approvalsState.statusFilter + ' ') + 'Approvals Found';
+            opsEl.approvalsEmptyDesc.textContent = 'The live edge ledger returned 0 rows matching this filter.';
+          }
+          return;
+        }
+
+        opsEl.approvalsEmpty.hidden = true;
+        opsEl.approvalsList.hidden = false;
+
+        opsEl.approvalsList.innerHTML = items.map((item) => {
+          const id = String(item.id || '');
+          const status = String(item.status || 'PENDING').toUpperCase();
+          const statusPill = status === 'APPROVED' ? 'pass' : (status === 'REJECTED' ? 'fail' : 'warn');
+          const minC = Number(item.min_confidence);
+          const threshold = Number.isFinite(Number(item.threshold)) ? Number(item.threshold) : KILL_SWITCH_THRESHOLD;
+          const minCSafe = Number.isFinite(minC) ? minC : 0;
+          const injBlocked = Boolean(item.injection_blocked);
+          const redCount = Number(item.redacted_count || 0);
+          const noteDraft = approvalsState.notes[id] || '';
+          const busy = Boolean(approvalsState.deciding[id]);
+          const cardErr = approvalsState.itemErrors[id] || '';
+          const payloadStr = typeof item.redacted_payload === 'string'
+            ? item.redacted_payload
+            : JSON.stringify(item.redacted_payload || {}, null, 2);
+
+          let decisionSection = '';
+          if (status === 'PENDING') {
+            decisionSection = '<div class="approval-decide-box">'
+              + '<div class="field-label" style="margin-top:0;">'
+                + '<span>Reviewer Decision Note</span>'
+                + '<span class="mono">POST /v1/approvals/:id/decide</span>'
+              + '</div>'
+              + '<textarea class="editor-textarea" rows="2" data-approval-note="' + escapeHtml(id) + '" placeholder="Optional review note recorded in SHA-256 decision receipt…">' + escapeHtml(noteDraft) + '</textarea>'
+              + (cardErr ? '<div class="arena-error-note bad">' + escapeHtml(cardErr) + '</div>' : '')
+              + '<div class="approval-decide-actions">'
+                + '<span class="mono" style="font-size:11px; color:var(--text-muted);">Acting as: <strong style="color:var(--text-primary);">' + escapeHtml((opsEl.approvalsReviewerInput.value || '').trim() || 'Compliance Officer') + '</strong></span>'
+                + '<div class="approval-btn-group">'
+                  + '<button class="btn-reject" type="button" data-approval-decide="REJECT" data-approval-id="' + escapeHtml(id) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Working…' : 'Reject') + '</button>'
+                  + '<button class="btn-approve" type="button" data-approval-decide="APPROVE" data-approval-id="' + escapeHtml(id) + '"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Working…' : 'Approve') + '</button>'
+                + '</div>'
+              + '</div>'
+              + '</div>';
+          } else {
+            const receiptHash = item.decision_receipt_sha256 || '';
+            decisionSection = '<div class="approval-receipt-box' + (status === 'REJECTED' ? ' rejected' : '') + '">'
+              + '<div class="approval-receipt-meta">'
+                + '<span><strong>' + escapeHtml(status) + '</strong> by ' + escapeHtml(item.decided_by || 'reviewer') + ' · ' + escapeHtml(formatIsoShort(item.decided_at)) + '</span>'
+                + '<span class="pill ' + statusPill + '">DECIDED</span>'
+              + '</div>'
+              + (item.decision_note ? '<div style="font-size:12px; color:var(--text-primary);">Note: ' + escapeHtml(item.decision_note) + '</div>' : '')
+              + (receiptHash
+                ? '<div class="approval-hash-row">'
+                  + '<span style="color:var(--text-muted);">decision_receipt_sha256</span>'
+                  + '<span class="approval-hash-val">' + escapeHtml(receiptHash) + '</span>'
+                  + '<button class="action-btn" type="button" data-approval-copy="' + escapeHtml(receiptHash) + '">Copy Receipt</button>'
+                  + '</div>'
+                : '')
+              + '</div>';
+          }
+
+          return '<article class="approval-card" data-status="' + escapeHtml(status) + '" data-card-id="' + escapeHtml(id) + '">'
+            + '<div class="approval-head">'
+              + '<div class="approval-title-block">'
+                + '<div class="approval-inv">'
+                  + '<span>' + escapeHtml(item.invoice_number || '(no invoice number)') + '</span>'
+                  + '<span class="pill ' + statusPill + '">' + escapeHtml(status) + '</span>'
+                  + '<span class="pill cyan">' + escapeHtml(item.doc_type || 'UNKNOWN') + '</span>'
+                + '</div>'
+                + '<div class="approval-meta">'
+                  + '<span>id: ' + escapeHtml(id || '—') + '</span>'
+                  + '<span>tenant: ' + escapeHtml(item.tenant_id || 'default') + '</span>'
+                  + '<span>created: ' + escapeHtml(formatIsoShort(item.created_at)) + '</span>'
+                + '</div>'
+              + '</div>'
+              + '<div class="approval-badges">'
+                + '<span class="pill ' + (minCSafe < threshold ? 'warn' : 'pass') + '">C ' + minCSafe.toFixed(2) + ' / ' + threshold.toFixed(2) + '</span>'
+                + '<span class="pill ' + (injBlocked ? 'fail' : 'pass') + '">' + (injBlocked ? 'INJECTION BLOCKED' : 'NO INJECTION') + '</span>'
+                + '<span class="pill ' + (redCount > 0 ? 'warn' : 'skipped') + '">' + escapeHtml(redCount) + ' redacted</span>'
+              + '</div>'
+            + '</div>'
+            + '<div class="approval-reason">' + escapeHtml(item.reason || 'Flagged for human compliance review.') + '</div>'
+            + '<div class="approval-hash-row">'
+              + '<span style="color:var(--text-muted);">sha256_manifest</span>'
+              + '<span class="approval-hash-val">' + escapeHtml(item.sha256_manifest || '—') + '</span>'
+              + (item.sha256_manifest ? '<button class="action-btn" type="button" data-approval-copy="' + escapeHtml(item.sha256_manifest) + '">Copy Hash</button>' : '')
+            + '</div>'
+            + '<details class="approval-payload-details">'
+              + '<summary><span>redacted_payload preview</span><span class="mono">click to expand</span></summary>'
+              + '<div class="payload-inner"><pre class="code-block nowrap detail-pre">' + highlightRedactionTokens(payloadStr) + '</pre></div>'
+            + '</details>'
+            + decisionSection
+            + '</article>';
+        }).join('');
+      }
+
+      async function loadApprovals() {
+        if (approvalsState.loading) return;
+        clearApprovalsError();
+        approvalsState.loading = true;
+        opsEl.approvalsRefreshBtn.disabled = true;
+        opsEl.approvalsRefreshSpinner.hidden = false;
+        opsEl.approvalsRefreshLabel.textContent = 'Loading…';
+        setSourceBadge(opsEl.approvalsSourceBadge, 'FETCHING…', 'warn');
+
+        const ep = getCurrentEndpoint();
+        const params = new URLSearchParams();
+        if (approvalsState.statusFilter) params.set('status', approvalsState.statusFilter);
+        const tenant = (opsEl.approvalsTenantInput.value || '').trim();
+        if (tenant) params.set('tenantId', tenant);
+
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 15000);
+          const res = await fetch(ep + '/v1/approvals?' + params.toString(), {
+            method: 'GET',
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+
+          const text = await res.text();
+          let json = null;
+          try { json = JSON.parse(text); } catch (_) { json = null; }
+
+          approvalsState.loadedOnce = true;
+
+          if (!res.ok || (json && json.ok === false)) {
+            approvalsState.items = [];
+            renderApprovalsList();
+            const reason = json && json.reason ? String(json.reason) : '';
+            const msg = json && json.error ? String(json.error) : ('HTTP ' + res.status + ' returned by GET /v1/approvals');
+            if (reason === 'env_not_bound' || res.status === 503) {
+              setSourceBadge(opsEl.approvalsSourceBadge, 'ENV NOT BOUND', 'warn');
+              showApprovalsError(
+                'SUPABASE LEDGER NOT BOUND',
+                'env_not_bound',
+                'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not bound on the edge worker yet (or migration 20261221000000_sentinel_ledger.sql has not been applied). ' + msg,
+                true
+              );
+            } else {
+              setSourceBadge(opsEl.approvalsSourceBadge, 'HTTP ERROR (' + res.status + ')', 'err');
+              showApprovalsError('APPROVAL QUEUE ERROR', reason || ('HTTP ' + res.status), msg, false);
+            }
+            return;
+          }
+
+          approvalsState.items = Array.isArray(json && json.items) ? json.items : [];
+          setSourceBadge(opsEl.approvalsSourceBadge, 'LIVE EDGE', 'live');
+          renderApprovalsList();
+        } catch (err) {
+          approvalsState.items = [];
+          approvalsState.loadedOnce = true;
+          renderApprovalsList();
+          setSourceBadge(opsEl.approvalsSourceBadge, 'CORS / OFFLINE', 'err');
+          showApprovalsError(
+            'CORS / NETWORK OFFLINE',
+            'OFFLINE',
+            'Unable to reach GET ' + ep + '/v1/approvals (' + (err && err.message ? err.message : 'network/CORS error') + '). No fake rows shown.',
+            false
+          );
+        } finally {
+          approvalsState.loading = false;
+          opsEl.approvalsRefreshBtn.disabled = false;
+          opsEl.approvalsRefreshSpinner.hidden = true;
+          opsEl.approvalsRefreshLabel.textContent = 'Refresh Queue';
+        }
+      }
+
+      async function decideApproval(id, action) {
+        if (!id || approvalsState.deciding[id]) return;
+        approvalsState.deciding[id] = true;
+        delete approvalsState.itemErrors[id];
+        renderApprovalsList();
+
+        const ep = getCurrentEndpoint();
+        const note = (approvalsState.notes[id] || '').trim();
+        const decidedBy = (opsEl.approvalsReviewerInput.value || '').trim() || 'Compliance Officer';
+        const row = approvalsState.items.find((it) => String(it.id) === String(id));
+        const tenantId = (opsEl.approvalsTenantInput.value || '').trim() || (row && row.tenant_id) || undefined;
+        const body = { action, note, decidedBy };
+        if (tenantId) body.tenantId = tenantId;
+
+        try {
+          const res = await fetch(ep + '/v1/approvals/' + encodeURIComponent(id) + '/decide', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+          });
+          const text = await res.text();
+          let json = null;
+          try { json = JSON.parse(text); } catch (_) { json = null; }
+
+          if (!res.ok || (json && json.ok === false)) {
+            const errCode = (json && json.reason) ? String(json.reason) : ('HTTP ' + res.status);
+            const errMsg = (json && json.error) ? String(json.error) : ('Decision failed with HTTP ' + res.status);
+            approvalsState.itemErrors[id] = '[' + errCode + '] ' + errMsg;
+          } else {
+            const updated = (json && json.approval && typeof json.approval === 'object') ? json.approval : {};
+            const nextStatus = updated.status || (action === 'APPROVE' ? 'APPROVED' : 'REJECTED');
+            const receipt = (json && json.decision_receipt_sha256) || updated.decision_receipt_sha256 || '';
+            const idx = approvalsState.items.findIndex((it) => String(it.id) === String(id));
+            if (idx >= 0) {
+              approvalsState.items[idx] = Object.assign({}, approvalsState.items[idx], updated, {
+                status: nextStatus,
+                decision_note: updated.decision_note !== undefined ? updated.decision_note : note,
+                decided_by: updated.decided_by || decidedBy,
+                decided_at: updated.decided_at || new Date().toISOString(),
+                decision_receipt_sha256: receipt
+              });
+            }
+            delete approvalsState.notes[id];
+          }
+        } catch (err) {
+          approvalsState.itemErrors[id] = 'Network/CORS error submitting decision: ' + (err && err.message ? err.message : 'offline');
+        } finally {
+          delete approvalsState.deciding[id];
+          renderApprovalsList();
+        }
+      }
+
+      window.__sentinelOnApprovalsOpen = function () {
+        if (!approvalsState.loadedOnce && !approvalsState.loading) {
+          loadApprovals();
+        }
+      };
+
+      // Mode & endpoint sync bindings for Extract & Approvals
+      if (opsEl.modeExtractBtn) opsEl.modeExtractBtn.addEventListener('click', () => switchMode('extract'));
+      if (opsEl.modeApprovalsBtn) opsEl.modeApprovalsBtn.addEventListener('click', () => switchMode('approvals'));
+      el.endpointInput.addEventListener('input', syncOpsTargetUrls);
+      el.endpointInput.addEventListener('change', syncOpsTargetUrls);
+      el.resetEndpointBtn.addEventListener('click', syncOpsTargetUrls);
+
+      // Extract bindings
+      opsEl.extractModeFileBtn.addEventListener('click', () => switchExtractInputMode('file'));
+      opsEl.extractModeTextBtn.addEventListener('click', () => switchExtractInputMode('text'));
+      opsEl.extractFileInput.addEventListener('change', (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (file) handleExtractFileSelected(file);
+      });
+      opsEl.extractClearFileBtn.addEventListener('click', clearExtractFile);
+      opsEl.extractLoadSampleBtn.addEventListener('click', () => {
+        opsEl.extractRawTextInput.value = SAMPLE_UAE_INVOICE_TEXT;
+        clearExtractError();
+      });
+      opsEl.extractRunBtn.addEventListener('click', runExtraction);
+
+      ['dragenter', 'dragover'].forEach((evtName) => {
+        opsEl.extractDropZone.addEventListener(evtName, (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          opsEl.extractDropZone.classList.add('dragover');
+        });
+      });
+      ['dragleave', 'drop'].forEach((evtName) => {
+        opsEl.extractDropZone.addEventListener(evtName, (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          opsEl.extractDropZone.classList.remove('dragover');
+        });
+      });
+      opsEl.extractDropZone.addEventListener('drop', (ev) => {
+        const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+        if (file) handleExtractFileSelected(file);
+      });
+
+      opsEl.extTabBtns.forEach((btn) => {
+        btn.addEventListener('click', () => activateExtractTab(btn.dataset.extTab));
+      });
+
+      opsEl.extractBboxSvg.addEventListener('mouseover', (ev) => {
+        const rect = ev.target.closest('[data-tuple-idx]');
+        if (rect) setActiveTuple(Number(rect.getAttribute('data-tuple-idx')), false);
+      });
+      opsEl.extractBboxSvg.addEventListener('click', (ev) => {
+        const rect = ev.target.closest('[data-tuple-idx]');
+        if (rect) {
+          activateExtractTab('tuples');
+          setActiveTuple(Number(rect.getAttribute('data-tuple-idx')), true);
+        }
+      });
+      opsEl.extractTuplesGrid.addEventListener('mouseover', (ev) => {
+        const card = ev.target.closest('[data-tuple-idx]');
+        if (card) setActiveTuple(Number(card.getAttribute('data-tuple-idx')), false);
+      });
+      opsEl.extractTuplesGrid.addEventListener('click', (ev) => {
+        const card = ev.target.closest('[data-tuple-idx]');
+        if (card) setActiveTuple(Number(card.getAttribute('data-tuple-idx')), false);
+      });
+
+      opsEl.extCopyXmlBtn.addEventListener('click', () => copyText(extractState.lastXml, opsEl.extCopyXmlBtn, 'Copy XML'));
+      opsEl.extDownloadXmlBtn.addEventListener('click', () => {
+        if (!extractState.lastXml) return;
+        const blob = new Blob([extractState.lastXml], { type: 'application/xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = String(extractState.lastInvoiceNumber || 'sentinel-extracted').replace(/[^A-Za-z0-9_.-]+/g, '_') + '.xml';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      });
+      opsEl.extCopyRedactedBtn.addEventListener('click', () => copyText(opsEl.extRedactedJsonPre.textContent || '', opsEl.extCopyRedactedBtn, 'Copy JSON'));
+      opsEl.extCopyHashBtn.addEventListener('click', () => copyText(extractState.lastHash, opsEl.extCopyHashBtn, 'Copy Hash'));
+      opsEl.extCopyRawJsonBtn.addEventListener('click', () => copyText(opsEl.extRawJsonPre.textContent || '', opsEl.extCopyRawJsonBtn, 'Copy JSON'));
+
+      // Approvals bindings
+      opsEl.approvalsRefreshBtn.addEventListener('click', loadApprovals);
+      opsEl.approvalsStatusChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          approvalsState.statusFilter = chip.dataset.approvalStatus || 'PENDING';
+          opsEl.approvalsStatusChips.forEach((c) => c.classList.toggle('active', c === chip));
+          loadApprovals();
+        });
+      });
+      opsEl.approvalsTenantInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') loadApprovals();
+      });
+      opsEl.approvalsList.addEventListener('input', (ev) => {
+        const ta = ev.target.closest('[data-approval-note]');
+        if (ta) {
+          approvalsState.notes[ta.getAttribute('data-approval-note')] = ta.value;
+        }
+      });
+      opsEl.approvalsList.addEventListener('click', (ev) => {
+        const decideBtn = ev.target.closest('[data-approval-decide]');
+        if (decideBtn) {
+          decideApproval(decideBtn.getAttribute('data-approval-id'), decideBtn.getAttribute('data-approval-decide'));
+          return;
+        }
+        const copyBtn = ev.target.closest('[data-approval-copy]');
+        if (copyBtn) {
+          const val = copyBtn.getAttribute('data-approval-copy') || '';
+          const orig = copyBtn.textContent || 'Copy';
+          copyText(val, copyBtn, orig);
+        }
+      });
+
       // Boot sequence
+      el.endpointInput.value = DEFAULT_ENDPOINT;
+      state.endpoint = DEFAULT_ENDPOINT;
       updateFilterCounts();
       syncArenaTargetUrl();
+      syncOpsTargetUrls();
       renderArenaAll();
       loadSample('pint', { autoRun: false });
       renderTrace(null, null);

@@ -1,6 +1,20 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
+import { parseExtractInput, executeExtraction } from './extract';
+import {
+  buildSupabaseHeaders,
+  decideHumanApproval,
+  listHumanApprovals,
+  logHumanApproval,
+  persistComplianceManifest,
+  type ComplianceSource,
+  type HumanApprovalLogResult,
+  type HumanApprovalStatus,
+  type LedgerPersistResult,
+} from './ledger';
+
+export { buildSupabaseHeaders };
 
 export const SENTINEL_SPEC = 'PINT-AE-1.0.5' as const;
 export const MCP_PROTOCOL_VERSION = '2026-07-28' as const;
@@ -10,6 +24,10 @@ export interface Env {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  GEMINI_FALLBACK_MODEL?: string;
+  GEMINI_API_BASE?: string;
+  ASSETS?: { fetch: typeof fetch };
 }
 
 export type SixTuple = [number, number, number, number, number, number];
@@ -63,13 +81,7 @@ export interface ManifestRecord {
   spec: typeof SENTINEL_SPEC;
 }
 
-export interface HumanApprovalLogResult {
-  logged: boolean;
-  table: 'human_approvals';
-  http_status?: number;
-  reason?: 'env_not_bound' | 'network_error' | 'http_error';
-  error?: string;
-}
+export type { HumanApprovalLogResult, LedgerPersistResult };
 
 export interface AppVariables {
   parsedBody: ValidateRequestBody;
@@ -408,60 +420,20 @@ export function extractSixTuples(
   return { ok: true, boxes, minConfidence };
 }
 
-async function logHumanApproval(
-  env: Env,
-  record: {
-    invoice_number: string;
-    doc_type: string;
-    min_confidence: number;
-    threshold: number;
-    sha256_manifest: string;
-    injection_blocked: boolean;
-    redacted_count: number;
-    redacted_payload: unknown;
-    reason: string;
-    status: 'PENDING';
-    created_at: string;
-  }
-): Promise<HumanApprovalLogResult> {
-  if (!env?.SUPABASE_URL || !env?.SUPABASE_SERVICE_ROLE_KEY) {
-    return { logged: false, table: 'human_approvals', reason: 'env_not_bound' };
-  }
-
-  const baseUrl = env.SUPABASE_URL.replace(/\/+$/, '');
-  try {
-    const res = await fetch(`${baseUrl}/rest/v1/human_approvals`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-        Authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
-        Prefer: 'return=minimal',
-      },
-      body: JSON.stringify(record),
-    });
-    if (!res.ok) {
-      return {
-        logged: false,
-        table: 'human_approvals',
-        http_status: res.status,
-        reason: 'http_error',
-      };
-    }
-    return { logged: true, table: 'human_approvals', http_status: res.status };
-  } catch (err) {
-    return {
-      logged: false,
-      table: 'human_approvals',
-      reason: 'network_error',
-      error: err instanceof Error ? err.message : String(err),
-    };
-  }
-}
-
 export const firewallMiddleware: MiddlewareHandler<{ Bindings: Env; Variables: AppVariables }> = async (c, next) => {
   c.header('X-Sentinel-Firewall', 'active');
   c.header('X-Sentinel-Spec', SENTINEL_SPEC);
+
+  if (
+    c.req.method === 'GET' ||
+    c.req.method === 'HEAD' ||
+    c.req.method === 'OPTIONS' ||
+    c.req.path === '/v1/extract'
+  ) {
+    c.header('X-Sentinel-Injection-Blocked', 'false');
+    await next();
+    return;
+  }
 
   let body: unknown;
   try {
@@ -654,12 +626,20 @@ app.get('/health', (c) =>
 );
 
 // 2. Shared Pre-Flight Validation & Human Kill-Switch Pipeline
+function resolveTenantId(value: unknown): string {
+  if (typeof value === 'string' && value.trim().length > 0 && /^[A-Za-z0-9._:-]{1,64}$/.test(value.trim())) {
+    return value.trim();
+  }
+  return 'default';
+}
+
 async function executeValidationPipeline(
   document: TradeDocument,
   body: ValidateRequestBody,
   firewall: FirewallResult,
   env: Env,
-  startTime: number
+  startTime: number,
+  source: ComplianceSource = 'validate'
 ) {
   const extractionResult = extractSixTuples(body);
   if (!extractionResult.ok) {
@@ -668,6 +648,7 @@ async function executeValidationPipeline(
 
   const { boxes: bounding_boxes_6tuple, minConfidence } = extractionResult;
   const timestamp = new Date().toISOString();
+  const tenant_id = resolveTenantId(body.tenantId ?? body.tenant_id);
 
   // Strict Human-in-the-Loop Kill-Switch (C < 0.88)
   if (minConfidence < KILL_SWITCH_THRESHOLD) {
@@ -675,6 +656,7 @@ async function executeValidationPipeline(
     const reason = `Extraction confidence (${minConfidence}) is below ${KILL_SWITCH_THRESHOLD} safety threshold.`;
     const cpu_ms = Number((performance.now() - startTime).toFixed(3));
     const human_approval_logged = await logHumanApproval(env, {
+      tenant_id,
       invoice_number: document.invoiceNumber ?? '',
       doc_type: document.docType ?? 'UNKNOWN',
       min_confidence: minConfidence,
@@ -687,6 +669,18 @@ async function executeValidationPipeline(
       status: 'PENDING',
       created_at: timestamp,
     });
+    const ledger = await persistComplianceManifest(env, {
+      tenant_id,
+      sha256_manifest: manifest.hash,
+      invoice_number: document.invoiceNumber ?? '',
+      doc_type: document.docType ?? 'PINT_AE_INVOICE',
+      status: 'HUMAN_REVIEW_REQUIRED',
+      penalty_exposure_aed: 0,
+      cpu_ms,
+      source,
+      manifest_payload: manifest as unknown as Record<string, unknown>,
+      created_at: timestamp,
+    });
 
     return {
       ok: true as const,
@@ -697,6 +691,7 @@ async function executeValidationPipeline(
         min_confidence: minConfidence,
         reason,
         human_approval_logged,
+        ledger,
         firewall,
         redacted_payload: firewall.redacted_payload,
         bounding_boxes_6tuple,
@@ -715,6 +710,18 @@ async function executeValidationPipeline(
   // Deterministic Compliance Evaluation on the unmutated document
   const result = evaluateCompliance(document);
   const manifest = await buildManifest(document, result.status, timestamp);
+  const ledger = await persistComplianceManifest(env, {
+    tenant_id,
+    sha256_manifest: manifest.hash,
+    invoice_number: document.invoiceNumber ?? '',
+    doc_type: document.docType ?? 'PINT_AE_INVOICE',
+    status: result.status,
+    penalty_exposure_aed: result.penalty_exposure_aed,
+    cpu_ms: result.cpu_ms,
+    source,
+    manifest_payload: manifest as unknown as Record<string, unknown>,
+    created_at: timestamp,
+  });
 
   return {
     ok: true as const,
@@ -729,6 +736,7 @@ async function executeValidationPipeline(
       redacted_payload: firewall.redacted_payload,
       sha256_manifest: manifest.hash,
       manifest,
+      ledger,
       human_approval_logged: null,
       spec: SENTINEL_SPEC,
     },
@@ -744,7 +752,8 @@ async function handleValidate(c: AppContext) {
     return c.json({ error: 'Missing or invalid "document" object' }, 400);
   }
 
-  const outcome = await executeValidationPipeline(body.document, body, firewall, c.env, start);
+  const source: ComplianceSource = c.req.path === '/api/v1/precheck' ? 'precheck' : 'validate';
+  const outcome = await executeValidationPipeline(body.document, body, firewall, c.env, start, source);
   if (!outcome.ok) {
     return c.json({ error: outcome.error }, 400);
   }
@@ -754,6 +763,156 @@ async function handleValidate(c: AppContext) {
 
 app.post('/v1/validate', handleValidate);
 app.post('/api/v1/precheck', handleValidate);
+
+// 2b. Multimodal Gemini 6-Tuple Extraction Endpoint
+app.post('/v1/extract', async (c) => {
+  c.header('X-Sentinel-Firewall', 'active');
+  c.header('X-Sentinel-Spec', SENTINEL_SPEC);
+
+  const parsed = await parseExtractInput(c.req.raw);
+  if (!parsed.ok) {
+    c.header('X-Sentinel-Injection-Blocked', 'false');
+    return c.json(parsed, parsed.status as 400);
+  }
+
+  const extracted = await executeExtraction(parsed.input, c.env);
+  if (!extracted.ok) {
+    c.header('X-Sentinel-Injection-Blocked', 'false');
+    return c.json(extracted, extracted.status as 400 | 429 | 502 | 503);
+  }
+
+  const p = extracted;
+  const tenant_id = resolveTenantId(parsed.input.tenantId);
+  c.header('X-Sentinel-Injection-Blocked', p.firewall.injection_blocked ? 'true' : 'false');
+
+  const timestamp = p.manifest?.timestamp ?? new Date().toISOString();
+  const human_approval_logged = p.kill_switch_triggered
+    ? await logHumanApproval(c.env, {
+        tenant_id,
+        invoice_number: p.manifest.invoice_number ?? '',
+        doc_type: p.manifest.doc_type ?? 'UNKNOWN',
+        min_confidence: p.min_confidence,
+        threshold: KILL_SWITCH_THRESHOLD,
+        sha256_manifest: p.sha256_manifest,
+        injection_blocked: p.firewall.injection_blocked,
+        redacted_count: p.firewall.redacted_count,
+        redacted_payload: p.redacted_payload,
+        reason:
+          p.reason ??
+          `Extraction confidence (${p.min_confidence}) is below ${KILL_SWITCH_THRESHOLD} safety threshold.`,
+        status: 'PENDING',
+        created_at: timestamp,
+      })
+    : null;
+
+  const ledger = await persistComplianceManifest(c.env, {
+    tenant_id,
+    sha256_manifest: p.sha256_manifest,
+    invoice_number: p.manifest.invoice_number ?? '',
+    doc_type: p.manifest.doc_type ?? 'PINT_AE_INVOICE',
+    status: p.status,
+    penalty_exposure_aed: p.penalty_exposure_aed,
+    cpu_ms: p.cpu_ms,
+    source: 'extract',
+    manifest_payload: p.manifest as unknown as Record<string, unknown>,
+    created_at: timestamp,
+  });
+
+  return c.json({
+    ...p,
+    ledger,
+    human_approval_logged,
+  });
+});
+
+// 2c. Human-in-the-Loop Approval Queue Endpoints
+app.get('/v1/approvals', async (c) => {
+  const statusParam = (c.req.query('status') ?? 'PENDING').toUpperCase();
+  const allowedStatuses = new Set(['PENDING', 'APPROVED', 'REJECTED', 'ALL']);
+  if (!allowedStatuses.has(statusParam)) {
+    return c.json(
+      { ok: false, error: 'Invalid status filter. Expected PENDING, APPROVED, REJECTED, or ALL.' },
+      400
+    );
+  }
+
+  const tenantId = c.req.query('tenantId')?.trim() || c.req.query('tenant_id')?.trim() || undefined;
+  const limitRaw = c.req.query('limit');
+  const limit = limitRaw !== undefined ? Number(limitRaw) : undefined;
+  if (limit !== undefined && (!Number.isFinite(limit) || limit <= 0)) {
+    return c.json({ ok: false, error: 'Invalid limit parameter.' }, 400);
+  }
+
+  const result = await listHumanApprovals(c.env, {
+    status: statusParam as HumanApprovalStatus | 'ALL',
+    tenantId,
+    limit,
+  });
+
+  if (!result.ok) {
+    const httpCode = result.reason === 'env_not_bound' ? 503 : 502;
+    return c.json(result, httpCode);
+  }
+
+  return c.json(result, 200);
+});
+
+app.post('/v1/approvals/:id/decide', async (c) => {
+  const id = c.req.param('id');
+  const body = c.get('parsedBody');
+  const firewall = c.get('firewall');
+  const sanitizedBody =
+    firewall.redacted_payload && typeof firewall.redacted_payload === 'object'
+      ? (firewall.redacted_payload as Record<string, unknown>)
+      : {};
+
+  const action = typeof body.action === 'string' ? body.action.trim().toUpperCase() : '';
+  const note =
+    typeof sanitizedBody.note === 'string'
+      ? sanitizedBody.note
+      : typeof body.note === 'string'
+        ? body.note
+        : undefined;
+  const decidedBy =
+    typeof sanitizedBody.decidedBy === 'string'
+      ? sanitizedBody.decidedBy
+      : typeof sanitizedBody.decided_by === 'string'
+        ? sanitizedBody.decided_by
+        : typeof body.decidedBy === 'string'
+          ? body.decidedBy
+          : typeof body.decided_by === 'string'
+            ? body.decided_by
+            : undefined;
+  const tenantId =
+    typeof body.tenantId === 'string' && body.tenantId.trim().length > 0
+      ? body.tenantId.trim()
+      : typeof body.tenant_id === 'string' && body.tenant_id.trim().length > 0
+        ? body.tenant_id.trim()
+        : undefined;
+
+  const result = await decideHumanApproval(c.env, id, {
+    action: action as 'APPROVE' | 'REJECT',
+    note,
+    decidedBy,
+    tenantId,
+  });
+
+  if (!result.ok) {
+    const httpCode =
+      result.reason === 'env_not_bound'
+        ? 503
+        : result.reason === 'not_found'
+          ? 404
+          : result.reason === 'already_decided'
+            ? 409
+            : result.reason === 'invalid_decision'
+              ? 400
+              : 502;
+    return c.json(result, httpCode);
+  }
+
+  return c.json({ ...result, firewall }, 200);
+});
 
 // 3. Stateless MCP 2026-07-28 Server Endpoint (Universal Agent Interface)
 function rejectNonPostMcp(c: AppContext) {
@@ -983,7 +1142,7 @@ app.post('/mcp', async (c) => {
     const firewall = runEdgeFirewall(args);
     c.header('X-Sentinel-Injection-Blocked', firewall.injection_blocked ? 'true' : 'false');
 
-    const outcome = await executeValidationPipeline(doc, args, firewall, c.env, start);
+    const outcome = await executeValidationPipeline(doc, args, firewall, c.env, start, 'mcp');
     if (!outcome.ok) {
       return c.json(
         { jsonrpc: '2.0', id, error: { code: -32602, message: outcome.error } },

@@ -1,1 +1,11 @@
-{"name":"sentinel-gateway","main":"src/index.ts","compatibility_date":"2026-12-20"}
+{
+  "name": "sentinel-gateway",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-20",
+  "assets": {
+    "directory": "../web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/health", "/v1/*", "/api/v1/*", "/mcp"]
+  }
+}

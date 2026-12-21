@@ -247,11 +247,14 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
     expect(failSc.cpu_ms).toBeLessThan(6);
   });
 
-  it('tools/call validate_trade_document triggers C < 0.88 kill-switch and logs to Supabase human_approvals', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 201 }));
+  it('tools/call validate_trade_document triggers C < 0.88 kill-switch and logs to Supabase human_approvals + compliance_passports', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'ha-mcp-1' }]), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'cp-mcp-1' }]), { status: 201 }));
     const env: Env = {
       SUPABASE_URL: 'https://example.supabase.co',
-      SUPABASE_SERVICE_ROLE_KEY: 'svc-key',
+      SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_mcp_fixture',
     };
 
     const res = await mcpPost(
@@ -277,13 +280,20 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
     expect(sc.kill_switch_triggered).toBe(true);
     expect(sc.ubl_xml).toBeNull();
     expect(sc.cpu_ms).toBeLessThan(6);
-    expect(sc.human_approval_logged).toEqual({
+    expect(sc.human_approval_logged).toMatchObject({
       logged: true,
       table: 'human_approvals',
       http_status: 201,
     });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(sc.ledger).toMatchObject({
+      persisted: true,
+      table: 'compliance_passports',
+      http_status: 201,
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(fetchSpy.mock.calls[0][0]).toBe('https://example.supabase.co/rest/v1/human_approvals');
+    expect((fetchSpy.mock.calls[0][1]?.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(fetchSpy.mock.calls[1][0]).toBe('https://example.supabase.co/rest/v1/compliance_passports');
   });
 
   it('tools/call compile_ubl_xml compiles XML on PASS, returns null on FAIL, and blocks XML on kill-switch', async () => {
@@ -325,7 +335,10 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
     expect(failSc.breaches.length).toBeGreaterThanOrEqual(1);
     expect(failSc.penalty_exposure_aed).toBeGreaterThan(0);
 
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 201 }));
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'ha-xml-1' }]), { status: 201 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{ id: 'cp-xml-1' }]), { status: 201 }));
     const ksRes = await mcpPost(
       {
         jsonrpc: '2.0',
@@ -337,7 +350,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
         },
       },
       { 'Mcp-Method': 'tools/call', 'Mcp-Name': 'compile_ubl_xml' },
-      { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'svc-key' }
+      { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_mcp_fixture' }
     );
     expect(ksRes.status).toBe(200);
     const ksData = await ksRes.json();
@@ -346,7 +359,7 @@ describe('Stateless MCP 2026-07-28 Server (/mcp)', () => {
     expect(ksData.result.structuredContent.kill_switch_triggered).toBe(true);
     expect(ksData.result.structuredContent.ubl_xml).toBeNull();
     expect(ksData.result.structuredContent.human_approval_logged.logged).toBe(true);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('retains backward-compatibility alias sentinel_precheck_pint_ae in tools/call', async () => {
