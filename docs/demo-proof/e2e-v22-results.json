@@ -1,0 +1,98 @@
+{
+  "base_url": "https://sentinel-gateway.acrn-vault.workers.dev",
+  "started_at": "2026-12-22T02:39:03.303966+00:00",
+  "finished_at": "2026-12-22T02:39:29.957499+00:00",
+  "meta": {
+    "live_bundle": "assets/index-5xAimMJb.js"
+  },
+  "total_findings": 0,
+  "detectors": {
+    "D01_console_runtime": [],
+    "D02_network_recovery": [],
+    "D03_horizontal_overflow": [],
+    "D04_truncation_clipping": [],
+    "D05_sibling_collision": [],
+    "D06_fold_hierarchy": [],
+    "D07_wcag_contrast": [],
+    "D08_forbidden_strings": [],
+    "D09_ar_mirror_bidi": [],
+    "D10_controls_race_kbd": [],
+    "D11_print_reduced_motion": [],
+    "D12_critical_path_a11y_math": []
+  },
+  "screenshots": [
+    {
+      "file": "v22-tab1-1366-dark.png",
+      "bytes": 193720
+    },
+    {
+      "file": "v22-tab1-1366-light.png",
+      "bytes": 192597
+    },
+    {
+      "file": "v22-tab1-print.png",
+      "bytes": 119522
+    },
+    {
+      "file": "v22-tab1-after-audit.png",
+      "bytes": 205297
+    },
+    {
+      "file": "v22-tab2-clearing.png",
+      "bytes": 141591
+    },
+    {
+      "file": "v22-tab3-vision.png",
+      "bytes": 188727
+    },
+    {
+      "file": "v22-tab4-batch.png",
+      "bytes": 132123
+    },
+    {
+      "file": "v22-tab5-proofs.png",
+      "bytes": 139476
+    },
+    {
+      "file": "v22-tab6-lab.png",
+      "bytes": 118619
+    },
+    {
+      "file": "v22-tab7-en.png",
+      "bytes": 137870
+    },
+    {
+      "file": "v22-tab7-en.png",
+      "bytes": 144161
+    },
+    {
+      "file": "v22-tab7-ar.png",
+      "bytes": 130849
+    },
+    {
+      "file": "v22-mobile-tab1.png",
+      "bytes": 73650
+    },
+    {
+      "file": "v22-mobile-tab7.png",
+      "bytes": 48324
+    }
+  ],
+  "notes": [
+    "Live / HTTP 200 (89.0 ms) bundle=assets/index-5xAimMJb.js",
+    "Landmarks: {'hasMain': True, 'navCount': 1, 'hasAriaLive': True, 'iconOnlyMissingLabel': 0}",
+    "Tab 1 1366x768 fold: {'docH': 768, 'runBtn': {'y': 107, 'bottom': 141, 'h': 34}, 'queueRow1': {'y': 138, 'bottom': 200, 'h': 63}, 'docSheet': {'y': 188, 'bottom': 742, 'h': 554}}",
+    "Switched theme -> light",
+    "Print media check (from dark): {'railHidden': True, 'bg': 'rgb(255, 255, 255)', 'color': 'rgb(0, 0, 0)'}",
+    "Mid-SSE row switch race safety: PASS",
+    "Live Run Autonomous Audit completed",
+    "Cert href=None | Share href=None",
+    "No certificate.html link rendered on this run (checking share link)",
+    "Reload persistence (light+ar): PASS",
+    "Mocked HTTP 503 error recovery on Tab 2: PASS",
+    "Tab 7 hierarchy: {'slaY': 77, 'ledgerY': 320.875, 'verifY': 803.25}",
+    "Tab 7 Benchmark 85/85 visible: PASS",
+    "Tab 7 AR BiDi audit: {'dir': 'rtl', 'mirrored': True, 'railX': 1214, 'mainX': 0, 'hasArabic': True, 'gluedIds': [], 'ltrPins': 188, 'badLtr': 0, 'narrowGaps': []}",
+    "localStorage SecurityError survival: PASS"
+  ]
+}
