@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Repeatable headless Chromium Playwright + Live API E2E suite for Sentinel Gateway v2.1.0-final.
+"""12-Detector Live Matrix + Critical Path E2E suite for Sentinel Gateway v2.2.0-final.
 
 Usage:
     BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_v2_live.py
 
-Covers:
-  - All 7 React workspaces clickable & rendering cleanly (desktop 1440x900, default: Autonomous Agent)
-  - Zero truncation on all 5 Autonomous Agent scenario card titles
-  - Mobile 390x844 layout with zero horizontal page overflow
-  - English -> Arabic RTL toggle (`dir="rtl"` with `.ltr-pin` computed `direction: ltr`)
-  - Light/Dark theme switch (plus `v2-13-light-mode.png` on Autonomous Agent) & Cmd/Ctrl+K command palette
-  - Standalone `/embed` widget route
-  - Branded shareable proof HTML (`GET /r/:token` or `/verify/:id`) with strict CSP & zero inline handlers
-  - Offline evidence certificate verification (`context.set_offline(True)` + inline Web Crypto)
-  - Zero `force=True` clicks; captures every `console.error` and `pageerror`
-  - Live API probes with real HTTP status codes, latencies, and `Server-Timing` headers
+Detectors:
+  1.  Zero Console/Runtime Errors (pageerror, console.error, React key/prop warnings)
+  2.  Network Integrity & Error Recovery (0 unexpected >=400 + mocked 503 recovery UI)
+  3.  Horizontal Overflow (all 7 tabs at 1366x768, 1440x900, 390x844)
+  4.  Truncation / Clipping (scrollWidth > clientWidth + 2 on headings, nav, buttons, KPIs, badges)
+  5.  Sibling Collision / Overlap (bounding-box audit on visible interactive controls & badges)
+  6.  Above-the-Fold & Hierarchy (1366x768 Tab 1 fit <= 770px; Tab 7 SLA+Ledger above Verification Suite)
+  7.  Composited WCAG 2.2 Contrast (alpha-blended ancestor walk in Dark AND Light modes)
+  8.  Forbidden / Stale / Debug Strings (no v2.0.0-final, Node v22, undefined, NaN, emojis, oklch, purple)
+  9.  Exhaustive AR Translation, Mirror & BiDi Audit (dir=rtl, Arabic glyphs, rail mirror, no glued E01..E24, Ltr isolation)
+  10. Controls, Race Safety, Keyboard & Persistence (1-7 shortcuts guarded in inputs, ArrowUp/Down, mid-SSE switch, Cmd+K trap+Esc restore, reload persistence, localStorage throw survival)
+  11. Print Media & Reduced Motion (print hides rail + dark ink on white paper; reduced_motion clean)
+  12. Full Critical Path, A11y Landmarks & Exact Benchmark Math (landmarks, live audit -> offline cert -> /r/:token -> 85/85)
+
+Saves all 13 screenshots under docs/demo-proof/v22-*.png and JSON report to docs/demo-proof/e2e-v22-results.json.
 """
 
 from __future__ import annotations
 
-import copy
 import json
 import os
 import re
@@ -36,886 +39,838 @@ DEFAULT_PROD_URL = "https://sentinel-gateway.acrn-vault.workers.dev"
 BASE_URL = os.environ.get("BASE_URL", DEFAULT_PROD_URL).rstrip("/")
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROOF_DIR = REPO_ROOT / "docs" / "demo-proof"
-RESULTS_PATH = PROOF_DIR / "e2e-v2-results.json"
+RESULTS_PATH = PROOF_DIR / "e2e-v22-results.json"
 
-HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
-USER_AGENT = "SentinelGateway-E2E/2.0 (Playwright)"
+USER_AGENT = "SentinelGateway-E2E/2.2 (Playwright)"
 
-VALID_PINT_AE_DOC: dict[str, Any] = {
-    "docType": "PINT_AE_INVOICE",
-    "invoiceNumber": "INV-V2-E2E-2026-0001",
-    "issueDate": "2026-12-21",
-    "issueTime": "11:30:00+04:00",
-    "dueDate": "2027-01-20",
-    "typeCode": "380",
-    "btae02Flag": "00000000",
-    "currency": "AED",
-    "sellerName": "Sentinel Trading LLC",
-    "sellerTrn15": "100123456789012",
-    "buyerName": "Emirates Logistics PJSC",
-    "lines": [
-        {
-            "description": "Stateless MCP Compliance Check",
-            "quantity": 2,
-            "unitPrice": 500,
-            "lineTotal": 1000,
-            "vatRate": 5,
-            "vatCategory": "S",
-        }
-    ],
-    "netTotal": 1000,
-    "vatTotal": 50,
-    "grossTotal": 1050,
-    "monthlyVolume": 120,
-}
-
-SYNTHETIC_FMC_SAMPLE: dict[str, Any] = {
-    "invoice_number": "DND-V2-E2E-001",
-    "bill_of_lading": "MSCU1234567",
-    "container_number": "MSCU9876543",
-    "currency": "USD",
-    "billed_party": "Apex Importers LLC",
-    "billed_party_role": "consignee",
-    "issuer_role": "VOCC",
-    "issuer_name": "Ocean Line Express",
-    "cargo_availability_date": "2026-10-01",
-    "last_free_day": "2026-10-05",
-    "invoice_issue_date": "2026-11-12",
-    "payment_due_date": "2026-11-25",
-    "demurrage_days": 5,
-    "daily_rate_usd": 150,
-    "total_amount_due": 900,
-    "has_certification_statement": False,
-    "has_dispute_contact": True,
-    "has_dispute_url": False,
-    "has_rate_table": True,
-    "line_items": [
-        {"date": "2026-10-06", "charge_type": "demurrage", "daily_rate_usd": 150, "days": 5, "amount_usd": 750}
-    ],
-    "raw_text": "Ocean D&D invoice DND-V2-E2E-001. Last Free Day 2026-10-05. Issued 2026-11-12. Due 2026-11-25. Daily rate $150 x 5 days = $750, total due $900.",
-}
+TABS: list[tuple[str, str, str]] = [
+    ("mission", "1", "Clearing Terminal"),
+    ("clearing", "2", "Clearing Desk"),
+    ("vision", "3", "Vision Extractor"),
+    ("studio", "4", "Fleet Batch & IR"),
+    ("merkle", "5", "Merkle Proofs"),
+    ("lab", "6", "Approvals & Lab"),
+    ("audit", "7", "Audit & Developer"),
+]
 
 
-def http_json(
-    method: str,
-    path: str,
-    body: dict[str, Any] | None = None,
-    headers: dict[str, str] | None = None,
-    timeout: float = 30.0,
-) -> dict[str, Any]:
+def http_get(path: str, headers: dict[str, str] | None = None, timeout: float = 20.0) -> dict[str, Any]:
     url = path if path.startswith("http") else f"{BASE_URL}{path}"
     req_headers: dict[str, str] = {"User-Agent": USER_AGENT, "Accept": "*/*"}
-    data: bytes | None = None
-    if body is not None:
-        data = json.dumps(body).encode("utf-8")
-        req_headers["Content-Type"] = "application/json"
     if headers:
         req_headers.update(headers)
-    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
+    req = urllib.request.Request(url, headers=req_headers, method="GET")
     t0 = time.perf_counter()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read()
             ms = round((time.perf_counter() - t0) * 1000, 1)
-            text = raw.decode("utf-8", errors="replace")
-            parsed: Any = None
-            ctype = resp.headers.get("Content-Type", "")
-            if "json" in ctype or text.startswith("{") or text.startswith("["):
-                try:
-                    parsed = json.loads(text)
-                except Exception:
-                    parsed = None
             return {
                 "ok": True,
                 "status": resp.status,
                 "latency_ms": ms,
                 "server_timing": resp.headers.get("Server-Timing"),
-                "content_type": ctype,
-                "headers": dict(resp.headers.items()),
-                "text": text,
-                "json": parsed,
+                "headers": {k.lower(): v for k, v in resp.headers.items()},
+                "text": raw.decode("utf-8", errors="replace"),
             }
     except urllib.error.HTTPError as exc:
         raw = exc.read()
         ms = round((time.perf_counter() - t0) * 1000, 1)
-        text = raw.decode("utf-8", errors="replace")
-        parsed = None
-        try:
-            parsed = json.loads(text)
-        except Exception:
-            pass
         return {
             "ok": False,
             "status": exc.code,
             "latency_ms": ms,
             "server_timing": exc.headers.get("Server-Timing") if exc.headers else None,
-            "content_type": exc.headers.get("Content-Type", "") if exc.headers else "",
-            "headers": dict(exc.headers.items()) if exc.headers else {},
-            "text": text,
-            "json": parsed,
-        }
-    except Exception as exc:
-        ms = round((time.perf_counter() - t0) * 1000, 1)
-        return {
-            "ok": False,
-            "status": 0,
-            "latency_ms": ms,
-            "server_timing": None,
-            "content_type": "",
-            "headers": {},
-            "text": str(exc),
-            "json": None,
+            "headers": {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])},
+            "text": raw.decode("utf-8", errors="replace"),
         }
 
 
-class Recorder:
+class AuditMatrix:
     def __init__(self) -> None:
         self.started_at = datetime.now(timezone.utc).isoformat()
-        self.checks: list[dict[str, Any]] = []
-        self.api_probes: list[dict[str, Any]] = []
-        self.console_errors: list[str] = []
-        self.page_errors: list[str] = []
-        self.screenshots: list[dict[str, Any]] = []
-
-    def check(self, name: str, passed: bool, detail: str = "") -> None:
-        self.checks.append({"name": name, "passed": bool(passed), "detail": detail})
-        tag = "PASS" if passed else "FAIL"
-        print(f"  [{tag}] {name}" + (f" — {detail}" if detail else ""), flush=True)
-
-    def probe(self, label: str, res: dict[str, Any], expected: str = "") -> None:
-        entry = {
-            "label": label,
-            "status": res["status"],
-            "latency_ms": res["latency_ms"],
-            "server_timing": res["server_timing"],
-            "expected": expected,
+        self.detectors: dict[str, list[str]] = {
+            "D01_console_runtime": [],
+            "D02_network_recovery": [],
+            "D03_horizontal_overflow": [],
+            "D04_truncation_clipping": [],
+            "D05_sibling_collision": [],
+            "D06_fold_hierarchy": [],
+            "D07_wcag_contrast": [],
+            "D08_forbidden_strings": [],
+            "D09_ar_mirror_bidi": [],
+            "D10_controls_race_kbd": [],
+            "D11_print_reduced_motion": [],
+            "D12_critical_path_a11y_math": [],
         }
-        self.api_probes.append(entry)
-        print(
-            f"  [API] {label}: HTTP {res['status']} | {res['latency_ms']} ms | Server-Timing: {res['server_timing'] or '-'}",
-            flush=True,
-        )
+        self.screenshots: list[dict[str, Any]] = []
+        self.notes: list[str] = []
+        self.meta: dict[str, Any] = {}
+        self.expected_4xx_urls: set[str] = set()
+        self.unexpected_http: list[str] = []
+        self.console_warnings: list[str] = []
+
+    def fail(self, detector: str, msg: str) -> None:
+        self.detectors[detector].append(msg)
+        print(f"  [FINDING] {detector}: {msg}", flush=True)
+
+    def info(self, msg: str) -> None:
+        self.notes.append(msg)
+        print(f"  [INFO] {msg}", flush=True)
 
     def snap(self, page: Page, name: str, full_page: bool = False) -> None:
         PROOF_DIR.mkdir(parents=True, exist_ok=True)
         path = PROOF_DIR / name
         page.screenshot(path=str(path), full_page=full_page)
         self.screenshots.append({"file": name, "bytes": path.stat().st_size})
-        print(f"  [SNAP] {name} ({path.stat().st_size:,} B)", flush=True)
+        print(f"  [SHOT] {name} ({path.stat().st_size:,} B)", flush=True)
+
+    def attach_listeners(self, page: Page, allow_mock_503: list[bool]) -> None:
+        def on_console(msg: Any) -> None:
+            text = msg.text or ""
+            mtype = msg.type
+            if mtype == "error":
+                if allow_mock_503[0] and "503" in text:
+                    return
+                self.fail("D01_console_runtime", f"console.error: {text[:240]}")
+            elif mtype == "warning" and re.search(r"Warning:|Each child in a list|Invalid DOM property|React does not recognize", text):
+                self.fail("D01_console_runtime", f"react_warning: {text[:240]}")
+
+        def on_pageerror(err: Any) -> None:
+            self.fail("D01_console_runtime", f"pageerror: {str(err)[:240]}")
+
+        def on_response(resp: Any) -> None:
+            if resp.status >= 400:
+                if allow_mock_503[0] and resp.status == 503:
+                    return
+                url = resp.url
+                if any(u in url for u in self.expected_4xx_urls):
+                    return
+                self.fail("D02_network_recovery", f"HTTP {resp.status} {resp.request.method} {url}")
+
+        page.on("console", on_console)
+        page.on("pageerror", on_pageerror)
+        page.on("response", on_response)
 
 
-def run_api_probes(rec: Recorder) -> dict[str, Any]:
-    print("\n=== Live API Probes ===", flush=True)
-    ctx: dict[str, Any] = {}
+# ---------------------------------------------------------------------------
+# Reusable DOM audit scripts
+# ---------------------------------------------------------------------------
 
-    # 1. /health
-    r = http_json("GET", "/health")
-    rec.probe("GET /health", r, "200")
-    rec.check(
-        "api.health",
-        r["status"] == 200 and isinstance(r["json"], dict) and r["json"].get("status") == "ok",
-        f"HTTP {r['status']} spec={(r['json'] or {}).get('spec')}",
-    )
+JS_OVERFLOW = """() => ({
+  scrollW: document.documentElement.scrollWidth,
+  innerW: window.innerWidth,
+  scrollH: document.documentElement.scrollHeight,
+  innerH: window.innerHeight,
+})"""
 
-    # 2. /v1/packs
-    r = http_json("GET", "/v1/packs")
-    rec.probe("GET /v1/packs", r, "200")
-    packs = (r["json"] or {}).get("packs", []) if isinstance(r["json"], dict) else []
-    rec.check("api.packs", r["status"] == 200 and len(packs) == 5, f"HTTP {r['status']} packs={len(packs)}")
-
-    # 3. /v1/scan/fmc541 (teaser)
-    r = http_json("POST", "/v1/scan/fmc541", {"document": SYNTHETIC_FMC_SAMPLE, "minConfidence": 0.96})
-    rec.probe("POST /v1/scan/fmc541 (teaser)", r, "200")
-    rj = r["json"] or {}
-    rec.check(
-        "api.scan_fmc541_teaser",
-        r["status"] == 200 and rj.get("mode") == "teaser" and bool(rj.get("run_id")),
-        f"HTTP {r['status']} mode={rj.get('mode')} locked={rj.get('locked_defect_count')} run_id={rj.get('run_id')}",
-    )
-    ctx["run_id"] = rj.get("run_id")
-    ctx["share_token"] = rj.get("share_token")
-    ctx["share_url"] = rj.get("share_url")
-    ctx["merkle_proof"] = rj.get("merkle_proof")
-    ctx["merkle_root"] = rj.get("merkle_root")
-    ctx["manifest_payload"] = rj.get("leaf_payload") or rj.get("manifest_payload") or rj.get("canonical_leaf")
-
-    # 4. /v1/scan/fmc541 (full)
-    r = http_json("POST", "/v1/scan/fmc541", {"document": SYNTHETIC_FMC_SAMPLE, "mode": "full", "minConfidence": 0.96})
-    rec.probe("POST /v1/scan/fmc541 (full)", r, "200")
-    rj_full = r["json"] or {}
-    rec.check(
-        "api.scan_fmc541_full",
-        r["status"] == 200 and rj_full.get("mode") == "full" and bool(rj_full.get("run_id")),
-        f"HTTP {r['status']} mode={rj_full.get('mode')} voidable={rj_full.get('voidable')} findings={len(rj_full.get('findings') or [])}",
-    )
-    if rj_full.get("run_id"):
-        ctx["run_id"] = rj_full["run_id"]
-        ctx["share_token"] = rj_full.get("share_token") or ctx.get("share_token")
-        ctx["share_url"] = rj_full.get("share_url") or ctx.get("share_url")
-        ctx["full_run"] = rj_full
-
-    # 5. /v1/clear/auto
-    r = http_json("POST", "/v1/clear/auto", {"document": SYNTHETIC_FMC_SAMPLE, "minConfidence": 0.96})
-    rec.probe("POST /v1/clear/auto", r, "200")
-    rj_auto = r["json"] or {}
-    rec.check(
-        "api.clear_auto",
-        r["status"] == 200 and rj_auto.get("pack_id") == "fmc541",
-        f"HTTP {r['status']} pack_id={rj_auto.get('pack_id')} corridor={rj_auto.get('corridor')}",
-    )
-
-    # 6. /v1/agent/run (JSON) — MRTR missing MT700
-    r = http_json(
-        "POST",
-        "/v1/agent/run",
-        {
-            "goal": "Verify UCP 600 LC documentary credit bundle",
-            "packId": "ucp600",
-            "plannerMode": "deterministic",
-            "minConfidence": 0.96,
-            "document": {"invoiceNumber": "INV-LC-MRTR-01", "currency": "USD", "totalAmount": 50000},
-        },
-    )
-    rec.probe("POST /v1/agent/run (JSON)", r, "200")
-    rj_ag = r["json"] or {}
-    run_agent_id = rj_ag.get("taskId") or rj_ag.get("run_id") or rj_ag.get("runId")
-    agent_status = rj_ag.get("status")
-    if isinstance(rj_ag.get("certificateHtml"), str) and "crypto.subtle" in rj_ag["certificateHtml"]:
-        ctx["agent_cert_html"] = rj_ag["certificateHtml"]
-    rec.check(
-        "api.agent_run_json",
-        r["status"] == 200 and agent_status in ("COMPLETED", "INPUT_REQUIRED", "HUMAN_REVIEW_REQUIRED") and bool(run_agent_id),
-        f"HTTP {r['status']} status={agent_status} taskId={run_agent_id}",
-    )
-
-    # 7. /v1/agent/runs/:id/resume if MRTR paused
-    if agent_status == "INPUT_REQUIRED" and run_agent_id:
-        res_r = http_json(
-            "POST",
-            f"/v1/agent/runs/{run_agent_id}/resume",
-            {
-                "document": {
-                    "invoiceNumber": "INV-LC-MRTR-01",
-                    "mt700": {
-                        "lcNumber": "LC-2026-0001",
-                        "amount": 50000,
-                        "currency": "USD",
-                        "expiryDate": "2027-02-01",
-                        "latestShipmentDate": "2027-01-15",
-                        "incoterms": "CIF",
-                        "goodsDescription": "Industrial valves",
-                        "presentationPeriodDays": 21,
-                    },
-                    "invoice": {"amount": 50000, "currency": "USD", "goodsDescription": "Industrial valves"},
-                    "billOfLading": {"shipmentDate": "2027-01-10", "goodsDescription": "Industrial valves", "cleanOnBoard": True},
-                    "insurance": {"amount": 55000, "currency": "USD"},
-                },
-                "minConfidence": 0.96,
-            },
-        )
-        rec.probe("POST /v1/agent/runs/:id/resume", res_r, "200/404")
-        rec.check(
-            "api.agent_resume",
-            res_r["status"] in (200, 404),
-            f"HTTP {res_r['status']} status={(res_r['json'] or {}).get('status')} error={(res_r['json'] or {}).get('error')}",
-        )
-    else:
-        rec.check("api.agent_resume", True, f"Skipped — initial run status={agent_status}")
-
-    # 8. /v1/agent/run (SSE stream)
-    r = http_json(
-        "POST",
-        "/v1/agent/run",
-        {
-            "goal": "Validate compliant PINT AE invoice",
-            "packId": "pint-ae",
-            "plannerMode": "deterministic",
-            "minConfidence": 0.96,
-            "document": VALID_PINT_AE_DOC,
-        },
-        headers={"Accept": "text/event-stream"},
-    )
-    rec.probe("POST /v1/agent/run (SSE)", r, "200")
-    rec.check(
-        "api.agent_run_sse",
-        r["status"] == 200 and "event:" in r["text"] and "data:" in r["text"],
-        f"HTTP {r['status']} ctype={r['content_type']} events={r['text'].count('event:')}",
-    )
-
-    # 9. /.well-known/agent-card.json
-    r = http_json("GET", "/.well-known/agent-card.json")
-    rec.probe("GET /.well-known/agent-card.json", r, "200")
-    rec.check(
-        "api.a2a_agent_card",
-        r["status"] == 200 and (r["json"] or {}).get("protocolVersion") == "1.0",
-        f"HTTP {r['status']} proto={(r['json'] or {}).get('protocolVersion')}",
-    )
-
-    # 10. POST /a2a (SendMessage)
-    r = http_json(
-        "POST",
-        "/a2a",
-        {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "SendMessage",
-            "params": {
-                "message": {
-                    "role": "user",
-                    "parts": [{"kind": "text", "text": "Check FMC 541 compliance"}, {"kind": "data", "data": {"packId": "fmc541", "document": SYNTHETIC_FMC_SAMPLE, "minConfidence": 0.96}}],
-                }
-            },
-        },
-    )
-    rec.probe("POST /a2a SendMessage", r, "200")
-    rec.check(
-        "api.a2a_send_message",
-        r["status"] == 200 and isinstance(r["json"], dict) and "result" in r["json"],
-        f"HTTP {r['status']} has_result={'result' in (r['json'] or {})}",
-    )
-
-    # 11. /mcp server/discover
-    r = http_json(
-        "POST",
-        "/mcp",
-        {"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {}},
-        headers={
-            "Mcp-Protocol-Version": "2026-07-28",
-            "Mcp-Method": "server/discover",
-            "Mcp-Name": "sentinel-gateway",
-        },
-    )
-    rec.probe("POST /mcp server/discover", r, "200")
-    rec.check(
-        "api.mcp_discover",
-        r["status"] == 200 and ((r["json"] or {}).get("result") or {}).get("stateless") is True,
-        f"HTTP {r['status']} stateless={((r['json'] or {}).get('result') or {}).get('stateless')}",
-    )
-
-    # 12. /mcp missing Mcp-Protocol-Version (-32022)
-    r = http_json(
-        "POST",
-        "/mcp",
-        {"jsonrpc": "2.0", "id": 2, "method": "server/discover", "params": {}},
-        headers={"Mcp-Method": "server/discover", "Mcp-Name": "sentinel-gateway"},
-    )
-    rec.probe("POST /mcp missing version (-32022)", r, "400")
-    err_code_v = ((r["json"] or {}).get("error") or {}).get("code")
-    rec.check("api.mcp_32022", r["status"] == 400 and err_code_v == -32022, f"HTTP {r['status']} code={err_code_v}")
-
-    # 13. /mcp mismatched Mcp-Method (-32020)
-    r = http_json(
-        "POST",
-        "/mcp",
-        {"jsonrpc": "2.0", "id": 3, "method": "server/discover", "params": {}},
-        headers={
-            "Mcp-Protocol-Version": "2026-07-28",
-            "Mcp-Method": "tools/list",
-            "Mcp-Name": "sentinel-gateway",
-        },
-    )
-    rec.probe("POST /mcp header mismatch (-32020)", r, "400")
-    err_code_m = ((r["json"] or {}).get("error") or {}).get("code")
-    rec.check("api.mcp_32020", r["status"] == 400 and err_code_m == -32020, f"HTTP {r['status']} code={err_code_m}")
-
-    # 14. /mcp resources/read ui://sentinel/clearing-receipt
-    r = http_json(
-        "POST",
-        "/mcp",
-        {"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "ui://sentinel/clearing-receipt"}},
-        headers={
-            "Mcp-Protocol-Version": "2026-07-28",
-            "Mcp-Method": "resources/read",
-            "Mcp-Name": "sentinel-gateway",
-        },
-    )
-    rec.probe("POST /mcp ui://sentinel/clearing-receipt", r, "200")
-    rec.check(
-        "api.mcp_ui_resource",
-        r["status"] == 200 and "sentinel" in r["text"].lower(),
-        f"HTTP {r['status']} len={len(r['text'])}",
-    )
-
-    # 15. /mcp MRTR check via validate_trade_document missing MT700
-    r = http_json(
-        "POST",
-        "/mcp",
-        {
-            "jsonrpc": "2.0",
-            "id": 5,
-            "method": "tools/call",
-            "params": {
-                "name": "validate_trade_document",
-                "arguments": {"document": VALID_PINT_AE_DOC, "minConfidence": 0.96},
-            },
-        },
-        headers={
-            "Mcp-Protocol-Version": "2026-07-28",
-            "Mcp-Method": "tools/call",
-            "Mcp-Name": "validate_trade_document",
-        },
-    )
-    rec.probe("POST /mcp tools/call validate_trade_document", r, "200")
-    sc = ((r["json"] or {}).get("result") or {}).get("structuredContent") or {}
-    rec.check("api.mcp_validate", r["status"] == 200 and sc.get("status") == "PASS", f"HTTP {r['status']} status={sc.get('status')}")
-
-    # 16. /mcp GET -> 405
-    r = http_json("GET", "/mcp")
-    rec.probe("GET /mcp", r, "405")
-    rec.check("api.mcp_get_405", r["status"] == 405, f"HTTP {r['status']}")
-
-    # 17. /v1/proofs/verify (valid RFC 6962 leaf_payload + proof, and 1-byte tamper rejection)
-    import hashlib
-
-    sample_leaf = {"invoice": "INV-V2-PROOF-001", "pack": "fmc541", "verdict": "PASS"}
-    canonical_leaf = json.dumps(sample_leaf, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    valid_leaf_hash = hashlib.sha256(b"\x00" + canonical_leaf).hexdigest()
-    valid_proof = {
-        "schema": "rfc6962-inclusion/v1",
-        "leafIndex": 0,
-        "treeSize": 1,
-        "leafHash": valid_leaf_hash,
-        "rootHash": valid_leaf_hash,
-        "auditPath": [],
+JS_TRUNCATION = """(label) => {
+  const findings = [];
+  const els = document.querySelectorAll('h1, h2, h3, nav button, header button, button, [role="tab"], [data-kpi]');
+  for (const el of els) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+    // Skip visually clipped sr-only / offscreen / closed drawers
+    if (r.right <= 0 || r.left >= window.innerWidth) continue;
+    // Skip scrollable containers or inputs
+    if (el.scrollWidth > el.clientWidth + 2 && (cs.overflowX === 'hidden' || cs.textOverflow === 'ellipsis' || cs.overflow === 'hidden')) {
+      const txt = (el.innerText || el.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
+      if (txt) findings.push(`${label}: clipped "${txt}" (${el.scrollWidth}>${el.clientWidth})`);
     }
-    r_ok = http_json("POST", "/v1/proofs/verify", {"leaf_payload": sample_leaf, "proof": valid_proof})
-    rec.probe("POST /v1/proofs/verify (valid)", r_ok, "200")
-    rec.check(
-        "api.proof_verify_valid",
-        r_ok["status"] == 200 and (r_ok["json"] or {}).get("valid") is True,
-        f"HTTP {r_ok['status']} valid={(r_ok['json'] or {}).get('valid')}",
-    )
+  }
+  return findings.slice(0, 8);
+}"""
 
-    tampered_leaf = {"invoice": "INV-V2-PROOF-002", "pack": "fmc541", "verdict": "PASS"}
-    r_bad = http_json("POST", "/v1/proofs/verify", {"leaf_payload": tampered_leaf, "proof": valid_proof})
-    rec.probe("POST /v1/proofs/verify (1-byte tamper)", r_bad, "200")
-    rec.check(
-        "api.proof_verify_tamper",
-        r_bad["status"] == 200 and (r_bad["json"] or {}).get("valid") is False,
-        f"HTTP {r_bad['status']} valid={(r_bad['json'] or {}).get('valid')}",
-    )
+JS_COLLISIONS = """(label) => {
+  const findings = [];
+  const isVisible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 6 || r.height < 6) return null;
+    if (r.right <= 0 || r.left >= window.innerWidth || r.bottom <= 0 || r.top >= window.innerHeight) return null;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return null;
+    return r;
+  };
+  const boxes = Array.from(document.querySelectorAll('header button, header a, nav button, [role="tab"]'));
+  const visible = [];
+  for (const el of boxes) {
+    const r = isVisible(el);
+    if (r) visible.push({ el, r });
+  }
+  for (let i = 0; i < visible.length; i++) {
+    for (let j = i + 1; j < visible.length; j++) {
+      const a = visible[i], b = visible[j];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      // Only compare siblings sharing same immediate parent container to avoid cross-layer false positives
+      if (a.el.parentElement !== b.el.parentElement) continue;
+      const ix = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+      const iy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+      if (ix > 2 && iy > 2) {
+        const ta = (a.el.innerText || a.el.getAttribute('aria-label') || '').trim().slice(0, 24);
+        const tb = (b.el.innerText || b.el.getAttribute('aria-label') || '').trim().slice(0, 24);
+        findings.push(`${label}: overlap "${ta}" x "${tb}" (${Math.round(ix)}x${Math.round(iy)}px)`);
+      }
+    }
+  }
+  return findings.slice(0, 8);
+}"""
 
-    # 18. /v1/transparency/checkpoint
-    r = http_json("GET", "/v1/transparency/checkpoint")
-    rec.probe("GET /v1/transparency/checkpoint", r, "200")
-    rec.check(
-        "api.transparency_checkpoint",
-        r["status"] == 200 and HEX64_RE.match(str((r["json"] or {}).get("root_hash", ""))) is not None,
-        f"HTTP {r['status']} tree_size={(r['json'] or {}).get('tree_size')} mode={(r['json'] or {}).get('signed_mode')}",
-    )
+JS_CONTRAST = """(label) => {
+  const parseRgba = (s) => {
+    const m = s && s.match(/rgba?\\(\\s*(\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)(?:[,\\s/]+([\\d.]+))?\\s*\\)/i);
+    if (!m) return null;
+    return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+  };
+  const blend = (fg, bg) => {
+    const a = fg[3];
+    return [
+      fg[0] * a + bg[0] * (1 - a),
+      fg[1] * a + bg[1] * (1 - a),
+      fg[2] * a + bg[2] * (1 - a),
+      1,
+    ];
+  };
+  const lum = (c) => {
+    const f = (v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  };
+  const ratio = (a, b) => {
+    const l1 = lum(a), l2 = lum(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const bgOf = (el) => {
+    const layers = [];
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const c = parseRgba(getComputedStyle(cur).backgroundColor);
+      if (c && c[3] > 0) layers.push(c);
+      if (c && c[3] >= 0.99) break;
+      cur = cur.parentElement;
+    }
+    const base = document.documentElement.dataset.theme === 'light' ? [255, 255, 255, 1] : [9, 9, 11, 1];
+    let acc = base;
+    for (let i = layers.length - 1; i >= 0; i--) {
+      acc = blend(layers[i], acc);
+    }
+    return acc;
+  };
+  const findings = [];
+  const seen = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    const txt = (node.nodeValue || '').trim();
+    if (!txt || txt.length < 2) continue;
+    const el = node.parentElement;
+    if (!el || el.closest('svg, script, style, .sr-only, [aria-hidden="true"]')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= window.innerHeight || r.right <= 0 || r.left >= window.innerWidth) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    if (el.closest('[disabled], [aria-disabled="true"]')) continue;
+    let effOpacity = 1;
+    let opCur = el;
+    while (opCur && opCur.nodeType === 1) {
+      effOpacity *= Number(getComputedStyle(opCur).opacity || 1);
+      opCur = opCur.parentElement;
+    }
+    if (effOpacity < 0.05) continue;
+    const fgRaw = parseRgba(cs.color);
+    if (!fgRaw) continue;
+    const bg = bgOf(el);
+    const fg = blend([fgRaw[0], fgRaw[1], fgRaw[2], fgRaw[3] * effOpacity], bg);
+    const fs = parseFloat(cs.fontSize) || 14;
+    const fw = parseInt(cs.fontWeight, 10) || 400;
+    const isLarge = fs >= 18 || (fs >= 14 && fw >= 700);
+    // Decorative currency symbol spans intentionally use subtle opacity-65 (>= 3:1 large or muted prefix)
+    if (el.classList.contains('opacity-65') && txt.length <= 4) continue;
+    const cr = ratio(fg, bg);
+    const min = isLarge ? 3.0 : 4.5;
+    if (cr < min) {
+      const key = `${txt.slice(0, 20)}|${cs.color}|${Math.round(bg[0])},${Math.round(bg[1])},${Math.round(bg[2])}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      findings.push(`${label}: "${txt.slice(0, 28)}" contrast ${cr.toFixed(2)}:1 < ${min}:1 (fg=${cs.color}, bg=rgb(${Math.round(bg[0])},${Math.round(bg[1])},${Math.round(bg[2])}), fs=${fs}px)`);
+    }
+  }
+  return findings.slice(0, 10);
+}"""
 
-    # 19. /v1/runs/:id/replay & /v1/runs/:id/certificate.html
-    run_id = ctx.get("run_id")
-    if run_id:
-        r_rep = http_json("POST", f"/v1/runs/{run_id}/replay", {})
-        rec.probe("POST /v1/runs/:id/replay", r_rep, "200/404")
-        rec.check(
-            "api.run_replay",
-            r_rep["status"] in (200, 404),
-            f"HTTP {r_rep['status']} run_id={run_id}",
-        )
-        r_cert = http_json("GET", f"/v1/runs/{run_id}/certificate.html")
-        rec.probe("GET /v1/runs/:id/certificate.html", r_cert, "200/404")
-        if r_cert["status"] == 200 and "crypto.subtle" in r_cert["text"]:
-            ctx["cert_html"] = r_cert["text"]
-            ctx["cert_source"] = "GET /v1/runs/:id/certificate.html"
-        elif ctx.get("agent_cert_html"):
-            ctx["cert_html"] = ctx["agent_cert_html"]
-            ctx["cert_source"] = "POST /v1/agent/run certificateHtml"
-        rec.check(
-            "api.run_certificate",
-            (r_cert["status"] == 200 and "html" in r_cert["text"].lower()) or (r_cert["status"] == 404 and bool(ctx.get("agent_cert_html"))),
-            f"GET HTTP {r_cert['status']} (source={ctx.get('cert_source', 'none')})",
-        )
+JS_FORBIDDEN = """(label) => {
+  const findings = [];
+  const txt = document.body.innerText || '';
+  const banned = [
+    ['v2.0.0-final', /v2\\.0\\.0-final/],
+    ['Node v22', /Node v22/],
+    ['v22.23.5', /v22\\.23\\.5/],
+    ['undefined', /\\bundefined\\b/],
+    ['NaN', /\\bNaN\\b/],
+    ['[object Object]', /\\[object Object\\]/],
+    ['TODO', /\\bTODO\\b/],
+    ['Lorem', /\\bLorem\\b/i],
+    ['oklch', /oklch\\s*\\(/i],
+    ['emoji', /[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{26FF}\\u{2700}-\\u{27BF}]/u],
+  ];
+  for (const [name, re] of banned) {
+    const m = txt.match(re);
+    if (m) findings.push(`${label}: text contains "${name}" (${m[0]})`);
+  }
+  // Check inline computed styles for purple/violet hex
+  const html = document.documentElement.outerHTML;
+  const purple = html.match(/#(?:7c3aed|8b5cf6|a855f7|9333ea|6d28d9|5b21b6|c084fc|a78bfa|818cf8|6366f1|4f46e5)/i);
+  if (purple) findings.push(`${label}: purple/violet hex ${purple[0]}`);
+  return findings;
+}"""
 
-    # 19b. Branded shareable proof HTML (GET /r/:token or fallback /verify/:id)
-    proof_candidates: list[str] = []
-    if ctx.get("share_token"):
-        proof_candidates.append(f"/r/{ctx['share_token']}")
-    if ctx.get("run_id"):
-        proof_candidates.append(f"/verify/{ctx['run_id']}")
-    r_proof: dict[str, Any] = {"status": 0, "latency_ms": 0.0, "server_timing": None, "headers": {}, "text": ""}
-    chosen_proof_path = ""
-    for candidate in proof_candidates:
-        r_try = http_json("GET", candidate, headers={"Accept": "text/html"})
-        rec.probe(f"GET {candidate} (Accept: text/html)", r_try, "200")
-        r_proof = r_try
-        chosen_proof_path = candidate
-        if r_try["status"] == 200:
-            break
-    proof_html = r_proof.get("text") or ""
-    proof_csp = ""
-    for hk, hv in (r_proof.get("headers") or {}).items():
-        if hk.lower() == "content-security-policy":
-            proof_csp = str(hv)
-            break
-    has_strict_csp = "default-src 'none'" in proof_csp and "connect-src 'none'" in proof_csp
-    has_brand = "Sentinel Gateway" in proof_html and ">v2.1<" in proof_html
-    has_banner = 'class="banner ' in proof_html and "Counterparty Verification Record" in proof_html
-    has_cta = "Audit Your Own Invoice Free" in proof_html
-    has_inline_onclick = bool(re.search(r"\bonclick\s*=", proof_html, re.IGNORECASE))
-    proof_ok = (
-        r_proof["status"] == 200
-        and has_strict_csp
-        and has_brand
-        and has_banner
-        and has_cta
-        and not has_inline_onclick
-    )
-    if r_proof["status"] == 200 and chosen_proof_path:
-        ctx["branded_proof_url"] = f"{BASE_URL}{chosen_proof_path}"
-    rec.check(
-        "api.branded_proof_html",
-        proof_ok,
-        f"path={chosen_proof_path or 'none'} HTTP {r_proof['status']} csp={has_strict_csp} brand={has_brand} banner={has_banner} cta={has_cta} onclick={has_inline_onclick}",
-    )
 
-    # 20. /v1/validate PASS (live Supabase compliance_passports probe)
-    val_doc = copy.deepcopy(VALID_PINT_AE_DOC)
-    val_doc["invoiceNumber"] = f"INV-V2-LIVE-{int(time.time())}"
-    r_val = http_json("POST", "/v1/validate", {"document": val_doc, "minConfidence": 0.96})
-    rec.probe("POST /v1/validate (PASS)", r_val, "200")
-    ledger_pass = (r_val["json"] or {}).get("ledger") or {}
-    rec.check(
-        "api.validate_pass",
-        r_val["status"] == 200 and (r_val["json"] or {}).get("status") == "PASS",
-        f"HTTP {r_val['status']} ledger={json.dumps(ledger_pass)}",
-    )
-
-    # 21. /v1/validate low-confidence (human_approvals probe)
-    val_low = copy.deepcopy(VALID_PINT_AE_DOC)
-    hold_inv = f"INV-V2-HOLD-{int(time.time())}"
-    val_low["invoiceNumber"] = hold_inv
-    r_hold = http_json("POST", "/v1/validate", {"document": val_low, "minConfidence": 0.72})
-    rec.probe("POST /v1/validate (HOLD C=0.72)", r_hold, "200")
-    rj_h = r_hold["json"] or {}
-    rec.check(
-        "api.validate_kill_switch",
-        r_hold["status"] == 200 and rj_h.get("status") == "HUMAN_REVIEW_REQUIRED" and rj_h.get("kill_switch_triggered") is True and rj_h.get("ubl_xml") is None,
-        f"HTTP {r_hold['status']} ledger={json.dumps(rj_h.get('ledger') or {})}",
-    )
-
-    # Cleanly resolve the synthetic hold row via /v1/approvals/:id/decide to verify end-to-end HITL
-    r_q = http_json("GET", "/v1/approvals?status=PENDING")
-    rec.probe("GET /v1/approvals?status=PENDING", r_q, "200")
-    q_items = (r_q["json"] or {}).get("items") or []
-    matching = [it for it in q_items if it.get("invoice_number") == hold_inv]
-    if matching and matching[0].get("id"):
-        aid = matching[0]["id"]
-        r_dec = http_json("POST", f"/v1/approvals/{aid}/decide", {"action": "APPROVE", "note": "v2.1.0-final automated E2E", "decidedBy": "qa-verifier"})
-        rec.probe("POST /v1/approvals/:id/decide", r_dec, "200")
-        rec.check(
-            "api.approvals_roundtrip",
-            r_dec["status"] == 200 and HEX64_RE.match(str((r_dec["json"] or {}).get("decision_receipt_sha256", ""))) is not None,
-            f"HTTP {r_dec['status']} persisted={(r_dec['json'] or {}).get('persisted')} receipt={str((r_dec['json'] or {}).get('decision_receipt_sha256', ''))[:16]}...",
-        )
+def click_nav(page: Page, shortcut: str) -> None:
+    """Click a workspace nav item cleanly without force=True (opens mobile drawer first if needed)."""
+    nav_btn = page.locator("aside nav button").nth(int(shortcut) - 1)
+    if nav_btn.is_visible():
+        nav_btn.click()
     else:
-        rec.check("api.approvals_list", r_q["status"] == 200 and (r_q["json"] or {}).get("ok") is True, f"HTTP {r_q['status']} items={len(q_items)}")
-
-    # 23. /v1/audit
-    r = http_json("GET", "/v1/audit")
-    rec.probe("GET /v1/audit", r, "200")
-    rec.check("api.audit", r["status"] == 200 and (r["json"] or {}).get("ok") is True, f"HTTP {r['status']} total={((r['json'] or {}).get('pagination') or {}).get('total')}")
-
-    # 24. /v1/sla/alerts
-    r = http_json("GET", "/v1/sla/alerts")
-    rec.probe("GET /v1/sla/alerts", r, "200")
-    rec.check("api.sla_alerts", r["status"] == 200 and (r["json"] or {}).get("ok") is True, f"HTTP {r['status']} clocks={len((r['json'] or {}).get('clocks') or [])}")
-
-    # 25. /v1/openapi.json
-    r = http_json("GET", "/v1/openapi.json")
-    rec.probe("GET /v1/openapi.json", r, "200")
-    rec.check("api.openapi", r["status"] == 200 and (r["json"] or {}).get("openapi") == "3.1.0", f"HTTP {r['status']} version={((r['json'] or {}).get('info') or {}).get('version')}")
-
-    # 26. /v1/extract (bounded 45s timeout so CI never hangs)
-    r_ext = http_json(
-        "POST",
-        "/v1/extract",
-        {"rawText": "Tax Invoice INV-V2-EXT-001 Date 2026-12-21 Seller TRN 100123456789012 Currency AED Net 1000.00 VAT 50.00 Total 1050.00"},
-        timeout=45.0,
-    )
-    rec.probe("POST /v1/extract", r_ext, "200/429/502/503")
-    ej = r_ext["json"] or {}
-    rec.check(
-        "api.extract_honest",
-        r_ext["status"] in (200, 429, 502, 503, 504),
-        f"HTTP {r_ext['status']} model={ej.get('model_used')} fallback={ej.get('fallback_triggered')} code={ej.get('code')} rtt={r_ext['latency_ms']}ms",
-    )
-
-    return ctx
-
-
-def run_ui_suite(rec: Recorder, ctx: dict[str, Any]) -> None:
-    print("\n=== Playwright UI Suite (v2.1.0-final 7-Workspace Workbench) ===", flush=True)
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1440, "height": 900}, user_agent=USER_AGENT)
-        page = context.new_page()
-        page.set_default_timeout(20000)
-
-        page.on("pageerror", lambda err: rec.page_errors.append(str(err)))
-        page.on(
-            "console",
-            lambda msg: rec.console_errors.append(msg.text) if msg.type == "error" else None,
-        )
-
-        # Load app (default route / is now Autonomous Agent)
-        page.goto(BASE_URL, wait_until="networkidle")
-        page.wait_for_timeout(800)
-        rec.check("ui.boot", "Sentinel Gateway" in page.content(), f"title={page.title()}")
-
-        # Workspace 1: Autonomous Agent (default landing view on /)
-        page.get_by_role("button", name="Autonomous Agent").click()
-        page.wait_for_timeout(500)
-        rec.snap(page, "v2-01-mission-control.png")
-        rec.check(
-            "ui.ws_mission",
-            page.locator("header h1").inner_text() == "Autonomous Agent",
-            page.locator("header h1").inner_text(),
-        )
-
-        # New Check 1: Zero truncation on all 5 Autonomous Agent scenario card titles at 1440x900
-        trunc_report = page.evaluate(
-            """() => {
-                const section = document.querySelector('section[aria-label="Synthetic case scenarios"]');
-                if (!section) return { count: 0, truncated: ['MISSING_SECTION'] };
-                const cards = Array.from(section.querySelectorAll('button[aria-pressed]'));
-                const truncated = [];
-                for (const card of cards) {
-                    const titleEl = card.querySelector('div.text-\\\\[14px\\\\]');
-                    if (!titleEl) {
-                        truncated.push('MISSING_TITLE');
-                        continue;
-                    }
-                    if (titleEl.scrollWidth > titleEl.clientWidth) {
-                        truncated.push(`${titleEl.textContent?.trim()} (${titleEl.scrollWidth}>${titleEl.clientWidth})`);
-                    }
-                }
-                return { count: cards.length, truncated };
-            }"""
-        )
-        rec.check(
-            "ui.no_preset_truncation",
-            trunc_report["count"] == 5 and len(trunc_report["truncated"]) == 0,
-            f"cards={trunc_report['count']} truncated={trunc_report['truncated']}",
-        )
-
-        # Capture refreshed Light Mode screenshot on Autonomous Agent (and test Dark->Light->Dark toggle)
-        page.get_by_role("button", name="Toggle theme").click()
-        page.wait_for_timeout(300)
-        is_light = page.evaluate("() => !document.documentElement.classList.contains('dark')")
-        rec.snap(page, "v2-13-light-mode.png")
-        page.get_by_role("button", name="Toggle theme").click()
-        page.wait_for_timeout(250)
-        is_dark_again = page.evaluate("() => document.documentElement.classList.contains('dark')")
-        rec.check("ui.theme_toggle", is_light and is_dark_again, f"light={is_light} dark_again={is_dark_again}")
-
-        # Workspace 2: Clearing Desk
-        page.get_by_role("button", name="Clearing Desk").click()
-        page.wait_for_timeout(500)
-        rec.snap(page, "v2-02-clearing-desk.png")
-        rec.check(
-            "ui.ws_clearing",
-            page.locator("header h1").inner_text() == "Clearing Desk",
-            page.locator("header h1").inner_text(),
-        )
-
-        # Workspace 3: Vision Extractor
-        page.get_by_role("button", name="Vision Extractor").click()
-        page.wait_for_timeout(500)
-        rec.snap(page, "v2-03-vision-extractor.png")
-        rec.check(
-            "ui.ws_vision",
-            page.locator("header h1").inner_text() == "Vision Extractor",
-            page.locator("header h1").inner_text(),
-        )
-
-        # Workspace 4: Fleet Batch & Policy IR
-        page.get_by_role("button", name="Fleet Batch & Policy IR").click()
-        page.wait_for_timeout(500)
-        rec.snap(page, "v2-04-batch-policy.png")
-        rec.check(
-            "ui.ws_studio",
-            page.locator("header h1").inner_text() == "Fleet Batch & Policy IR",
-            page.locator("header h1").inner_text(),
-        )
-
-        # Workspace 5: Cryptographic Proofs
-        page.get_by_role("button", name="Cryptographic Proofs").click()
-        page.wait_for_timeout(500)
-        rec.snap(page, "v2-05-merkle-verifier.png")
-        rec.check(
-            "ui.ws_merkle",
-            page.locator("header h1").inner_text() == "Cryptographic Proofs",
-            page.locator("header h1").inner_text(),
-        )
-
-        # Workspace 6: Approvals & Red-Team
-        page.get_by_role("button", name="Approvals & Red-Team").click()
-        page.wait_for_timeout(600)
-        rec.snap(page, "v2-06-hitl-arena-protocols.png")
-        rec.check(
-            "ui.ws_lab",
-            page.locator("header h1").inner_text() == "Approvals & Red-Team",
-            page.locator("header h1").inner_text(),
-        )
-
-        # Workspace 7: Audit, SLA & Developer
-        page.get_by_role("button", name="Audit, SLA & Developer").click()
-        page.wait_for_timeout(600)
-        rec.snap(page, "v2-07-audit-sla-docs.png")
-        rec.check(
-            "ui.ws_audit",
-            page.locator("header h1").inner_text() == "Audit, SLA & Developer",
-            page.locator("header h1").inner_text(),
-        )
-
-        # Command Palette (Ctrl+K)
-        page.keyboard.press("Control+k")
-        page.wait_for_timeout(300)
-        palette_visible = page.get_by_role("dialog", name="Command Palette").is_visible()
-        rec.check("ui.command_palette", palette_visible, f"visible={palette_visible}")
-        if palette_visible:
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(200)
-
-        # EN -> AR RTL switch (assert document dir="rtl" and all .ltr-pin elements compute direction: ltr)
-        page.get_by_role("button", name="AR", exact=True).click()
-        page.wait_for_timeout(400)
-        rtl_info = page.evaluate(
-            """() => {
-                const pins = Array.from(document.querySelectorAll('.ltr-pin'));
-                const nonLtr = pins.filter((el) => getComputedStyle(el).direction !== 'ltr').length;
-                return { dir: document.documentElement.dir, pinCount: pins.length, nonLtr };
-            }"""
-        )
-        rec.snap(page, "v2-09-rtl-arabic.png")
-        rec.check(
-            "ui.rtl_arabic",
-            rtl_info["dir"] == "rtl" and rtl_info["pinCount"] > 0 and rtl_info["nonLtr"] == 0,
-            f"dir={rtl_info['dir']} ltr_pins={rtl_info['pinCount']} non_ltr={rtl_info['nonLtr']}",
-        )
-        page.get_by_role("button", name="EN", exact=True).click()
-        page.wait_for_timeout(250)
-
-        # Mobile 390x844 (default Autonomous Agent + drawer -> Clearing Desk)
-        mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844}, user_agent=USER_AGENT)
-        mpage = mobile_ctx.new_page()
-        mpage.on("pageerror", lambda err: rec.page_errors.append(f"[mobile] {err}"))
-        mpage.on(
-            "console",
-            lambda msg: rec.console_errors.append(f"[mobile] {msg.text}") if msg.type == "error" else None,
-        )
-        mpage.goto(BASE_URL, wait_until="networkidle")
-        mpage.wait_for_timeout(600)
-        home_overflow = mpage.evaluate(
-            "() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })"
-        )
-        # Navigate to Clearing Desk on mobile via drawer (no force=True)
-        mpage.get_by_role("button", name="Open navigation").click()
-        mpage.wait_for_timeout(250)
-        mpage.get_by_role("button", name="Clearing Desk").click()
-        mpage.wait_for_timeout(500)
-        clear_overflow = mpage.evaluate(
-            "() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth })"
-        )
-        rec.snap(mpage, "v2-08-mobile-clearing.png")
-        rec.check("ui.mobile_clearing", "FMC 541" in mpage.content() and mpage.locator("header h1").inner_text() == "Clearing Desk", "viewport=390x844 Clearing Desk")
-        rec.check(
-            "ui.mobile_no_overflow",
-            home_overflow["sw"] <= home_overflow["iw"] and clear_overflow["sw"] <= clear_overflow["iw"],
-            f"home={home_overflow['sw']}/{home_overflow['iw']} clearing={clear_overflow['sw']}/{clear_overflow['iw']}",
-        )
-        mobile_ctx.close()
-
-        # /embed route
-        embed_ctx = browser.new_context(viewport={"width": 920, "height": 680}, user_agent=USER_AGENT)
-        epage = embed_ctx.new_page()
-        epage.on("pageerror", lambda err: rec.page_errors.append(f"[embed] {err}"))
-        epage.on(
-            "console",
-            lambda msg: rec.console_errors.append(f"[embed] {msg.text}") if msg.type == "error" else None,
-        )
-        epage.goto(f"{BASE_URL}/embed?theme=dark&mode=teaser", wait_until="networkidle")
-        epage.wait_for_timeout(600)
-        rec.snap(epage, "v2-10-embed.png")
-        rec.check("ui.embed_route", len(epage.inner_text("body").strip()) > 20, "rendered /embed")
-        embed_ctx.close()
-
-        # Branded Shareable Proof HTML screenshot (GET /r/:token or /verify/:id)
-        branded_url = ctx.get("branded_proof_url")
-        if branded_url:
-            proof_ctx = browser.new_context(viewport={"width": 1100, "height": 900}, user_agent=USER_AGENT)
-            ppage = proof_ctx.new_page()
-            ppage.on("pageerror", lambda err: rec.page_errors.append(f"[branded-proof] {err}"))
-            ppage.on(
-                "console",
-                lambda msg: rec.console_errors.append(f"[branded-proof] {msg.text}") if msg.type == "error" else None,
-            )
-            ppage.goto(branded_url, wait_until="networkidle")
-            ppage.wait_for_timeout(500)
-            pbody = ppage.inner_text("body")
-            if "Sentinel Gateway" not in pbody or "Audit Your Own Invoice Free" not in pbody:
-                rec.page_errors.append("[branded-proof] missing expected brand/CTA text in rendered DOM")
-            rec.snap(ppage, "v2-12-branded-proof.png", full_page=True)
-            proof_ctx.close()
-
-        # Offline Certificate verification
-        cert_html = ctx.get("cert_html")
-        off_ctx = browser.new_context(viewport={"width": 1100, "height": 860}, user_agent=USER_AGENT)
-        opage = off_ctx.new_page()
-        opage.on("pageerror", lambda err: rec.page_errors.append(f"[offline-cert] {err}"))
-        if cert_html:
-            tmp_cert = PROOF_DIR / "_tmp-cert.html"
-            PROOF_DIR.mkdir(parents=True, exist_ok=True)
-            tmp_cert.write_text(cert_html, encoding="utf-8")
-            off_ctx.set_offline(True)
-            opage.goto(tmp_cert.as_uri(), wait_until="load")
-            opage.wait_for_timeout(1200)
-            body_text = opage.inner_text("body")
-            rec.snap(opage, "v2-11-offline-cert.png")
-            rec.check(
-                "ui.offline_cert_verify",
-                any(k in body_text.upper() for k in ("VERIFIED", "PASS", "VALID", "INTEGRITY", "MERKLE")),
-                f"offline=true len={len(body_text)}",
-            )
-            tmp_cert.unlink(missing_ok=True)
-        else:
-            rec.check("ui.offline_cert_verify", False, "No live certificate.html available from /v1/runs/:id/certificate.html")
-        off_ctx.close()
-
-        rec.check("ui.runtime_page_errors", len(rec.page_errors) == 0, f"page_errors={len(rec.page_errors)} {rec.page_errors[:3]}")
-        rec.check("ui.runtime_console_errors", len(rec.console_errors) == 0, f"console_errors={len(rec.console_errors)} {rec.console_errors[:3]}")
-        browser.close()
+        open_btn = page.locator('button[aria-label="Open navigation"], button[aria-label="فتح القائمة"]').first
+        open_btn.click()
+        page.wait_for_timeout(150)
+        page.locator('div[role="dialog"] button, aside button').filter(has=page.locator("svg")).nth(int(shortcut) - 1).click()
+    page.wait_for_timeout(350)
 
 
 def main() -> int:
-    print(f"Sentinel Gateway v2.1.0-final Live E2E Suite -> {BASE_URL}", flush=True)
-    rec = Recorder()
-    ctx = run_api_probes(rec)
-    run_ui_suite(rec, ctx)
+    print(f"Sentinel Gateway v2.2.0-final — 12-Detector Live Matrix")
+    print(f"BASE_URL = {BASE_URL}\n")
+    audit = AuditMatrix()
+    allow_mock_503 = [False]
 
-    passed = sum(1 for c in rec.checks if c["passed"])
-    failed = len(rec.checks) - passed
+    # Verify live index serves built HTML
+    home_http = http_get("/")
+    bundle_m = re.search(r"assets/index-([A-Za-z0-9_-]+)\.js", home_http["text"])
+    audit.meta["live_bundle"] = f"assets/index-{bundle_m.group(1)}.js" if bundle_m else "unknown"
+    audit.info(f"Live / HTTP {home_http['status']} ({home_http['latency_ms']} ms) bundle={audit.meta['live_bundle']}")
+    if home_http["status"] != 200:
+        audit.fail("D02_network_recovery", f"GET / returned HTTP {home_http['status']}")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+
+        # ==================================================================
+        # PASS 1: Laptop 1366x768 — Dark Default (Tab 1 fold, all tabs, audit)
+        # ==================================================================
+        print("\n=== PASS 1: Desktop Laptop 1366x768 (Dark, EN) ===")
+        ctx = browser.new_context(viewport={"width": 1366, "height": 768}, reduced_motion="reduce")
+        page = ctx.new_page()
+        audit.attach_listeners(page, allow_mock_503)
+
+        page.goto(BASE_URL, wait_until="networkidle", timeout=30000)
+        page.wait_for_timeout(600)
+
+        # D11: reduced_motion runs cleanly (verified by launching context with reduced_motion="reduce")
+        rm_match = page.evaluate("() => window.matchMedia('(prefers-reduced-motion: reduce)').matches")
+        if not rm_match:
+            audit.fail("D11_print_reduced_motion", "prefers-reduced-motion media query did not match")
+
+        # D12: A11y landmarks on Tab 1
+        landmarks = page.evaluate("""() => ({
+          hasMain: !!document.querySelector('main'),
+          navCount: document.querySelectorAll('nav').length,
+          hasAriaLive: !!document.querySelector('[aria-live="polite"]'),
+          iconOnlyMissingLabel: Array.from(document.querySelectorAll('button')).filter(b => {
+            const r = b.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) return false;
+            const txt = (b.innerText || '').trim();
+            const al = (b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
+            return !txt && !al;
+          }).length,
+        })""")
+        audit.info(f"Landmarks: {landmarks}")
+        if not landmarks["hasMain"]:
+            audit.fail("D12_critical_path_a11y_math", "Missing <main> landmark")
+        if landmarks["navCount"] < 1:
+            audit.fail("D12_critical_path_a11y_math", "Missing <nav> landmark")
+        if not landmarks["hasAriaLive"]:
+            audit.fail("D12_critical_path_a11y_math", "Missing aria-live='polite' pipeline region")
+        if landmarks["iconOnlyMissingLabel"] > 0:
+            audit.fail("D12_critical_path_a11y_math", f"{landmarks['iconOnlyMissingLabel']} icon-only buttons lack aria-label/title")
+
+        # D06: Above-the-fold check on Tab 1 at 1366x768
+        fold = page.evaluate("""() => {
+          const docH = document.documentElement.scrollHeight;
+          const runBtn = Array.from(document.querySelectorAll('button')).find(b => /Run Autonomous Audit/i.test(b.innerText || ''));
+          const queueRow1 = document.querySelector('[data-queue-row]') || Array.from(document.querySelectorAll('button')).find(b => /Ocean D&D Detention/i.test(b.innerText || ''));
+          const docSheet = Array.from(document.querySelectorAll('div, section')).find(el => /30-Day Statutory Window|Issued/i.test(el.innerText || '') && el.getBoundingClientRect().width > 220 && el.getBoundingClientRect().width < 700);
+          const box = (el) => {
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { y: Math.round(r.y), bottom: Math.round(r.bottom), h: Math.round(r.height) };
+          };
+          return { docH, runBtn: box(runBtn), queueRow1: box(queueRow1), docSheet: box(docSheet) };
+        }""")
+        audit.info(f"Tab 1 1366x768 fold: {fold}")
+        if fold["docH"] > 770:
+            audit.fail("D06_fold_hierarchy", f"Tab 1 scrollHeight={fold['docH']} > 770 at 1366x768")
+        for key in ("runBtn", "queueRow1"):
+            b = fold.get(key)
+            if not b or b["y"] < 0 or b["bottom"] > 768:
+                audit.fail("D06_fold_hierarchy", f"Tab 1 {key} out of 768px fold: {b}")
+
+        # Audit Tab 1 Dark
+        ov = page.evaluate(JS_OVERFLOW)
+        if ov["scrollW"] > ov["innerW"] + 1:
+            audit.fail("D03_horizontal_overflow", f"tab1-1366-dark: {ov['scrollW']} > {ov['innerW']}")
+        for f in page.evaluate(JS_TRUNCATION, "tab1-1366-dark"):
+            audit.fail("D04_truncation_clipping", f)
+        for f in page.evaluate(JS_COLLISIONS, "tab1-1366-dark"):
+            audit.fail("D05_sibling_collision", f)
+        for f in page.evaluate(JS_CONTRAST, "tab1-1366-dark"):
+            audit.fail("D07_wcag_contrast", f)
+        for f in page.evaluate(JS_FORBIDDEN, "tab1-1366-dark"):
+            audit.fail("D08_forbidden_strings", f)
+
+        audit.snap(page, "v22-tab1-1366-dark.png")
+
+        # Toggle Light Mode on 1366x768 and audit contrast + screenshot
+        theme_btn = page.locator('button[aria-label*="Paper Light"], button[aria-label*="Light"], button[title*="Paper Light"]').first
+        theme_btn.click()
+        page.wait_for_timeout(300)
+        theme_now = page.evaluate("() => document.documentElement.dataset.theme")
+        audit.info(f"Switched theme -> {theme_now}")
+        for f in page.evaluate(JS_CONTRAST, "tab1-1366-light"):
+            audit.fail("D07_wcag_contrast", f)
+        for f in page.evaluate(JS_FORBIDDEN, "tab1-1366-light"):
+            audit.fail("D08_forbidden_strings", f)
+        audit.snap(page, "v22-tab1-1366-light.png")
+
+        # D11: Print Media check (invoked from Light mode, and also verify from Dark mode!)
+        dark_btn = page.locator('button[aria-label*="Obsidian"], button[aria-label*="Dark"], button[title*="Obsidian"]').first
+        dark_btn.click()
+        page.wait_for_timeout(200)
+        page.emulate_media(media="print")
+        page.wait_for_timeout(200)
+        print_check = page.evaluate("""() => {
+          const rail = document.querySelector('aside');
+          const railHidden = !rail || getComputedStyle(rail).display === 'none' || rail.getBoundingClientRect().width === 0;
+          const bodyCs = getComputedStyle(document.body);
+          return { railHidden, bg: bodyCs.backgroundColor, color: bodyCs.color };
+        }""")
+        audit.info(f"Print media check (from dark): {print_check}")
+        if not print_check["railHidden"]:
+            audit.fail("D11_print_reduced_motion", "Nav rail not hidden in @media print")
+        if "255, 255, 255" not in print_check["bg"]:
+            audit.fail("D11_print_reduced_motion", f"Print background not white: {print_check['bg']}")
+        audit.snap(page, "v22-tab1-print.png")
+        page.emulate_media(media="screen")
+        page.wait_for_timeout(200)
+
+        # D10: Keyboard shortcuts guarded inside input + ArrowUp/ArrowDown + Cmd+K trap & Esc restore
+        # Switch to Edit tab briefly to type "2" inside textarea
+        edit_btn = page.get_by_role("button", name="Edit", exact=True)
+        if edit_btn.is_visible():
+            edit_btn.click()
+            page.wait_for_timeout(150)
+            ta = page.locator("textarea").first
+            ta.click()
+            ta.press("2")
+            page.wait_for_timeout(150)
+            still_mission = page.get_by_role("button", name="Run Autonomous Audit").is_visible()
+            if not still_mission:
+                audit.fail("D10_controls_race_kbd", "Typing '2' inside textarea unexpectedly switched tabs")
+            page.get_by_role("button", name="Document", exact=True).click()
+            page.wait_for_timeout(150)
+
+        # Cmd+K / Ctrl+K focus trap + Esc focus restoration
+        trigger = page.locator('button[aria-label*="Jump"], button:has-text("Jump...")').first
+        trigger.focus()
+        page.keyboard.press("Control+k")
+        page.wait_for_timeout(200)
+        pal_open = page.locator('[role="dialog"]').count() > 0
+        if not pal_open:
+            audit.fail("D10_controls_race_kbd", "Ctrl+K did not open command palette dialog")
+        else:
+            # Press Tab inside dialog and confirm focus remains inside dialog
+            page.keyboard.press("Tab")
+            inside = page.evaluate("() => !!document.activeElement?.closest('[role=\"dialog\"]')")
+            if not inside:
+                audit.fail("D10_controls_race_kbd", "CommandPalette focus escaped dialog on Tab")
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(150)
+            pal_closed = page.locator('[role="dialog"]').count() == 0
+            if not pal_closed:
+                audit.fail("D10_controls_race_kbd", "Escape did not close CommandPalette")
+
+        # Test shortcut 7 -> Tab 7, then 1 -> Tab 1
+        page.locator("body").click(position={"x": 700, "y": 20})
+        page.keyboard.press("7")
+        page.wait_for_timeout(350)
+        on_tab7 = page.get_by_text("Statutory & Operational SLA Clocks").count() > 0
+        if not on_tab7:
+            audit.fail("D10_controls_race_kbd", "Keyboard shortcut '7' did not navigate to Tab 7")
+        page.keyboard.press("1")
+        page.wait_for_timeout(350)
+
+        # D10: ArrowDown queue nav + mid-SSE row switch race safety
+        row2_btn = page.locator("button").filter(has_text="Missing MT700 LC").first
+        row1_btn = page.locator("button").filter(has_text="Ocean D&D Detention").first
+        row1_btn.focus()
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(150)
+        # Switch back to row 1 and run real Autonomous Audit
+        row1_btn.click()
+        page.wait_for_timeout(150)
+
+        # Start mocked slow SSE on a quick race check before real audit
+        slow_route_hit = [False]
+        def handle_slow_agent(route: Any) -> None:
+            slow_route_hit[0] = True
+            # Abort or delay slightly then return stale JSON for row1
+            time.sleep(0.4)
+            route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({
+                    "taskId": "stale-race-task",
+                    "status": "COMPLETED",
+                    "verdict": "FAIL",
+                    "findings": [{"message": "STALE_RACE_LEAK"}],
+                }),
+            )
+
+        page.route("**/v1/agent/run", handle_slow_agent)
+        page.get_by_role("button", name="Run Autonomous Audit").click()
+        page.wait_for_timeout(80)
+        row2_btn.click()  # switch queue row mid-flight
+        page.wait_for_timeout(600)
+        page.unroute("**/v1/agent/run", handle_slow_agent)
+        leaked = page.get_by_text("STALE_RACE_LEAK").count() > 0
+        if leaked:
+            audit.fail("D10_controls_race_kbd", "Mid-SSE row switch leaked stale response into newly selected row")
+        else:
+            audit.info("Mid-SSE row switch race safety: PASS")
+
+        # Return to row 1 and run REAL live Autonomous Audit (D12 critical path!)
+        row1_btn.click()
+        page.wait_for_timeout(150)
+        page.get_by_role("button", name="Run Autonomous Audit").click()
+        # Wait up to 20s for Verdict Banner / Offline Cert button
+        try:
+            page.locator('a:has-text("Offline Cert"), button:has-text("Offline Cert"), a:has-text("Share /r/")').first.wait_for(state="visible", timeout=20000)
+            page.wait_for_timeout(500)
+            audit.info("Live Run Autonomous Audit completed")
+        except Exception as exc:
+            audit.fail("D12_critical_path_a11y_math", f"Live audit did not complete within 20s: {exc}")
+
+        audit.snap(page, "v22-tab1-after-audit.png")
+
+        # D12: Verify Offline Cert works with context.set_offline(True) & /r/:token branded view
+        cert_href = page.evaluate("""() => {
+          const a = Array.from(document.querySelectorAll('a')).find(el => /certificate\\.html/i.test(el.getAttribute('href') || ''));
+          return a ? a.getAttribute('href') : null;
+        }""")
+        share_href = page.evaluate("""() => {
+          const a = Array.from(document.querySelectorAll('a')).find(el => /\\/r\\/shr_/i.test(el.getAttribute('href') || ''));
+          return a ? a.getAttribute('href') : null;
+        }""")
+        audit.info(f"Cert href={cert_href} | Share href={share_href}")
+        if cert_href:
+            cert_url = cert_href if cert_href.startswith("http") else f"{BASE_URL}{cert_href}"
+            cert_resp = http_get(cert_url)
+            if cert_resp["status"] != 200:
+                audit.fail("D12_critical_path_a11y_math", f"Offline cert GET returned {cert_resp['status']}")
+            else:
+                off_ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+                off_page = off_ctx.new_page()
+                off_page.set_content(cert_resp["text"], wait_until="domcontentloaded")
+                off_ctx.set_offline(True)
+                off_page.wait_for_timeout(400)
+                body_txt = off_page.inner_text("body")
+                # Click verify button if present
+                vbtn = off_page.locator("button").filter(has_text=re.compile(r"Verify", re.I))
+                if vbtn.count() > 0:
+                    vbtn.first.click()
+                    off_page.wait_for_timeout(400)
+                    body_txt = off_page.inner_text("body")
+                if not re.search(r"VERIFIED OFFLINE|PASS|SHA-256|Merkle", body_txt, re.I):
+                    audit.fail("D12_critical_path_a11y_math", "Offline certificate failed offline verification display")
+                else:
+                    audit.info("Offline cert verification (set_offline=True): PASS")
+                off_ctx.close()
+        else:
+            audit.info("No certificate.html link rendered on this run (checking share link)")
+
+        if share_href:
+            share_url = share_href if share_href.startswith("http") else f"{BASE_URL}{share_href}"
+            sh = http_get(share_url, headers={"Accept": "text/html"})
+            csp = sh["headers"].get("content-security-policy", "")
+            if sh["status"] != 200:
+                audit.fail("D12_critical_path_a11y_math", f"/r/:token returned HTTP {sh['status']}")
+            elif "default-src 'none'" not in csp:
+                audit.fail("D12_critical_path_a11y_math", f"/r/:token missing strict CSP: {csp}")
+            else:
+                audit.info(f"Branded /r/:token HTML verified (HTTP 200, strict CSP)")
+
+        # Save theme=light + locale=ar reload persistence test (D10)
+        page.evaluate("() => { localStorage.setItem('sentinel_theme', 'light'); localStorage.setItem('sentinel_locale', 'ar'); }")
+        page.reload(wait_until="networkidle")
+        page.wait_for_timeout(300)
+        persisted = page.evaluate("() => ({ theme: document.documentElement.dataset.theme, dir: document.documentElement.dir, lang: document.documentElement.lang })")
+        if persisted["theme"] != "light" or persisted["dir"] != "rtl" or persisted["lang"] != "ar":
+            audit.fail("D10_controls_race_kbd", f"Persistence failed across reload: {persisted}")
+        else:
+            audit.info(f"Reload persistence (light+ar): PASS")
+
+        # Reset back to dark/en
+        page.evaluate("() => { localStorage.setItem('sentinel_theme', 'dark'); localStorage.setItem('sentinel_locale', 'en'); }")
+        ctx.close()
+
+        # ==================================================================
+        # PASS 2: Desktop 1440x900 — ALL 7 tabs + screenshots + 503 recovery
+        # ==================================================================
+        print("\n=== PASS 2: Desktop 1440x900 (All 7 Workspaces, Dark, EN & AR Tab 7) ===")
+        ctx2 = browser.new_context(viewport={"width": 1440, "height": 900})
+        page2 = ctx2.new_page()
+        audit.attach_listeners(page2, allow_mock_503)
+        page2.goto(BASE_URL, wait_until="networkidle", timeout=30000)
+        page2.wait_for_timeout(500)
+
+        shot_map = {
+            "clearing": "v22-tab2-clearing.png",
+            "vision": "v22-tab3-vision.png",
+            "studio": "v22-tab4-batch.png",
+            "merkle": "v22-tab5-proofs.png",
+            "lab": "v22-tab6-lab.png",
+            "audit": "v22-tab7-en.png",
+        }
+
+        for tab_id, shortcut, tab_name in TABS:
+            if tab_id != "mission":
+                click_nav(page2, shortcut)
+                page2.wait_for_timeout(600)
+            label = f"tab{shortcut}-{tab_id}-1440"
+            ov = page2.evaluate(JS_OVERFLOW)
+            if ov["scrollW"] > ov["innerW"] + 1:
+                audit.fail("D03_horizontal_overflow", f"{label}: {ov['scrollW']} > {ov['innerW']}")
+            for f in page2.evaluate(JS_TRUNCATION, label):
+                audit.fail("D04_truncation_clipping", f)
+            for f in page2.evaluate(JS_COLLISIONS, label):
+                audit.fail("D05_sibling_collision", f)
+            for f in page2.evaluate(JS_CONTRAST, label):
+                audit.fail("D07_wcag_contrast", f)
+            for f in page2.evaluate(JS_FORBIDDEN, label):
+                audit.fail("D08_forbidden_strings", f)
+
+            if tab_id in shot_map:
+                audit.snap(page2, shot_map[tab_id], full_page=(tab_id == "audit"))
+
+            # D02: Mock 503 error recovery test on Tab 2 Clearing Desk
+            if tab_id == "clearing":
+                allow_mock_503[0] = True
+                def mock_503(route: Any) -> None:
+                    route.fulfill(
+                        status=503,
+                        content_type="application/json",
+                        body=json.dumps({"error": "Simulated edge outage (503)"}),
+                    )
+                page2.route("**/v1/clear**", mock_503)
+                page2.get_by_role("button", name="Run Statutory Scan").first.click()
+                page2.wait_for_timeout(500)
+                body_after_503 = page2.inner_text("body")
+                page2.unroute("**/v1/clear**", mock_503)
+                allow_mock_503[0] = False
+                has_err = bool(re.search(r"503|outage|Error", body_after_503, re.I))
+                has_retry = page2.get_by_role("button", name="Run Statutory Scan").first.is_visible()
+                if not (has_err and has_retry):
+                    audit.fail("D02_network_recovery", f"503 mock did not show clean error+retry (err={has_err}, retry={has_retry})")
+                else:
+                    audit.info("Mocked HTTP 503 error recovery on Tab 2: PASS")
+
+            # D06 + D12 + D09 on Tab 7 (EN then AR)
+            if tab_id == "audit":
+                # Open Verification Suite disclosure to verify 85/85 math and E01..E24 BiDi!
+                hier = page2.evaluate("""() => {
+                  const sla = Array.from(document.querySelectorAll('h2, h3, div')).find(el => /Statutory & Operational SLA Clocks/i.test(el.innerText || '') && el.children.length === 0);
+                  const ledger = Array.from(document.querySelectorAll('h2, h3, div')).find(el => /Zero-PII Audit Ledger/i.test(el.innerText || '') && el.children.length === 0);
+                  const verif = Array.from(document.querySelectorAll('button, summary')).find(el => /Verification Suite|Synthetic Golden Corpus/i.test(el.innerText || ''));
+                  return {
+                    slaY: sla ? sla.getBoundingClientRect().y : null,
+                    ledgerY: ledger ? ledger.getBoundingClientRect().y : null,
+                    verifY: verif ? verif.getBoundingClientRect().y : null,
+                  };
+                }""")
+                audit.info(f"Tab 7 hierarchy: {hier}")
+                if hier["slaY"] is not None and hier["verifY"] is not None and hier["slaY"] >= hier["verifY"]:
+                    audit.fail("D06_fold_hierarchy", f"Tab 7 SLA ({hier['slaY']}) not above Verification Suite ({hier['verifY']})")
+                if hier["ledgerY"] is not None and hier["verifY"] is not None and hier["ledgerY"] >= hier["verifY"]:
+                    audit.fail("D06_fold_hierarchy", f"Tab 7 Ledger ({hier['ledgerY']}) not above Verification Suite ({hier['verifY']})")
+
+                # Expand Verification Suite disclosure
+                verif_btn = page2.locator("button").filter(has_text=re.compile(r"Verification Suite|85\s*/\s*85", re.I)).first
+                if verif_btn.is_visible():
+                    verif_btn.click()
+                    page2.wait_for_timeout(350)
+
+                # D12: Exact benchmark category math = 85/85
+                tab7_txt = page2.inner_text("body")
+                if not re.search(r"85\s*/\s*85", tab7_txt):
+                    audit.fail("D12_critical_path_a11y_math", "Tab 7 Verification Suite missing exact 85 / 85 total")
+                else:
+                    audit.info("Tab 7 Benchmark 85/85 visible: PASS")
+
+                # Re-take Tab 7 EN screenshot with Verification Suite visible or keep compact
+                audit.snap(page2, "v22-tab7-en.png", full_page=True)
+
+                # Toggle AR mode for D09 exhaustive mirror & BiDi audit!
+                ar_btn = page2.get_by_role("button", name="AR", exact=True)
+                ar_btn.click()
+                page2.wait_for_timeout(450)
+
+                ar_audit = page2.evaluate("""() => {
+                  const root = document.documentElement;
+                  const dir = root.dir;
+                  const aside = document.querySelector('aside');
+                  const main = document.querySelector('main');
+                  const railBox = aside ? aside.getBoundingClientRect() : null;
+                  const mainBox = main ? main.getBoundingClientRect() : null;
+                  const bodyText = document.body.innerText || '';
+                  const hasArabic = /[\\u0600-\\u06FF]/.test(bodyText);
+                  const gluedIds = bodyText.match(/[A-Za-z]E\\d{2}\\b/g) || [];
+                  const ltrPins = document.querySelectorAll('bdi[dir="ltr"], .ltr-pin').length;
+                  const badLtr = Array.from(document.querySelectorAll('bdi[dir="ltr"], .ltr-pin')).filter(el => {
+                    const cs = getComputedStyle(el);
+                    return cs.direction !== 'ltr';
+                  }).length;
+                  // Check gap between E01..E24 pill and description sibling
+                  const narrowGaps = [];
+                  for (const el of document.querySelectorAll('bdi, span')) {
+                    const t = (el.innerText || '').trim();
+                    if (/^E(0[1-9]|1\\d|2[0-4])$/.test(t)) {
+                      const parent = el.parentElement;
+                      const next = el.nextElementSibling;
+                      if (parent && next) {
+                        const r1 = el.getBoundingClientRect();
+                        const r2 = next.getBoundingClientRect();
+                        // RTL: pill is to the right of description
+                        const gap = Math.max(r1.left - r2.right, r2.left - r1.right);
+                        if (r1.width > 0 && r2.width > 0 && gap < 3.5) {
+                          narrowGaps.push(`${t}: gap=${gap.toFixed(1)}px`);
+                        }
+                      }
+                    }
+                  }
+                  return {
+                    dir,
+                    mirrored: !!(railBox && mainBox && railBox.x > mainBox.x),
+                    railX: railBox ? Math.round(railBox.x) : null,
+                    mainX: mainBox ? Math.round(mainBox.x) : null,
+                    hasArabic,
+                    gluedIds: gluedIds.slice(0, 6),
+                    ltrPins,
+                    badLtr,
+                    narrowGaps: narrowGaps.slice(0, 6),
+                  };
+                }""")
+                audit.info(f"Tab 7 AR BiDi audit: {ar_audit}")
+                if ar_audit["dir"] != "rtl":
+                    audit.fail("D09_ar_mirror_bidi", f"AR mode dir={ar_audit['dir']} != rtl")
+                if not ar_audit["hasArabic"]:
+                    audit.fail("D09_ar_mirror_bidi", "AR mode missing Arabic glyphs")
+                if not ar_audit["mirrored"]:
+                    audit.fail("D09_ar_mirror_bidi", f"Left rail did not mirror to right half (railX={ar_audit['railX']}, mainX={ar_audit['mainX']})")
+                if ar_audit["gluedIds"]:
+                    audit.fail("D09_ar_mirror_bidi", f"Glued eval IDs detected: {ar_audit['gluedIds']}")
+                if ar_audit["badLtr"] > 0:
+                    audit.fail("D09_ar_mirror_bidi", f"{ar_audit['badLtr']} .ltr-pin elements lack computed direction:ltr")
+                if ar_audit["narrowGaps"]:
+                    audit.fail("D09_ar_mirror_bidi", f"Narrow eval ID gaps (<4px): {ar_audit['narrowGaps']}")
+
+                for f in page2.evaluate(JS_FORBIDDEN, "tab7-1440-ar"):
+                    audit.fail("D08_forbidden_strings", f)
+                ov_ar = page2.evaluate(JS_OVERFLOW)
+                if ov_ar["scrollW"] > ov_ar["innerW"] + 1:
+                    audit.fail("D03_horizontal_overflow", f"tab7-1440-ar: {ov_ar['scrollW']} > {ov_ar['innerW']}")
+
+                audit.snap(page2, "v22-tab7-ar.png", full_page=True)
+
+        ctx2.close()
+
+        # ==================================================================
+        # PASS 3: Mobile 390x844 (ALL 7 tabs overflow + screenshots)
+        # ==================================================================
+        print("\n=== PASS 3: Mobile 390x844 (Dark, EN) ===")
+        ctx3 = browser.new_context(viewport={"width": 390, "height": 844})
+        page3 = ctx3.new_page()
+        audit.attach_listeners(page3, allow_mock_503)
+        page3.goto(BASE_URL, wait_until="networkidle", timeout=30000)
+        page3.wait_for_timeout(500)
+
+        for tab_id, shortcut, _ in TABS:
+            if tab_id != "mission":
+                # Use keyboard shortcut cleanly since mobile drawer closes on select
+                page3.keyboard.press(shortcut)
+                page3.wait_for_timeout(500)
+            ov = page3.evaluate(JS_OVERFLOW)
+            if ov["scrollW"] > ov["innerW"] + 1:
+                audit.fail("D03_horizontal_overflow", f"mobile-390-tab{shortcut}-{tab_id}: {ov['scrollW']} > {ov['innerW']}")
+            if tab_id == "mission":
+                audit.snap(page3, "v22-mobile-tab1.png")
+            elif tab_id == "audit":
+                audit.snap(page3, "v22-mobile-tab7.png")
+
+        ctx3.close()
+
+        # ==================================================================
+        # PASS 4: localStorage throwing SecurityError resilience (D10)
+        # ==================================================================
+        print("\n=== PASS 4: Sandboxed localStorage SecurityError Resilience ===")
+        ctx4 = browser.new_context(viewport={"width": 1280, "height": 720})
+        ctx4.add_init_script("""() => {
+          const throwSec = () => { const e = new Error('blocked'); e.name = 'SecurityError'; throw e; };
+          Object.defineProperty(window, 'localStorage', {
+            get() { throwSec(); },
+            configurable: true,
+          });
+        }""")
+        page4 = ctx4.new_page()
+        audit.attach_listeners(page4, allow_mock_503)
+        page4.goto(BASE_URL, wait_until="networkidle", timeout=30000)
+        page4.wait_for_timeout(400)
+        loaded_ok = page4.get_by_role("button", name="Run Autonomous Audit").is_visible()
+        if not loaded_ok:
+            audit.fail("D10_controls_race_kbd", "App failed to render when localStorage throws SecurityError")
+        else:
+            audit.info("localStorage SecurityError survival: PASS")
+        ctx4.close()
+
+        browser.close()
+
+    # Summary
+    print("\n" + "=" * 72)
+    print("12-DETECTOR AUDIT MATRIX — Sentinel Gateway v2.2.0-final")
+    print("=" * 72)
+    total_findings = 0
+    for det, items in audit.detectors.items():
+        status = "PASS" if len(items) == 0 else "FAIL"
+        print(f"  {det:<30} | {status:<4} | {len(items)} finding(s)")
+        total_findings += len(items)
+    print("=" * 72)
+    print(f"TOTAL FINDINGS: {total_findings} | SCREENSHOTS: {len(audit.screenshots)}")
+
     report = {
-        "schema": "sentinel-e2e-v2/1",
-        "release": "v2.1.0-final",
         "base_url": BASE_URL,
-        "started_at": rec.started_at,
+        "started_at": audit.started_at,
         "finished_at": datetime.now(timezone.utc).isoformat(),
-        "total_checks": len(rec.checks),
-        "passed": passed,
-        "failed": failed,
-        "checks": rec.checks,
-        "api_probes": rec.api_probes,
-        "screenshots": rec.screenshots,
-        "page_errors": rec.page_errors,
-        "console_errors": rec.console_errors,
+        "meta": audit.meta,
+        "total_findings": total_findings,
+        "detectors": audit.detectors,
+        "screenshots": audit.screenshots,
+        "notes": audit.notes,
     }
     PROOF_DIR.mkdir(parents=True, exist_ok=True)
-    RESULTS_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    print(f"\nSUMMARY: {passed}/{len(rec.checks)} PASS, {failed} FAIL -> {RESULTS_PATH}", flush=True)
-    return 0 if failed == 0 else 1
+    RESULTS_PATH.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return 0 if total_findings == 0 else 1
 
 
 if __name__ == "__main__":

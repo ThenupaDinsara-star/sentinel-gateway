@@ -152,6 +152,14 @@ describe('agentMachine FSM reducer', () => {
     const reset = agentReducer(req2, { type: 'RESET' });
     expect(reset.status).toBe('idle');
     expect(reset.requestId).toBe(3);
+
+    // Regression: RESET with explicit synced requestId allows immediate START with next id
+    const syncedReset = agentReducer(req2, { type: 'RESET', requestId: 4 });
+    expect(syncedReset.status).toBe('idle');
+    expect(syncedReset.requestId).toBe(4);
+    const restarted = agentReducer(syncedReset, { type: 'START', requestId: 5 });
+    expect(restarted.status).toBe('streaming');
+    expect(restarted.requestId).toBe(5);
   });
 });
 

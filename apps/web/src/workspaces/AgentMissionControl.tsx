@@ -272,14 +272,16 @@ export function AgentMissionControl({
   const loadPreset = useCallback((preset: AgentPreset) => {
     abortRef.current?.abort();
     abortRef.current = null;
+    const nextReq = Math.max(requestIdRef.current, fsm.requestId) + 1;
+    requestIdRef.current = nextReq;
     setSelectedPreset(preset.id);
     setGoalText(String(preset.body.goal ?? ''));
     setIntakeText(JSON.stringify(preset.body, null, 2));
     setResumeError(null);
     setCopiedLink(false);
     setDocMode('document');
-    dispatch({ type: 'RESET' });
-  }, []);
+    dispatch({ type: 'RESET', requestId: nextReq });
+  }, [fsm.requestId]);
 
   const handleLaunch = useCallback(
     async (overrideBody?: Record<string, unknown>) => {
@@ -309,7 +311,7 @@ export function AgentMissionControl({
       const ctrl = new AbortController();
       abortRef.current = ctrl;
 
-      const reqId = requestIdRef.current + 1;
+      const reqId = Math.max(requestIdRef.current, fsm.requestId) + 1;
       requestIdRef.current = reqId;
       dispatch({ type: 'START', requestId: reqId });
 
@@ -355,7 +357,7 @@ export function AgentMissionControl({
         }
       }
     },
-    [goalText, intakeText, onRunCreated]
+    [fsm.requestId, goalText, intakeText, onRunCreated]
   );
 
   const handleStop = useCallback(() => {
@@ -968,7 +970,7 @@ export function AgentMissionControl({
                               flagged ? 'text-block-ink font-semibold' : 'text-fg'
                             }`}
                           >
-                            {fact.value}
+                            {fact.value.replace(/\((\d+)\s+days\)/i, '($1d)')}
                           </Ltr>
                         </div>
                       );

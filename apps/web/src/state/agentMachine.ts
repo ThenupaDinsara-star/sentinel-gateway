@@ -105,7 +105,7 @@ export type AgentState =
     };
 
 export type AgentAction =
-  | { type: 'RESET' }
+  | { type: 'RESET'; requestId?: number }
   | { type: 'START'; requestId: number }
   | { type: 'SSE_EVENT'; requestId: number; event: AgentTimelineEvent }
   | { type: 'INPUT_REQUIRED'; requestId: number; info: AgentInputRequiredInfo; record?: Record<string, unknown> | null }
@@ -180,7 +180,7 @@ export function agentReducer(state: AgentState, action: AgentAction): AgentState
     case 'RESET':
       return {
         status: 'idle',
-        requestId: state.requestId + 1,
+        requestId: Math.max(state.requestId + 1, action.requestId ?? 0),
       };
 
     case 'START':

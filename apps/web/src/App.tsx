@@ -556,7 +556,7 @@ function WorkbenchShell() {
 
         {/* Slim Grounded Footer (26px desktop) */}
         <footer className="app-footer min-h-[26px] lg:h-[26px] border-t border-border bg-surface px-3 md:px-4 py-1 lg:py-0 text-[10.5px] text-fg-dim flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="truncate max-w-[78ch]">{dict.disclaimerBanner}</span>
+          <span className="flex-1 min-w-0 truncate">{dict.disclaimerBanner}</span>
           <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim whitespace-nowrap">
             {dict.kbdHints}
           </Ltr>
