@@ -592,11 +592,11 @@ describe('v2.1.0 cross-isolate Supabase L2 persistence & counterparty proof surf
 
     const html = await htmlRes.text();
     expect(html).toContain('Sentinel Gateway');
-    expect(html).toContain('v2.1');
+    expect(html).toContain('v3.0');
     expect(html).toContain('DEFECTS DETECTED — DISPUTE PROOF READY');
-    expect(html).toContain('#07090D');
-    expect(html).toContain('#0D1117');
-    expect(html).toContain('#131A24');
+    expect(html).toContain('#0B0D11');
+    expect(html).toContain('#12151C');
+    expect(html).toContain('#171B24');
     expect(html).toContain('#10B981');
     expect(html).toContain('#F59E0B');
     expect(html).toContain('#EF4444');

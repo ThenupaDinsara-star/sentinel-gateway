@@ -86,8 +86,8 @@ describe('Sentinel Gateway v3.0.0 Backend Recovery Power', () => {
 
       // CSV invoice row
       const csvInput = [
-        'invoice_number,issue_date,currency,seller_name,seller_trn15,buyer_name,net_total,vat_total,gross_total',
-        'INV-CSV-002,2026-12-05,AED,Gulf Corp,100123456789012,Emirates Buyer,2000,100,2100',
+        'invoice_number,issue_date,currency,seller_name,seller_trn15,buyer_name,net_total,vat_total,gross_total,due_date',
+        'INV-CSV-002,2026-12-05,AED,Gulf Corp,100123456789012,Emirates Buyer,2000,100,2100,2026-12-20',
       ].join('\n');
       const csvRes = await executeExtraction({ rawText: csvInput }, makeEnv());
       expect(csvRes.ok).toBe(true);
@@ -102,6 +102,7 @@ describe('Sentinel Gateway v3.0.0 Backend Recovery Power', () => {
       const xmlInput = `<Invoice>
         <cbc:ID>INV-XML-003</cbc:ID>
         <cbc:IssueDate>2026-12-10</cbc:IssueDate>
+<cbc:DueDate>2026-12-30</cbc:DueDate>
         <cbc:DocumentCurrencyCode>AED</cbc:DocumentCurrencyCode>
         <cac:AccountingSupplierParty>
           <cac:PartyName><cbc:Name>XML Supplier LLC</cbc:Name></cac:PartyName>
