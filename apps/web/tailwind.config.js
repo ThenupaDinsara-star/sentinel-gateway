@@ -18,6 +18,10 @@ export default {
         hold: '#F59E0B',
         block: '#EF4444',
         info: '#38BDF8',
+        'pass-ink': 'var(--color-pass-ink)',
+        'hold-ink': 'var(--color-hold-ink)',
+        'block-ink': 'var(--color-block-ink)',
+        'info-ink': 'var(--color-info-ink)',
       },
       fontFamily: {
         sans: [
@@ -40,9 +44,9 @@ export default {
       },
       borderRadius: {
         sm: '4px',
-        md: '7px',
-        lg: '10px',
-        xl: '14px',
+        md: '6px',
+        lg: '8px',
+        xl: '12px',
       },
       boxShadow: {
         card: 'var(--shadow-card)',

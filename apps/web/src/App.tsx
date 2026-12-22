@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import {
   Radar,
   Scale,
@@ -16,19 +16,40 @@ import {
   Search,
   type LucideIcon,
 } from 'lucide-react';
+import { APP_VERSION } from './config/version';
 import { apiRequest } from './lib/api';
-import { I18N, type Locale, type WorkspaceId } from './lib/i18n';
+import { safeStorage, STORAGE_KEYS } from './lib/storage';
+import { DICTIONARY, I18N, Ltr, type Locale, type WorkspaceId } from './i18n/index';
 import { SentinelLogo } from './components/Icons';
 import { HealthPill, type HealthState } from './components/HealthPill';
 import { CommandPalette } from './components/CommandPalette';
-import { EmbedApp } from './components/EmbedApp';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Skeleton } from './components/ui';
+// Tab 1 eager-loaded for fast initial paint & minimal entry chunk
 import { AgentMissionControl } from './workspaces/AgentMissionControl';
-import { ClearingDesk } from './workspaces/ClearingDesk';
-import { VisionExtractor } from './workspaces/VisionExtractor';
-import { BatchAndPolicyStudio } from './workspaces/BatchAndPolicyStudio';
-import { MerkleVerifier } from './workspaces/MerkleVerifier';
-import { HitlArenaProtocolLab } from './workspaces/HitlArenaProtocolLab';
-import { AuditSlaDocs } from './workspaces/AuditSlaDocs';
+
+// Tabs 2–7 and /embed code-split via React.lazy
+const ClearingDesk = lazy(() =>
+  import('./workspaces/ClearingDesk').then((m) => ({ default: m.ClearingDesk }))
+);
+const VisionExtractor = lazy(() =>
+  import('./workspaces/VisionExtractor').then((m) => ({ default: m.VisionExtractor }))
+);
+const BatchAndPolicyStudio = lazy(() =>
+  import('./workspaces/BatchAndPolicyStudio').then((m) => ({ default: m.BatchAndPolicyStudio }))
+);
+const MerkleVerifier = lazy(() =>
+  import('./workspaces/MerkleVerifier').then((m) => ({ default: m.MerkleVerifier }))
+);
+const HitlArenaProtocolLab = lazy(() =>
+  import('./workspaces/HitlArenaProtocolLab').then((m) => ({ default: m.HitlArenaProtocolLab }))
+);
+const AuditSlaDocs = lazy(() =>
+  import('./workspaces/AuditSlaDocs').then((m) => ({ default: m.AuditSlaDocs }))
+);
+const EmbedApp = lazy(() =>
+  import('./components/EmbedApp').then((m) => ({ default: m.EmbedApp }))
+);
 
 interface NavItem {
   id: WorkspaceId;
@@ -69,21 +90,60 @@ const SHORTCUT_MAP: Record<string, WorkspaceId> = {
   '7': 'audit',
 };
 
+function readInitialTheme(): 'dark' | 'light' {
+  const saved = safeStorage.getItem(STORAGE_KEYS.theme);
+  return saved === 'light' || saved === 'dark' ? saved : 'dark';
+}
+
+function readInitialLocale(): Locale {
+  const saved = safeStorage.getItem(STORAGE_KEYS.locale);
+  return saved === 'ar' || saved === 'en' ? saved : 'en';
+}
+
+function WorkspaceSkeleton({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      className="p-5 space-y-4 min-h-[420px] max-w-[1480px] mx-auto w-full"
+    >
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-16 w-full" />
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div className="lg:col-span-5 space-y-3">
+          <Skeleton className="h-64 w-full" />
+        </div>
+        <div className="lg:col-span-7 space-y-3">
+          <Skeleton className="h-40 w-full" />
+          <Skeleton className="h-20 w-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   if (typeof window !== 'undefined' && window.location.pathname === '/embed') {
-    return <EmbedApp />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-bg" />}>
+        <EmbedApp />
+      </Suspense>
+    );
   }
 
   return <WorkbenchShell />;
 }
 
 function WorkbenchShell() {
-  // Autonomous Agent is the hero default workspace on /
   const [workspace, setWorkspace] = useState<WorkspaceId>('mission');
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [locale, setLocale] = useState<Locale>('en');
+  const [theme, setTheme] = useState<'dark' | 'light'>(readInitialTheme);
+  const [locale, setLocale] = useState<Locale>(readInitialLocale);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [latestRun, setLatestRun] = useState<{
     runId: string;
@@ -98,6 +158,7 @@ function WorkbenchShell() {
   });
 
   const t = I18N[locale];
+  const dict = DICTIONARY[locale];
 
   const pingHealth = useCallback(async () => {
     setHealth((h) => ({ ...h, status: 'loading' }));
@@ -120,10 +181,10 @@ function WorkbenchShell() {
       setHealth({
         status: 'offline',
         meta: res.meta,
-        error: res.error || 'Gateway unreachable',
+        error: res.error || dict.offline,
       });
     }
-  }, []);
+  }, [dict.offline]);
 
   useEffect(() => {
     void pingHealth();
@@ -132,14 +193,15 @@ function WorkbenchShell() {
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
-    if (theme === 'dark') root.classList.add('dark');
-    else root.classList.remove('dark');
+    root.classList.toggle('dark', theme === 'dark');
+    safeStorage.setItem(STORAGE_KEYS.theme, theme);
   }, [theme]);
 
   useEffect(() => {
     const root = document.documentElement;
     root.dir = locale === 'ar' ? 'rtl' : 'ltr';
     root.lang = locale;
+    safeStorage.setItem(STORAGE_KEYS.locale, locale);
   }, [locale]);
 
   useEffect(() => {
@@ -156,10 +218,11 @@ function WorkbenchShell() {
       }
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const target = e.target as HTMLElement | null;
-      const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+      const tag = target?.tagName?.toUpperCase();
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) {
         return;
       }
+      if (target?.closest?.('[role="dialog"]')) return;
       const next = SHORTCUT_MAP[e.key];
       if (next) {
         setWorkspace(next);
@@ -170,17 +233,19 @@ function WorkbenchShell() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const selectWorkspace = (id: WorkspaceId) => {
+  const selectWorkspace = useCallback((id: WorkspaceId) => {
     setWorkspace(id);
     setMobileOpen(false);
-  };
+  }, []);
+
+  const isTerminalView = workspace === 'mission';
 
   const renderNavGroups = (isCollapsed: boolean) => (
-    <div className="py-4 space-y-5">
+    <div className="py-3 space-y-4">
       {NAV_GROUPS.map((group) => (
-        <div key={group.groupKey} className="space-y-1">
+        <div key={group.groupKey} className="space-y-0.5">
           {!isCollapsed ? (
-            <div className="px-4 pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-fg-dim">
+            <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-fg-dim">
               {t.groups[group.groupKey]}
             </div>
           ) : null}
@@ -194,10 +259,10 @@ function WorkbenchShell() {
                   onClick={() => selectWorkspace(id)}
                   title={t.nav[id].label}
                   aria-current={active ? 'page' : undefined}
-                  className={`ease-sentinel relative w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[13px] font-medium transition-colors ${
+                  className={`ease-sentinel relative w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] font-medium transition-colors ${
                     active
                       ? 'bg-elevated text-fg'
-                      : 'bg-transparent text-fg-muted hover:bg-elevated/55 hover:text-fg'
+                      : 'bg-transparent text-fg-muted hover:bg-elevated/60 hover:text-fg'
                   }`}
                 >
                   {active ? (
@@ -207,13 +272,15 @@ function WorkbenchShell() {
                     />
                   ) : null}
                   <Icon
-                    className={`w-4 h-4 shrink-0 ${active ? 'text-pass' : 'text-fg-dim'}`}
+                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-pass-ink' : 'text-fg-dim'}`}
                     strokeWidth={1.6}
                   />
                   {!isCollapsed ? (
                     <>
-                      <span className="text-start flex-1 leading-tight">{t.nav[id].label}</span>
-                      <span className="ltr-pin font-mono text-[10px] text-fg-dim/80">{shortcut}</span>
+                      <span className="text-start flex-1 leading-tight truncate">
+                        {t.nav[id].label}
+                      </span>
+                      <Ltr className="font-mono text-[10px] text-fg-dim">{shortcut}</Ltr>
                     </>
                   ) : null}
                 </button>
@@ -226,24 +293,24 @@ function WorkbenchShell() {
   );
 
   return (
-    <div className="min-h-screen executive-canvas text-fg flex overflow-x-hidden">
-      {/* Desktop Left Rail (244px) */}
+    <div className="min-h-screen lg:h-[100dvh] lg:overflow-hidden bg-bg text-fg flex">
+      {/* Desktop Left Rail (216px, collapsible to 56px) */}
       <aside
-        className={`no-print hidden lg:flex flex-col border-e border-border bg-surface shrink-0 transition-[width] duration-200 ${
-          collapsed ? 'w-[64px]' : 'w-[252px]'
+        className={`no-print hidden lg:flex flex-col border-e border-border bg-surface shrink-0 transition-[width] duration-150 ${
+          collapsed ? 'w-[56px]' : 'w-[216px]'
         }`}
       >
-        <div className="h-14 px-3 border-b border-border flex items-center justify-between gap-1.5">
+        <div className="h-[44px] px-3 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <SentinelLogo className="w-5 h-5 shrink-0 text-fg" />
+            <SentinelLogo className="w-4 h-4 shrink-0 text-fg" />
             {!collapsed ? (
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="text-[13px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
-                  {t.appName}
+                  {dict.appName}
                 </span>
-                <span className="ltr-pin px-1.5 py-0.5 rounded bg-elevated text-[10px] font-mono text-fg-dim shrink-0">
-                  v2.1
-                </span>
+                <Ltr className="px-1.5 py-0.5 rounded-sm bg-elevated text-[10px] font-mono text-fg-dim shrink-0 leading-none">
+                  {APP_VERSION}
+                </Ltr>
               </div>
             ) : null}
           </div>
@@ -251,129 +318,129 @@ function WorkbenchShell() {
             <button
               type="button"
               onClick={() => setCollapsed(true)}
-              className="ease-sentinel p-1 rounded hover:bg-elevated text-fg-dim hover:text-fg"
-              aria-label="Collapse sidebar"
+              className="ease-sentinel p-1 rounded-sm hover:bg-elevated text-fg-dim hover:text-fg"
+              aria-label={dict.collapseSidebar}
             >
-              <PanelLeftClose className="w-4 h-4" strokeWidth={1.5} />
+              <PanelLeftClose className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.5} />
             </button>
           ) : null}
         </div>
 
         {collapsed ? (
-          <div className="flex justify-center pt-2.5">
+          <div className="flex justify-center pt-2">
             <button
               type="button"
               onClick={() => setCollapsed(false)}
-              className="ease-sentinel p-1.5 rounded hover:bg-elevated text-fg-dim hover:text-fg"
-              aria-label="Expand sidebar"
+              className="ease-sentinel p-1.5 rounded-sm hover:bg-elevated text-fg-dim hover:text-fg"
+              aria-label={dict.expandSidebar}
             >
-              <PanelLeftOpen className="w-4 h-4" strokeWidth={1.5} />
+              <PanelLeftOpen className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.5} />
             </button>
           </div>
         ) : null}
 
-        <nav className="flex-1 overflow-y-auto" aria-label="Primary workspaces">
+        <nav className="flex-1 overflow-y-auto" aria-label={dict.groupClearing}>
           {renderNavGroups(collapsed)}
         </nav>
 
         {!collapsed ? (
-          <div className="p-4 border-t border-border space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-pass">
+          <div className="px-3 py-2.5 border-t border-border space-y-1 shrink-0">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-pass-ink">
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
-              <span>Guardrail · C ≥ 0.88</span>
+              <Ltr>C &gt;= 0.88</Ltr>
             </div>
-            <p className="text-[11px] text-fg-dim leading-snug">{t.disclaimerShort}</p>
+            <p className="text-[10.5px] text-fg-dim leading-snug">{dict.disclaimerShort}</p>
           </div>
         ) : null}
       </aside>
 
-      {/* Mobile Navigation Drawer */}
+      {/* Mobile Slide-Over Navigation Drawer from inline-start */}
       {mobileOpen ? (
-        <div className="no-print fixed inset-0 z-50 lg:hidden flex bg-black/65 backdrop-blur-[2px]">
-          <div className="w-[272px] max-w-[85vw] bg-surface border-e border-border flex flex-col h-full shadow-popover">
-            <div className="h-14 px-4 border-b border-border flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <SentinelLogo className="w-5 h-5 text-fg" />
+        <div className="no-print fixed inset-0 z-50 lg:hidden flex bg-black/70">
+          <div className="w-[248px] max-w-[84vw] bg-surface border-e border-border-strong flex flex-col h-full shadow-popover">
+            <div className="h-[44px] px-3 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <SentinelLogo className="w-4 h-4 text-fg" />
                 <span className="text-[13px] font-semibold tracking-[-0.02em] text-fg">
-                  {t.appName}
+                  {dict.appName}
                 </span>
-                <span className="ltr-pin px-1.5 py-0.5 rounded bg-elevated text-[10px] font-mono text-fg-dim">
-                  v2.1
-                </span>
+                <Ltr className="px-1.5 py-0.5 rounded-sm bg-elevated text-[10px] font-mono text-fg-dim leading-none">
+                  {APP_VERSION}
+                </Ltr>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
-                className="p-1.5 rounded hover:bg-elevated text-fg-muted"
-                aria-label="Close navigation"
+                className="p-1 rounded-sm hover:bg-elevated text-fg-muted"
+                aria-label={dict.closeNav}
               >
                 <X className="w-4 h-4" strokeWidth={1.5} />
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto" aria-label="Mobile workspaces">
+            <nav className="flex-1 overflow-y-auto" aria-label={dict.openNav}>
               {renderNavGroups(false)}
             </nav>
-            <div className="p-4 border-t border-border text-[11px] text-fg-dim leading-snug">
-              {t.disclaimerShort}
+            <div className="px-3 py-3 border-t border-border text-[11px] text-fg-dim leading-snug">
+              {dict.disclaimerShort}
             </div>
           </div>
           <div className="flex-1" onClick={() => setMobileOpen(false)} />
         </div>
       ) : null}
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar (56px, flex-wrap safe on mobile) */}
-        <header className="no-print app-header min-h-[56px] px-4 md:px-6 py-2 border-b border-border bg-bg/85 backdrop-blur-md flex flex-wrap items-center justify-between gap-2 sticky top-0 z-30">
-          <div className="flex items-center gap-2.5 min-w-0">
+      {/* Main Content Shell */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        {/* Top Bar (44px desktop, flex-wrap safe on mobile) */}
+        <header className="no-print app-header min-h-[44px] lg:h-[44px] px-3 md:px-4 py-1.5 lg:py-0 border-b border-border bg-surface flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               className="lg:hidden p-1.5 rounded-md bg-elevated text-fg-muted hover:text-fg"
-              aria-label="Open navigation"
+              aria-label={dict.openNav}
             >
               <Menu className="w-4 h-4" strokeWidth={1.5} />
             </button>
-            <div className="min-w-0">
-              <h1 className="text-[15px] font-semibold tracking-[-0.025em] text-fg leading-tight truncate">
-                {t.nav[workspace].label}
-              </h1>
-              <p className="hidden sm:block text-[11px] text-fg-dim truncate">
-                {t.nav[workspace].desc}
-              </p>
-            </div>
+            <h1 className="text-[13.5px] font-semibold tracking-[-0.02em] text-fg leading-none truncate">
+              {t.nav[workspace].label}
+            </h1>
+            <span className="hidden xl:inline text-[11px] text-fg-dim truncate">
+              {t.nav[workspace].desc}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             <HealthPill
               health={health}
               onRefresh={pingHealth}
-              onlineLabel={t.online}
-              offlineLabel={t.offline}
+              onlineLabel={dict.online}
+              offlineLabel={dict.offline}
+              locale={locale}
             />
 
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="ease-sentinel hidden md:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-elevated/80 hover:bg-subtle text-[11px] text-fg-muted hover:text-fg transition-colors"
+              className="ease-sentinel hidden md:inline-flex items-center gap-2 px-2 py-1 rounded-md bg-elevated hover:bg-subtle text-[11px] text-fg-muted hover:text-fg transition-colors"
             >
-              <Search className="w-3.5 h-3.5 text-fg-dim" strokeWidth={1.5} />
-              <span>{t.commandHint}</span>
-              <kbd className="ltr-pin px-1.5 py-0.5 text-[10px] font-mono rounded bg-bg/80 text-fg-dim">
-                ⌘K
+              <Search className="w-3 h-3 text-fg-dim" strokeWidth={1.6} />
+              <span>{dict.commandHint}</span>
+              <kbd className="ltr-pin px-1 py-0.5 text-[10px] font-mono rounded-sm bg-bg text-fg-dim leading-none">
+                <Ltr>Cmd+K</Ltr>
               </kbd>
             </button>
 
             <div
               className="inline-flex items-center p-0.5 rounded-md bg-elevated"
               role="group"
-              aria-label="Language switch"
+              aria-label="Language"
             >
               <button
                 type="button"
                 onClick={() => setLocale('en')}
-                className={`ease-sentinel px-2 py-1 rounded text-[11px] font-mono font-medium transition-colors ${
-                  locale === 'en' ? 'bg-surface text-fg shadow-card' : 'text-fg-dim hover:text-fg'
+                aria-pressed={locale === 'en'}
+                className={`ease-sentinel px-1.5 py-0.5 rounded-sm text-[10.5px] font-mono font-medium transition-colors ${
+                  locale === 'en' ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
                 }`}
               >
                 EN
@@ -381,8 +448,9 @@ function WorkbenchShell() {
               <button
                 type="button"
                 onClick={() => setLocale('ar')}
-                className={`ease-sentinel px-2 py-1 rounded text-[11px] font-mono font-medium transition-colors ${
-                  locale === 'ar' ? 'bg-surface text-fg shadow-card' : 'text-fg-dim hover:text-fg'
+                aria-pressed={locale === 'ar'}
+                className={`ease-sentinel px-1.5 py-0.5 rounded-sm text-[10.5px] font-mono font-medium transition-colors ${
+                  locale === 'ar' ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
                 }`}
               >
                 AR
@@ -393,13 +461,13 @@ function WorkbenchShell() {
               type="button"
               onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
               className="ease-sentinel p-1.5 rounded-md bg-elevated hover:bg-subtle text-fg-muted hover:text-fg transition-colors"
-              title={theme === 'dark' ? 'Switch to Editorial Slate Light' : 'Switch to Obsidian Executive Dark'}
-              aria-label="Toggle theme"
+              title={theme === 'dark' ? dict.switchToLight : dict.switchToDark}
+              aria-label={theme === 'dark' ? dict.switchToLight : dict.switchToDark}
             >
               {theme === 'dark' ? (
-                <Sun className="w-4 h-4" strokeWidth={1.5} />
+                <Sun className="w-3.5 h-3.5" strokeWidth={1.5} />
               ) : (
-                <Moon className="w-4 h-4" strokeWidth={1.5} />
+                <Moon className="w-3.5 h-3.5" strokeWidth={1.5} />
               )}
             </button>
           </div>
@@ -409,44 +477,89 @@ function WorkbenchShell() {
         <div className="print-only px-6 pt-4 pb-3 border-b border-border">
           <div className="flex justify-between items-center gap-4">
             <div>
-              <h1 className="text-base font-semibold text-fg">Sentinel Gateway — Forensic Evidence Packet</h1>
-              <p className="text-[11px] text-fg-muted mt-0.5">{t.disclaimerBanner}</p>
+              <h1 className="text-base font-semibold text-fg">
+                {dict.appFullName} — Forensic Evidence Packet
+              </h1>
+              <p className="text-[11px] text-fg-muted mt-0.5">{dict.disclaimerBanner}</p>
             </div>
-            <div className="ltr-pin text-[10px] font-mono text-fg-dim whitespace-nowrap">
+            <Ltr className="text-[10px] font-mono text-fg-dim whitespace-nowrap">
               {new Date().toISOString()}
-            </div>
+            </Ltr>
           </div>
         </div>
 
         {/* Workspace Viewport */}
-        <main className="print-full flex-1 px-4 py-5 md:px-6 md:py-6 max-w-[1480px] w-full mx-auto min-w-0">
+        <main
+          className={`print-full flex-1 min-h-0 min-w-0 ${
+            isTerminalView
+              ? 'flex flex-col lg:overflow-hidden'
+              : 'overflow-y-auto px-4 py-4 md:px-6 md:py-5'
+          }`}
+        >
           {workspace === 'mission' ? (
-            <AgentMissionControl
-              locale={locale}
-              onNavigate={selectWorkspace}
-              onRunCreated={setLatestRun}
-            />
+            <ErrorBoundary locale={locale} label={t.nav.mission.label}>
+              <AgentMissionControl
+                locale={locale}
+                onNavigate={selectWorkspace}
+                onRunCreated={setLatestRun}
+              />
+            </ErrorBoundary>
           ) : null}
-          {workspace === 'clearing' ? (
-            <ClearingDesk locale={locale} onRunCreated={setLatestRun} />
+
+          {workspace !== 'mission' ? (
+            <div className="max-w-[1480px] w-full mx-auto">
+              {workspace === 'clearing' ? (
+                <ErrorBoundary locale={locale} label={t.nav.clearing.label}>
+                  <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
+                    <ClearingDesk locale={locale} onRunCreated={setLatestRun} />
+                  </Suspense>
+                </ErrorBoundary>
+              ) : null}
+              {workspace === 'vision' ? (
+                <ErrorBoundary locale={locale} label={t.nav.vision.label}>
+                  <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
+                    <VisionExtractor locale={locale} />
+                  </Suspense>
+                </ErrorBoundary>
+              ) : null}
+              {workspace === 'studio' ? (
+                <ErrorBoundary locale={locale} label={t.nav.studio.label}>
+                  <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
+                    <BatchAndPolicyStudio latestRunId={latestRun?.runId} />
+                  </Suspense>
+                </ErrorBoundary>
+              ) : null}
+              {workspace === 'merkle' ? (
+                <ErrorBoundary locale={locale} label={t.nav.merkle.label}>
+                  <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
+                    <MerkleVerifier latestProof={latestRun} />
+                  </Suspense>
+                </ErrorBoundary>
+              ) : null}
+              {workspace === 'lab' ? (
+                <ErrorBoundary locale={locale} label={t.nav.lab.label}>
+                  <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
+                    <HitlArenaProtocolLab locale={locale} />
+                  </Suspense>
+                </ErrorBoundary>
+              ) : null}
+              {workspace === 'audit' ? (
+                <ErrorBoundary locale={locale} label={t.nav.audit.label}>
+                  <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
+                    <AuditSlaDocs />
+                  </Suspense>
+                </ErrorBoundary>
+              ) : null}
+            </div>
           ) : null}
-          {workspace === 'vision' ? <VisionExtractor locale={locale} /> : null}
-          {workspace === 'studio' ? (
-            <BatchAndPolicyStudio latestRunId={latestRun?.runId} />
-          ) : null}
-          {workspace === 'merkle' ? <MerkleVerifier latestProof={latestRun} /> : null}
-          {workspace === 'lab' ? <HitlArenaProtocolLab locale={locale} /> : null}
-          {workspace === 'audit' ? <AuditSlaDocs /> : null}
         </main>
 
-        {/* Persistent Honest Positioning Footer */}
-        <footer className="app-footer border-t border-border bg-surface/60 px-4 md:px-6 py-3 text-[11px] text-fg-dim">
-          <div className="max-w-[1480px] mx-auto flex flex-wrap items-center justify-between gap-2">
-            <span className="leading-snug">{t.disclaimerBanner}</span>
-            <span className="ltr-pin font-mono text-[10px] text-fg-dim whitespace-nowrap">
-              MCP 2026-07-28 · A2A v1.0 · RFC 6962
-            </span>
-          </div>
+        {/* Slim Grounded Footer (26px desktop) */}
+        <footer className="app-footer min-h-[26px] lg:h-[26px] border-t border-border bg-surface px-3 md:px-4 py-1 lg:py-0 text-[10.5px] text-fg-dim flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <span className="truncate max-w-[78ch]">{dict.disclaimerBanner}</span>
+          <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim whitespace-nowrap">
+            {dict.kbdHints}
+          </Ltr>
         </footer>
       </div>
 

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ScanEye, Upload, ShieldAlert, AlertTriangle, CheckCircle2, Cpu } from 'lucide-react';
 import { postJson } from '../lib/api';
 import { SAMPLE_EXTRACTED_TUPLES } from '../lib/presets';
-import { I18N, type Locale } from '../lib/i18n';
+import { I18N, Ltr, formatNumber, type Locale } from '../i18n/index';
 import { Badge, Button, Card, CardHeader, StatTile } from '../components/ui';
 
 interface ExtractedTuple {
@@ -15,7 +15,10 @@ interface ExtractedTuple {
 }
 
 export function VisionExtractor({ locale }: { locale: Locale }) {
+  const ar = locale === 'ar';
   const t = I18N[locale];
+  const dict = t.t;
+
   const [rawText, setRawText] = useState(
     'TAX INVOICE INV-AE-2026-00419\nDate: 2026-12-15T14:30:00+04:00\nSeller: Al Noor Industrial Supplies LLC (TRN: 100234567890003)\nBuyer: Emirates Logistics Hub PJSC (TRN: 100987654321003)\nPrecision Valve Assembly x10 @ AED 1,500 = AED 15,000.00\nVAT 5%: AED 750.00\nTotal Due: AED 15,750.00'
   );
@@ -82,40 +85,56 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
   const held = minConf < 0.88;
 
   return (
-    <div className="space-y-6">
-      {/* ZDR Telemetry Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+    <div className="space-y-5">
+      {/* ZDR & Model Telemetry Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
         <StatTile
-          label="Primary model"
-          value={<span className="text-[13px] font-mono ltr-pin">{String(telemetry?.model_used ?? 'gemini-helium')}</span>}
-          sub={telemetry ? 'Live response' : 'Interactions API'}
+          label={ar ? 'النموذج الأساسي' : 'Primary Model'}
+          value={
+            <Ltr className="text-[12.5px] font-mono">
+              {String(telemetry?.model_used ?? 'gemini-helium')}
+            </Ltr>
+          }
+          sub={telemetry ? (ar ? 'استجابة حية' : 'Live response') : <Ltr>Interactions API</Ltr>}
         />
         <StatTile
-          label="Thinking depth"
-          value={<span className="text-[13px] font-mono ltr-pin">{String(telemetry?.thinking_level ?? 'minimal')}</span>}
-          sub="Bounded retry"
+          label={ar ? 'عمق التفكير' : 'Thinking Level'}
+          value={
+            <Ltr className="text-[12.5px] font-mono">
+              {String(telemetry?.thinking_level ?? 'minimal')}
+            </Ltr>
+          }
+          sub={ar ? 'إعادة محاولة محدودة' : 'Bounded retry'}
         />
         <StatTile
-          label="Attempts"
-          value={telemetry ? String(telemetry.attempt_count ?? 1) : 'Ready'}
-          sub="Escalation cap"
+          label={ar ? 'المحاولات' : 'Attempts'}
+          value={<Ltr className="font-mono">{telemetry ? String(telemetry.attempt_count ?? 1) : '--'}</Ltr>}
+          sub={ar ? 'سقف التصعيد' : 'Escalation cap'}
         />
         <StatTile
-          label="Fallback model"
-          value={<span className="text-[13px] font-mono ltr-pin">{telemetry?.fallback_triggered ? 'Triggered' : 'Standby'}</span>}
+          label={ar ? 'النموذج الاحتياطي' : 'Fallback Model'}
+          value={
+            <span className="text-[12.5px]">
+              {telemetry?.fallback_triggered ? (ar ? 'مُفعّل' : 'Triggered') : ar ? 'جاهز' : 'Standby'}
+            </span>
+          }
           tone={telemetry?.fallback_triggered ? 'hold' : 'neutral'}
-          sub="gemini-3.5-flash-lite"
+          sub={<Ltr className="font-mono">gemini-3.5-flash-lite</Ltr>}
         />
         <StatTile
-          label="Upstream latency"
-          value={telemetry ? `${Number(telemetry.upstream_latency_ms ?? 0)} ms` : '--'}
-          sub="Stateless call"
+          label={dict.latencyCol}
+          value={
+            <Ltr className="font-mono">
+              {telemetry ? `${formatNumber(Number(telemetry.upstream_latency_ms ?? 0), locale, 0)}ms` : '--'}
+            </Ltr>
+          }
+          sub={ar ? 'نداء عديم الحالة' : 'Stateless call'}
         />
         <StatTile
-          label="Privacy mode"
-          value="ZDR Enforced"
+          label={dict.visionZdrBadge}
+          value={ar ? 'مفعّل' : 'Enforced'}
           tone="pass"
-          sub="store: false"
+          sub={<Ltr className="font-mono">store: false</Ltr>}
         />
       </div>
 
@@ -123,15 +142,15 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
       <Card className="overflow-hidden">
         {loading ? <div className="progress-beam" /> : null}
         <CardHeader
-          title="Multimodal document intake"
-          subtitle="Upload PDF, PNG, JPEG, or WebP (≤ 10 MiB) or paste invoice text for 6-tuple bounding-box grounding"
+          title={dict.visionTitle}
+          subtitle={dict.visionSubtitle}
           icon={<ScanEye className="w-4 h-4" strokeWidth={1.5} />}
           action={
             <div className="flex flex-wrap items-center gap-2">
               <label className="ease-sentinel cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-border-strong bg-elevated hover:bg-subtle text-fg">
-                <Upload className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <Upload className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
                 <span className="max-w-[160px] truncate">
-                  {uploadedBase64 ? uploadedBase64.filename : 'Upload File'}
+                  {uploadedBase64 ? <Ltr>{uploadedBase64.filename}</Ltr> : dict.browseFile}
                 </span>
                 <input
                   type="file"
@@ -142,12 +161,16 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
               </label>
               <Button variant="emerald" size="sm" onClick={runExtract} disabled={loading}>
                 <Cpu className="w-3.5 h-3.5" strokeWidth={1.6} />
-                {loading ? 'Extracting...' : 'Extract 6-Tuples'}
+                {loading ? dict.scanning : dict.visionExtractBtn}
               </Button>
             </div>
           }
         />
-        <div className="p-5 space-y-3">
+        <div className="p-4 space-y-3">
+          <div className="text-[11px] text-fg-dim flex flex-wrap items-center justify-between gap-2">
+            <span>{dict.visionDropTitle}</span>
+            <Ltr className="font-mono">PDF / PNG / JPEG / WebP &lt;= 10 MiB</Ltr>
+          </div>
           <textarea
             value={rawText}
             onChange={(e) => {
@@ -160,14 +183,19 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
           />
 
           {error ? (
-            <div className="px-4 py-3 rounded-md bg-hold/10 text-xs flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-hold shrink-0 mt-0.5" strokeWidth={1.5} />
-              <div>
-                <div className="font-semibold text-hold">
-                  HTTP {error.status} {error.code ? `(${error.code})` : ''}
+            <div className="px-4 py-3 rounded-md bg-hold/10 border border-hold/25 text-xs flex items-start gap-2.5">
+              <ShieldAlert className="w-4 h-4 text-hold-ink shrink-0 mt-0.5" strokeWidth={1.5} />
+              <div className="min-w-0">
+                <div className="font-semibold text-hold-ink">
+                  <Ltr className="font-mono">
+                    HTTP {error.status} {error.code ? `(${error.code})` : ''}
+                  </Ltr>
                 </div>
-                <p className="text-[11px] text-fg-muted mt-0.5">
-                  {error.message}. Displaying the labeled Synthetic Golden Corpus preview below so you can inspect coordinate grounding.
+                <p className="text-[11px] text-fg-muted mt-0.5 break-words">
+                  {error.code === 'GEMINI_KEY_MISSING' ? dict.visionKeyMissing : <Ltr>{error.message}</Ltr>}{' '}
+                  {ar
+                    ? 'يتم عرض معاينة العينة الاصطناعية أدناه لاستكشاف إحداثيات التوثيق.'
+                    : 'Displaying the labeled synthetic grounding preview below.'}
                 </p>
               </div>
             </div>
@@ -176,30 +204,41 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
       </Card>
 
       {held ? (
-        <div className="px-5 py-4 rounded-lg border border-hold/30 bg-hold/10 flex items-start gap-3">
-          <AlertTriangle className="w-4 h-4 text-hold shrink-0 mt-0.5" strokeWidth={1.6} />
-          <div>
-            <div className="text-xs font-semibold text-hold">{t.killSwitchTitle}</div>
+        <div className="px-4 py-3.5 rounded-lg border border-hold/30 bg-hold/10 flex items-start gap-3">
+          <AlertTriangle className="w-4 h-4 text-hold-ink shrink-0 mt-0.5" strokeWidth={1.6} />
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-hold-ink">{t.killSwitchTitle}</div>
             <p className="text-xs text-fg-muted mt-0.5 leading-relaxed">
-              Lowest bounding-box confidence is <span className="ltr-pin font-mono text-hold">{minConf.toFixed(2)}</span> (&lt; 0.88). Select the amber field card to inspect coordinates.
+              {ar ? 'أقل درجة ثقة مرصودة هي' : 'Lowest bounding-box confidence is'}{' '}
+              <Ltr className="font-mono font-semibold text-hold-ink">{minConf.toFixed(2)}</Ltr>{' '}
+              <Ltr className="font-mono">(&lt; 0.88)</Ltr>.{' '}
+              {ar
+                ? 'اضغط على البطاقة الكهرمانية لفحص الإحداثيات.'
+                : 'Select the amber field card to inspect coordinates.'}
             </p>
           </div>
         </div>
       ) : null}
 
-      {/* Dual Pane: SVG 6-Tuple Overlay <-> Clickable Field Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      {/* Dual Pane: SVG 6-Tuple Overlay <-> Clickable Field Confidence Table */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         <Card className="lg:col-span-6">
           <CardHeader
-            title="Interactive 6-tuple grounding overlay"
-            subtitle={isSampleView ? 'Synthetic Golden Corpus preview (normalized 0–1000)' : 'Live extracted grounding overlay'}
+            title={ar ? 'طبقة الإحداثيات التفاعلية (0-1000)' : 'Interactive 6-Tuple Grounding Overlay'}
+            subtitle={
+              isSampleView
+                ? dict.visionEmpty
+                : ar
+                  ? 'نتيجة استخراج مباشرة من بوابة الحافة'
+                  : 'Live extracted grounding overlay'
+            }
             action={
               <Badge tone={isSampleView ? 'neutral' : 'pass'}>
-                {isSampleView ? 'Synthetic Preview' : 'Live Gemini'}
+                {isSampleView ? dict.sampleTag : <Ltr>Live Gemini</Ltr>}
               </Badge>
             }
           />
-          <div className="p-5">
+          <div className="p-4">
             {loading ? (
               <div className="w-full aspect-[3/4] max-h-[500px] mx-auto rounded-lg skeleton-shimmer" />
             ) : (
@@ -207,12 +246,15 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
                 {uploadedPreviewUrl ? (
                   <img
                     src={uploadedPreviewUrl}
-                    alt="Uploaded document preview"
+                    alt={ar ? 'معاينة المستند المرفوع' : 'Uploaded document preview'}
                     className="absolute inset-0 w-full h-full object-contain opacity-85"
                   />
                 ) : (
-                  <div className="absolute inset-0 p-6 flex flex-col justify-between text-[10px] font-mono text-fg-dim select-none pointer-events-none">
-                    <div className="flex justify-between">
+                  <div
+                    dir="ltr"
+                    className="absolute inset-0 p-5 sm:p-6 flex flex-col justify-between text-[10px] font-mono text-fg-dim select-none pointer-events-none"
+                  >
+                    <div className="flex justify-between gap-2">
                       <div>
                         <div className="text-fg-muted font-semibold">TAX INVOICE</div>
                         <div>UAE Peppol PINT AE v1.0.5</div>
@@ -223,11 +265,11 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
                       </div>
                     </div>
                     <div className="border-t border-b border-border py-10 space-y-2">
-                      <div className="flex justify-between">
+                      <div className="flex justify-between gap-2">
                         <span>Precision Valve Assembly (x10)</span>
                         <span>AED 15,000.00</span>
                       </div>
-                      <div className="flex justify-between text-fg-dim">
+                      <div className="flex justify-between gap-2 text-fg-dim">
                         <span>VAT 5% (Category S)</span>
                         <span>AED 750.00</span>
                       </div>
@@ -281,11 +323,11 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
             <div className="mt-3 flex flex-wrap items-center justify-center gap-4 text-[11px] text-fg-dim">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-pass" />
-                C ≥ 0.88 Pass
+                <Ltr className="font-mono">C &gt;= 0.88</Ltr> {dict.verdictPass}
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-hold" />
-                C &lt; 0.88 Kill-Switch Hold
+                <Ltr className="font-mono">C &lt; 0.88</Ltr> {dict.humanReviewHold}
               </span>
             </div>
           </div>
@@ -293,62 +335,89 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
 
         <Card className="lg:col-span-6">
           <CardHeader
-            title="Extracted field confidence cards"
-            subtitle="Click any field to focus its coordinates on the document overlay"
+            title={dict.visionExtractedFields}
+            subtitle={
+              ar
+                ? 'اضغط على أي حقل لتمييز إحداثياته على المستند'
+                : 'Select any row to highlight its bounding box on the overlay'
+            }
             action={
-              <span className="ltr-pin text-[11px] font-mono text-fg-dim">
-                min C = <strong className={held ? 'text-hold' : 'text-pass'}>{minConf.toFixed(2)}</strong>
-              </span>
+              <Ltr className="text-[11px] font-mono text-fg-dim">
+                min C ={' '}
+                <strong className={held ? 'text-hold-ink' : 'text-pass-ink'}>
+                  {minConf.toFixed(2)}
+                </strong>
+              </Ltr>
             }
           />
-          <div className="p-4 space-y-2 max-h-[540px] overflow-auto">
+          <div className="overflow-x-auto max-h-[540px]">
             {loading ? (
-              Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="h-16 rounded-md skeleton-shimmer" />
-              ))
+              <div className="p-4 space-y-2">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="h-14 rounded-md skeleton-shimmer" />
+                ))}
+              </div>
             ) : (
-              tuples.map((tp, idx) => {
-                const low = tp.confidence < 0.88;
-                const selected = activeIdx === idx;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setActiveIdx(idx)}
-                    className={`ease-sentinel w-full text-start p-3.5 rounded-md transition-colors ${
-                      selected
-                        ? low
-                          ? 'bg-hold/15'
-                          : 'bg-pass/15'
-                        : 'bg-elevated/60 hover:bg-elevated'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {low ? (
-                          <AlertTriangle className="w-3.5 h-3.5 text-hold shrink-0" strokeWidth={1.6} />
-                        ) : (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-pass shrink-0" strokeWidth={1.6} />
-                        )}
-                        <span className="ltr-pin text-xs font-mono font-semibold text-fg truncate">
-                          {tp.field_name}
-                        </span>
-                      </div>
-                      <Badge tone={low ? 'hold' : 'pass'} mono>C = {tp.confidence.toFixed(2)}</Badge>
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="ltr-pin text-xs font-mono text-fg">{String(tp.value)}</span>
-                      <span className="ltr-pin text-[10px] font-mono text-fg-dim">
-                        p{tp.page} [{tp.bbox.join(', ')}]
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-fg-dim mt-1 truncate">
-                      {tp.source_quote}
-                    </div>
-                  </button>
-                );
-              })
+              <table className="w-full text-xs min-w-[440px]">
+                <thead className="bg-elevated border-b border-border text-[11px] font-medium text-fg-dim sticky top-0">
+                  <tr>
+                    <th className="px-3.5 py-2 text-start">{dict.visionField}</th>
+                    <th className="px-3.5 py-2 text-start">{dict.visionValue}</th>
+                    <th className="px-3.5 py-2 text-start">{dict.visionBbox}</th>
+                    <th className="px-3.5 py-2 text-end">C</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {tuples.map((tp, idx) => {
+                    const low = tp.confidence < 0.88;
+                    const selected = activeIdx === idx;
+                    return (
+                      <tr
+                        key={idx}
+                        onClick={() => setActiveIdx(idx)}
+                        className={`cursor-pointer transition-colors ${
+                          selected
+                            ? low
+                              ? 'bg-hold/15'
+                              : 'bg-pass/15'
+                            : 'hover:bg-elevated/50'
+                        }`}
+                      >
+                        <td className="px-3.5 py-2.5 align-top">
+                          <div className="flex items-center gap-1.5">
+                            {low ? (
+                              <AlertTriangle className="w-3.5 h-3.5 text-hold-ink shrink-0" strokeWidth={1.6} />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-pass-ink shrink-0" strokeWidth={1.6} />
+                            )}
+                            <Ltr className="font-mono font-semibold text-fg">{tp.field_name}</Ltr>
+                          </div>
+                          <div className="text-[10.5px] text-fg-dim mt-0.5 break-words">
+                            <Ltr>{tp.source_quote}</Ltr>
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-2.5 align-top font-mono text-fg">
+                          <Ltr>{String(tp.value)}</Ltr>
+                        </td>
+                        <td className="px-3.5 py-2.5 align-top font-mono text-[10.5px] text-fg-dim whitespace-nowrap">
+                          <Ltr>
+                            {dict.visionPage} {tp.page} [{tp.bbox.join(', ')}]
+                          </Ltr>
+                        </td>
+                        <td className="px-3.5 py-2.5 align-top text-end whitespace-nowrap">
+                          <Badge tone={low ? 'hold' : 'pass'} mono>
+                            <Ltr>{tp.confidence.toFixed(2)}</Ltr>
+                          </Badge>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             )}
+          </div>
+          <div className="px-4 py-2.5 border-t border-border text-[11px] text-fg-dim">
+            {dict.disclaimerShort}
           </div>
         </Card>
       </div>

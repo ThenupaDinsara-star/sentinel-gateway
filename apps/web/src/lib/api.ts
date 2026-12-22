@@ -1,3 +1,6 @@
+import { safeStorage, STORAGE_KEYS } from './storage';
+import { flushSseRest, parseSseChunks, type AgentTimelineEvent } from '../state/agentMachine';
+
 export interface TimingMetric {
   name: string;
   durMs: number;
@@ -19,49 +22,52 @@ export interface ApiResponse<T = Record<string, unknown>> {
   error?: string;
 }
 
-const STORAGE_KEY_BASE = 'sentinel_api_base_url';
-const STORAGE_KEY_TENANT = 'sentinel_tenant_id';
-
-export function getApiBaseUrl(): string {
+/**
+ * Validates href destinations to prevent javascript:/data:/protocol-relative open redirects.
+ * Permits ONLY same-origin relative paths starting with `/` (not `//`) or `https://`.
+ */
+export function safeHref(url: string | undefined | null): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY_BASE);
-    if (saved && saved.trim()) {
-      return saved.trim().replace(/\/+$/, '');
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
     }
   } catch {
-    // Ignore storage errors in sandboxed iframes
+    return null;
+  }
+  return null;
+}
+
+export function getApiBaseUrl(): string {
+  const saved = safeStorage.getItem(STORAGE_KEYS.apiBase);
+  if (saved && saved.trim()) {
+    return saved.trim().replace(/\/+$/, '');
   }
   return '';
 }
 
 export function setApiBaseUrl(url: string): void {
-  try {
-    const clean = url.trim().replace(/\/+$/, '');
-    if (!clean) {
-      window.localStorage.removeItem(STORAGE_KEY_BASE);
-    } else {
-      window.localStorage.setItem(STORAGE_KEY_BASE, clean);
-    }
-  } catch {
-    // Ignore storage errors
+  const clean = url.trim().replace(/\/+$/, '');
+  if (!clean) {
+    safeStorage.removeItem(STORAGE_KEYS.apiBase);
+  } else {
+    safeStorage.setItem(STORAGE_KEYS.apiBase, clean);
   }
 }
 
 export function getSavedTenantId(): string {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY_TENANT) || '';
-  } catch {
-    return '';
-  }
+  return safeStorage.getItem(STORAGE_KEYS.tenantId) || '';
 }
 
 export function setSavedTenantId(id: string): void {
-  try {
-    if (!id.trim()) window.localStorage.removeItem(STORAGE_KEY_TENANT);
-    else window.localStorage.setItem(STORAGE_KEY_TENANT, id.trim());
-  } catch {
-    // Ignore
-  }
+  if (!id.trim()) safeStorage.removeItem(STORAGE_KEYS.tenantId);
+  else safeStorage.setItem(STORAGE_KEYS.tenantId, id.trim());
 }
 
 export function resolveApiUrl(path: string): string {
@@ -193,20 +199,36 @@ export async function postJson<T = Record<string, unknown>>(
   });
 }
 
-export interface AgentSseEvent {
-  type: string;
-  taskId: string;
-  step: number;
-  timestamp: string;
-  data: Record<string, unknown>;
-  receivedAtMs: number;
+export type AgentSseEvent = AgentTimelineEvent;
+
+function frameToEvent(eventName: string, raw: string, startMs: number): AgentSseEvent {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    return {
+      type: String(parsed.type ?? eventName),
+      taskId: String(parsed.taskId ?? ''),
+      step: Number(parsed.step ?? 0),
+      timestamp: String(parsed.timestamp ?? new Date().toISOString()),
+      data: (parsed.data as Record<string, unknown>) ?? parsed,
+      receivedAtMs: Number((performance.now() - startMs).toFixed(1)),
+    };
+  } catch {
+    return {
+      type: eventName,
+      taskId: '',
+      step: 0,
+      timestamp: new Date().toISOString(),
+      data: { raw },
+      receivedAtMs: Number((performance.now() - startMs).toFixed(1)),
+    };
+  }
 }
 
 export async function streamAgentRun(
   body: Record<string, unknown>,
   onEvent: (ev: AgentSseEvent) => void,
   signal?: AbortSignal
-): Promise<{ ok: boolean; status: number; error?: string; requestId?: string | null }> {
+): Promise<{ ok: boolean; status: number; aborted?: boolean; error?: string; requestId?: string | null }> {
   const url = resolveApiUrl('/v1/agent/run?stream=true');
   const startMs = performance.now();
   try {
@@ -248,53 +270,35 @@ export async function streamAgentRun(
     const decoder = new TextDecoder();
     let buffer = '';
 
-    const flushFrame = (frame: string) => {
-      const lines = frame.split(/\r?\n/);
-      let eventName = 'message';
-      const dataLines: string[] = [];
-      for (const line of lines) {
-        if (line.startsWith('event:')) eventName = line.slice(6).trim();
-        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
-      }
-      if (dataLines.length === 0) return;
-      const raw = dataLines.join('\n');
-      try {
-        const parsed = JSON.parse(raw) as Record<string, unknown>;
-        onEvent({
-          type: String(parsed.type ?? eventName),
-          taskId: String(parsed.taskId ?? ''),
-          step: Number(parsed.step ?? 0),
-          timestamp: String(parsed.timestamp ?? new Date().toISOString()),
-          data: (parsed.data as Record<string, unknown>) ?? parsed,
-          receivedAtMs: Number((performance.now() - startMs).toFixed(1)),
-        });
-      } catch {
-        onEvent({
-          type: eventName,
-          taskId: '',
-          step: 0,
-          timestamp: new Date().toISOString(),
-          data: { raw },
-          receivedAtMs: Number((performance.now() - startMs).toFixed(1)),
-        });
-      }
-    };
-
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        // Flush any multi-byte trailing UTF-8 sequence retained by TextDecoder
+        buffer += decoder.decode();
+        break;
+      }
       buffer += decoder.decode(value, { stream: true });
-      const parts = buffer.split(/\r?\n\r?\n/);
-      buffer = parts.pop() || '';
-      for (const part of parts) {
-        if (part.trim()) flushFrame(part);
+      const { events, rest } = parseSseChunks(buffer);
+      buffer = rest;
+      for (const frame of events) {
+        onEvent(frameToEvent(frame.event, frame.data, startMs));
       }
     }
-    if (buffer.trim()) flushFrame(buffer);
+
+    // Trailing flush for streams closing without a final blank line
+    const trailing = parseSseChunks(buffer);
+    for (const frame of trailing.events) {
+      onEvent(frameToEvent(frame.event, frame.data, startMs));
+    }
+    const last = flushSseRest(trailing.rest);
+    if (last) {
+      onEvent(frameToEvent(last.event, last.data, startMs));
+    }
+
     return { ok: true, status: res.status, requestId };
   } catch (err) {
     if (signal?.aborted) {
-      return { ok: false, status: 0, error: 'Stream aborted by user' };
+      return { ok: false, status: 0, aborted: true, error: 'Stream cancelled' };
     }
     return { ok: false, status: 0, error: err instanceof Error ? err.message : 'SSE network error' };
   }

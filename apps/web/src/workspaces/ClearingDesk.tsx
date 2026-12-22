@@ -18,7 +18,8 @@ import {
   CreditCard,
   Mail,
 } from 'lucide-react';
-import { postJson, resolveApiUrl } from '../lib/api';
+import { APP_VERSION } from '../config/version';
+import { postJson, resolveApiUrl, safeHref } from '../lib/api';
 import {
   PACK_PRESETS,
   SYNTHETIC_FMC541_PASS,
@@ -27,7 +28,7 @@ import {
   SYNTHETIC_PINT_AE_VALID,
   type PackId,
 } from '../lib/presets';
-import { I18N, type Locale } from '../lib/i18n';
+import { I18N, Ltr, formatAed, formatMoney, formatNumber, formatUsd, type Locale } from '../i18n/index';
 import {
   Badge,
   Button,
@@ -70,7 +71,10 @@ export function ClearingDesk({
   locale: Locale;
   onRunCreated?: (run: { runId: string; leafPayload?: unknown; proof?: unknown; checkpoint?: unknown; packId?: string }) => void;
 }) {
+  const ar = locale === 'ar';
   const t = I18N[locale];
+  const dict = t.t;
+
   const [packId, setPackId] = useState<PackId>('fmc541');
   const [autoCorridor, setAutoCorridor] = useState(false);
   const [mode, setMode] = useState<'teaser' | 'full'>('full');
@@ -124,7 +128,7 @@ export function ClearingDesk({
     try {
       parsed = JSON.parse(payloadText) as Record<string, unknown>;
     } catch {
-      setError('Invalid JSON payload. Paste valid JSON or drop a .json file.');
+      setError(ar ? 'حمولة JSON غير صالحة. الصق JSON صحيحاً أو أسقط ملف .json.' : 'Invalid JSON payload. Paste valid JSON or drop a .json file.');
       return;
     }
 
@@ -196,8 +200,9 @@ export function ClearingDesk({
 
   const copyShareLink = () => {
     const sharePath = typeof result?.share_url === 'string' ? result.share_url : null;
-    if (!sharePath) return;
-    const abs = resolveApiUrl(sharePath);
+    const valid = safeHref(sharePath);
+    if (!valid) return;
+    const abs = resolveApiUrl(valid);
     const finalUrl = abs.startsWith('http') ? abs : `${window.location.origin}${abs}`;
     navigator.clipboard?.writeText(finalUrl).catch(() => {});
     setCopiedShare(true);
@@ -212,6 +217,7 @@ export function ClearingDesk({
 
   const killSwitchTriggered = result?.kill_switch_triggered === true;
   const verdict = String(result?.verdict ?? result?.status ?? '');
+  const currency = String(result?.currency ?? PACK_PRESETS[packId].currency);
   const totalUnenforceable = Number(result?.total_unenforceable_usd ?? result?.total_exposure ?? 0);
   const unlockPrice = Number(result?.unlock_price_usd ?? 149);
   const roiMultiple =
@@ -229,6 +235,18 @@ export function ClearingDesk({
   const disputeDraft = (result?.dispute_draft ?? null) as Record<string, unknown> | null;
   const penaltyRisk = (validateExtra?.penalty_risk ?? null) as Record<string, unknown> | null;
   const mandateScope = (validateExtra?.mandate_scope ?? null) as Record<string, unknown> | null;
+  const ublXml =
+    typeof result?.ubl_xml === 'string'
+      ? result.ubl_xml
+      : typeof validateExtra?.ubl_xml === 'string'
+        ? validateExtra.ubl_xml
+        : null;
+
+  const certHref = result?.run_id
+    ? safeHref(resolveApiUrl(`/v1/runs/${encodeURIComponent(String(result.run_id))}/certificate.html`))
+    : null;
+  const checkoutHref =
+    typeof checkoutInfo?.checkout_url === 'string' ? safeHref(checkoutInfo.checkout_url) : null;
 
   const matchedRebuttal =
     hoverRuleId && rebuttals?.entries
@@ -265,24 +283,24 @@ export function ClearingDesk({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Pack Switcher & Clearing Mode */}
       <Card className="no-print">
-        <div className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <Scale className="w-4 h-4 text-fg-dim me-1" strokeWidth={1.5} />
+            <Scale className="w-4 h-4 text-fg-dim me-1 shrink-0" strokeWidth={1.5} />
             {(Object.keys(PACK_PRESETS) as PackId[]).map((id) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => switchPack(id)}
-                className={`ease-sentinel px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+                className={`ease-sentinel px-2.5 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap ${
                   packId === id
-                    ? 'bg-elevated text-fg shadow-card border border-border-strong'
-                    : 'bg-transparent text-fg-muted hover:text-fg hover:bg-elevated/50 border border-transparent'
+                    ? 'bg-elevated text-fg border-border-strong'
+                    : 'bg-transparent text-fg-muted hover:text-fg hover:bg-elevated/50 border-transparent'
                 }`}
               >
-                {PACK_PRESETS[id].label}
+                <Ltr>{PACK_PRESETS[id].label}</Ltr>
               </button>
             ))}
           </div>
@@ -291,58 +309,58 @@ export function ClearingDesk({
             <button
               type="button"
               onClick={() => setAutoCorridor((v) => !v)}
-              className={`ease-sentinel px-2.5 py-1.5 text-[11px] font-medium rounded-full transition-colors ${
+              className={`ease-sentinel px-2.5 py-1.5 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap ${
                 autoCorridor
-                  ? 'bg-info/15 text-info'
-                  : 'bg-elevated text-fg-muted hover:text-fg'
+                  ? 'bg-info/15 border-info/30 text-info-ink'
+                  : 'bg-elevated border-border text-fg-muted hover:text-fg'
               }`}
             >
-              Auto-Detect Corridor: {autoCorridor ? 'On' : 'Off'}
+              {ar ? 'الكشف التلقائي' : 'Auto-Detect'}: {autoCorridor ? (ar ? 'مفعّل' : 'On') : ar ? 'متوقف' : 'Off'}
             </button>
 
-            <div className="inline-flex p-0.5 rounded-md bg-elevated" role="group" aria-label="Report mode">
+            <div className="inline-flex p-0.5 rounded-md bg-elevated border border-border" role="group" aria-label="Report mode">
               <button
                 type="button"
                 onClick={() => setMode('teaser')}
-                className={`ease-sentinel px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                  mode === 'teaser' ? 'bg-surface text-fg shadow-card' : 'text-fg-dim hover:text-fg'
+                className={`ease-sentinel px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  mode === 'teaser' ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
                 }`}
               >
-                Teaser
+                {ar ? 'مختصر' : 'Teaser'}
               </button>
               <button
                 type="button"
                 onClick={() => setMode('full')}
-                className={`ease-sentinel px-2.5 py-1 rounded text-[11px] font-medium transition-colors ${
-                  mode === 'full' ? 'bg-surface text-fg shadow-card' : 'text-fg-dim hover:text-fg'
+                className={`ease-sentinel px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  mode === 'full' ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
                 }`}
               >
-                Full Report
+                {ar ? 'تقرير كامل' : 'Full Report'}
               </button>
             </div>
           </div>
         </div>
 
         {packId === 'fmc541' || packId === 'pint-ae' ? (
-          <div className="px-5 py-2.5 border-t border-border flex flex-wrap items-center gap-2 text-[11px] text-fg-dim">
-            <span>Synthetic fixtures:</span>
+          <div className="px-4 py-2 border-t border-border flex flex-wrap items-center gap-2 text-[11px] text-fg-dim">
+            <span>{dict.sampleTag}:</span>
             {packId === 'fmc541' ? (
               <>
                 <Button size="xs" variant="ghost" onClick={() => setPayloadText(JSON.stringify(SYNTHETIC_FMC541_VOIDABLE, null, 2))}>
-                  Voidable $24,200
+                  {dict.presetDefect} (<Ltr>{formatUsd(24200, locale)}</Ltr>)
                 </Button>
                 <Button size="xs" variant="ghost" onClick={() => setPayloadText(JSON.stringify(SYNTHETIC_FMC541_PASS, null, 2))}>
-                  Compliant sample
+                  {dict.presetValid}
                 </Button>
               </>
             ) : null}
             {packId === 'pint-ae' ? (
               <>
                 <Button size="xs" variant="ghost" onClick={() => setPayloadText(JSON.stringify(SYNTHETIC_PINT_AE_VALID, null, 2))}>
-                  Valid PINT AE
+                  {dict.presetValid}
                 </Button>
                 <Button size="xs" variant="ghost" onClick={() => setPayloadText(JSON.stringify(SYNTHETIC_PINT_AE_INVALID, null, 2))}>
-                  Invalid TRN + timezone
+                  {dict.presetDefect} (<Ltr>TRN / TZ</Ltr>)
                 </Button>
               </>
             ) : null}
@@ -350,78 +368,87 @@ export function ClearingDesk({
         ) : null}
       </Card>
 
-      {/* High-Gravity Verdict & Exposure Summary Header */}
+      {/* High-Gravity Verdict & Exposure Header */}
       <Card hero className="overflow-hidden">
         {loading ? <div className="progress-beam" /> : null}
-        <div className="p-6 space-y-5">
+        <div className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={verdict ? verdictTone(verdict) : 'neutral'} mono>
-                  {verdict || 'Ready for Scan'}
+                  <Ltr>{verdict || dict.readyForAudit}</Ltr>
                 </Badge>
                 {roiMultiple > 0 && result ? (
-                  <Badge tone="pass">ROI {roiMultiple.toFixed(1)}x</Badge>
+                  <Badge tone="pass" mono>
+                    <Ltr>ROI {formatNumber(roiMultiple, locale, 1)}x</Ltr>
+                  </Badge>
                 ) : null}
                 {counterVerify?.ran ? (
                   <Badge tone="pass">
                     <ShieldCheck className="w-3 h-3" strokeWidth={1.75} />
-                    Counter-Verified
+                    {dict.counterVerified}
                   </Badge>
                 ) : null}
-                <span className="text-[11px] text-fg-dim">{PACK_PRESETS[packId].authority}</span>
+                <Ltr className="text-[11px] text-fg-dim">{PACK_PRESETS[packId].authority}</Ltr>
+                <Ltr className="text-[10.5px] font-mono text-fg-dim">{APP_VERSION}</Ltr>
               </div>
 
-              <div className="flex flex-wrap items-baseline gap-3">
-                <div className="text-3xl md:text-[34px] font-semibold tracking-[-0.03em] tabular-nums text-fg leading-none">
-                  {result
-                    ? `${String(result.currency ?? PACK_PRESETS[packId].currency)} ${totalUnenforceable.toLocaleString()}`
-                    : `${PACK_PRESETS[packId].currency} --`}
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <div className="text-2xl sm:text-3xl font-semibold font-mono tracking-[-0.03em] tabular-nums text-fg leading-none">
+                  <Ltr>
+                    {result ? formatMoney(totalUnenforceable, currency, locale) : `${currency} --`}
+                  </Ltr>
                 </div>
-                <span className="text-xs text-fg-dim">{t.unenforceableUsd}</span>
+                <span className="text-xs text-fg-dim">{dict.unenforceableUsd}</span>
               </div>
 
               <p className="text-xs text-fg-muted max-w-2xl leading-relaxed">
                 {!result
-                  ? 'Evaluate the loaded synthetic invoice or drop a JSON file below to compute unenforceable exposure, statutory deadlines, and a factual dispute draft.'
+                  ? ar
+                    ? 'افحص الفاتورة الاصطناعية المحمّلة أو أسقط ملف JSON لحساب التعرض والمواعيد النظامية ومسودة النزاع.'
+                    : 'Evaluate the loaded invoice or drop a JSON file below to compute unenforceable exposure, statutory clocks, and a factual dispute draft.'
                   : killSwitchTriggered
-                    ? t.killSwitchDesc
+                    ? dict.killSwitchDesc
                     : result.voidable
-                      ? `Identified ${findings.length} finding(s) rendering charges potentially voidable under 46 CFR § 541.5. Unlock tier reference: $${unlockPrice} USD.`
-                      : `Evaluated ${findings.length} finding(s) under ${PACK_PRESETS[packId].label}. Factual draft only — not legal advice.`}
+                      ? ar
+                        ? `تم توثيق ${findings.length} مخالفة تجعل الرسوم قابلة للإبطال المحتمل بموجب 46 CFR § 541.5.`
+                        : `Identified ${findings.length} finding(s) rendering charges potentially voidable under 46 CFR § 541.5.`
+                      : dict.disclaimerBanner}
               </p>
             </div>
 
-            <div className="no-print flex flex-wrap items-center gap-2">
+            <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
               {result?.run_id ? (
                 <>
-                  <a
-                    href={resolveApiUrl(`/v1/runs/${String(result.run_id)}/certificate.html`)}
-                    download={`sentinel-cert-${String(result.run_id)}.html`}
-                    className="ease-sentinel inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-fg text-bg hover:opacity-90 whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
-                    {t.downloadCert}
-                  </a>
+                  {certHref ? (
+                    <a
+                      href={certHref}
+                      download={`sentinel-cert-${String(result.run_id)}.html`}
+                      className="ease-sentinel inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-fg text-bg hover:opacity-90 whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      {dict.offlineCertBtn}
+                    </a>
+                  ) : null}
                   <Button size="sm" variant="secondary" onClick={() => window.print()}>
                     <Printer className="w-3.5 h-3.5" strokeWidth={1.6} />
-                    {t.printPacket}
+                    {dict.printPacket}
                   </Button>
-                  {typeof result.share_url === 'string' ? (
+                  {typeof result.share_url === 'string' && safeHref(result.share_url) ? (
                     <Button size="sm" variant="secondary" onClick={copyShareLink}>
                       {copiedShare ? (
-                        <Check className="w-3.5 h-3.5 text-pass" strokeWidth={1.75} />
+                        <Check className="w-3.5 h-3.5 text-pass-ink" strokeWidth={1.75} />
                       ) : (
                         <Share2 className="w-3.5 h-3.5" strokeWidth={1.6} />
                       )}
-                      {copiedShare ? 'Link Copied' : 'Copy Counterparty Link'}
+                      {copiedShare ? dict.linkCopied : dict.shareLinkBtn}
                     </Button>
                   ) : null}
                 </>
               ) : (
                 <Button variant="emerald" size="sm" onClick={runScan} disabled={loading}>
                   <Play className="w-3.5 h-3.5" strokeWidth={1.75} />
-                  {loading ? 'Auditing...' : t.runScan}
+                  {loading ? dict.scanning : dict.runScan}
                 </Button>
               )}
             </div>
@@ -429,12 +456,12 @@ export function ClearingDesk({
 
           {/* § 541.6(a)-(e) Dot Strip + § 541.7 / § 541.8 Visual Clock Bar */}
           {packId === 'fmc541' ? (
-            <div className="pt-4 border-t border-border grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div className="pt-4 border-t border-border grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
               <div className="lg:col-span-6 space-y-2">
                 <div className="text-[11px] font-medium text-fg-dim">
-                  Mandatory elements · 46 CFR § 541.6(a)–(e)
+                  {ar ? 'العناصر الإلزامية · 46 CFR § 541.6(a)–(e)' : 'Mandatory elements · 46 CFR § 541.6(a)–(e)'}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {fmcSections.map((sec) => {
                     const st = getSectionStatus(sec);
                     return (
@@ -442,18 +469,18 @@ export function ClearingDesk({
                         key={sec}
                         className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono ${
                           st === 'pass'
-                            ? 'bg-pass/10 text-pass'
+                            ? 'bg-pass/10 text-pass-ink'
                             : st === 'fail'
-                              ? 'bg-block/10 text-block'
+                              ? 'bg-block/10 text-block-ink'
                               : 'bg-elevated text-fg-dim'
                         }`}
                       >
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                             st === 'pass' ? 'bg-pass' : st === 'fail' ? 'bg-block' : 'bg-fg-dim/50'
                           }`}
                         />
-                        <span className="ltr-pin">{sec}</span>
+                        <Ltr>{sec}</Ltr>
                       </div>
                     );
                   })}
@@ -463,12 +490,16 @@ export function ClearingDesk({
               <div className="lg:col-span-6 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="inline-flex items-center gap-1.5 font-medium text-fg-dim">
-                    <Clock className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    § 541.7 statutory 30-day issuance window
+                    <Clock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+                    <Ltr>§ 541.7</Ltr> · {dict.docClockLabel}
                   </span>
-                  <span className={`ltr-pin font-mono tabular-nums font-medium ${clocks ? (issuanceOverdue ? 'text-block' : 'text-pass') : 'text-fg-dim'}`}>
-                    {clocks ? `${elapsedDays} / 30 days${issuanceOverdue ? ' · Overdue' : ''}` : 'Pending scan'}
-                  </span>
+                  <Ltr
+                    className={`font-mono tabular-nums font-medium ${
+                      clocks ? (issuanceOverdue ? 'text-block-ink' : 'text-pass-ink') : 'text-fg-dim'
+                    }`}
+                  >
+                    {clocks ? `${elapsedDays} / 30d${issuanceOverdue ? ' · Overdue' : ''}` : '-- / 30d'}
+                  </Ltr>
                 </div>
                 <div className="h-2 rounded-full bg-elevated overflow-hidden">
                   <div
@@ -479,9 +510,9 @@ export function ClearingDesk({
                   />
                 </div>
                 {clocks ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-fg-dim">
-                    <span className="ltr-pin">§ 541.8 request deadline: {String(clocks.request_deadline ?? '--')}</span>
-                    <span className="ltr-pin">response: {String(clocks.response_deadline ?? '--')}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono text-fg-dim">
+                    <Ltr>§ 541.8 request: {String(clocks.request_deadline ?? '--')}</Ltr>
+                    <Ltr>response: {String(clocks.response_deadline ?? '--')}</Ltr>
                   </div>
                 ) : null}
               </div>
@@ -491,18 +522,18 @@ export function ClearingDesk({
       </Card>
 
       {/* Main Split: Intake <-> Findings & Rebuttal */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Left: Input & Confidence Override */}
-        <div className="xl:col-span-5 space-y-5 no-print">
+        <div className="xl:col-span-5 space-y-4 no-print">
           <Card>
             <CardHeader
-              title="Invoice or bundle intake"
-              subtitle="Drop a JSON file or edit payload directly"
+              title={ar ? 'إدخال الفاتورة أو الحزمة' : 'Invoice or Bundle Intake'}
+              subtitle={dict.intakeDropTitle}
               icon={<FileUp className="w-4 h-4" strokeWidth={1.5} />}
               action={
                 <Button variant="emerald" size="xs" onClick={runScan} disabled={loading}>
                   <Play className="w-3 h-3" strokeWidth={1.75} />
-                  {loading ? 'Scanning...' : t.runScan}
+                  {loading ? dict.scanning : dict.runScan}
                 </Button>
               }
             />
@@ -513,12 +544,12 @@ export function ClearingDesk({
               }}
               onDragLeave={() => setDragOver(false)}
               onDrop={handleDrop}
-              className={`p-5 space-y-4 transition-colors ${dragOver ? 'bg-pass/5' : ''}`}
+              className={`p-4 space-y-3.5 transition-colors ${dragOver ? 'bg-pass/5' : ''}`}
             >
-              <div className="flex items-center justify-between text-xs text-fg-muted">
-                <span>Drag-and-drop JSON payload</span>
-                <label className="cursor-pointer text-info hover:underline font-medium">
-                  Browse
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
+                <span>{ar ? 'اسحب وأفلت ملف JSON' : 'Drag-and-drop JSON payload'}</span>
+                <label className="cursor-pointer text-info-ink hover:underline font-medium">
+                  {dict.browseFile}
                   <input type="file" accept=".json,.txt" onChange={handleFileInput} className="hidden" />
                 </label>
               </div>
@@ -528,22 +559,20 @@ export function ClearingDesk({
                 onChange={(e) => setPayloadText(e.target.value)}
                 rows={11}
                 spellCheck={false}
-                className="ltr-pin w-full px-3.5 py-2.5 text-[11px] font-mono leading-relaxed rounded-md bg-bg border border-border text-fg focus:border-info resize-y"
+                className="ltr-pin w-full px-3 py-2.5 text-[11px] font-mono leading-relaxed rounded-md bg-bg border border-border text-fg focus:border-info resize-y"
               />
 
               {/* Confidence Override Slider */}
-              <div className="p-3.5 rounded-md bg-elevated/70 space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-fg">
-                    Extraction confidence simulation
-                  </span>
-                  <span
-                    className={`ltr-pin font-mono font-semibold tabular-nums ${
-                      confidenceOverride < 0.88 ? 'text-hold' : 'text-pass'
+              <div className="p-3.5 rounded-md bg-elevated border border-border space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-fg">{dict.minConfidence}</span>
+                  <Ltr
+                    className={`font-mono font-semibold tabular-nums ${
+                      confidenceOverride < 0.88 ? 'text-hold-ink' : 'text-pass-ink'
                     }`}
                   >
                     C = {confidenceOverride.toFixed(2)}
-                  </span>
+                  </Ltr>
                 </div>
                 <input
                   type="range"
@@ -552,20 +581,20 @@ export function ClearingDesk({
                   step={0.01}
                   value={confidenceOverride}
                   onChange={(e) => setConfidenceOverride(Number(e.target.value))}
-                  aria-label="Extraction confidence override"
+                  aria-label={dict.minConfidence}
                   className="w-full accent-pass"
                 />
-                <div className="flex justify-between text-[10px] font-mono text-fg-dim">
-                  <span>0.50 (Hold)</span>
-                  <span className="text-hold">0.88 Guardrail</span>
-                  <span>1.00 (Pass)</span>
+                <div className="flex justify-between text-[10.5px] font-mono text-fg-dim">
+                  <Ltr>0.50 (Hold)</Ltr>
+                  <Ltr className="text-hold-ink">0.88</Ltr>
+                  <Ltr>1.00 (Pass)</Ltr>
                 </div>
               </div>
 
               {error ? (
-                <div className="px-3.5 py-2.5 rounded-md bg-block/10 text-block text-xs flex items-center gap-2">
+                <div className="px-3.5 py-2.5 rounded-md bg-block/10 border border-block/25 text-block-ink text-xs flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4 shrink-0" strokeWidth={1.5} />
-                  <span>{error}</span>
+                  <span className="break-words">{error}</span>
                 </div>
               ) : null}
             </div>
@@ -573,23 +602,30 @@ export function ClearingDesk({
 
           {hoverField ? (
             <Card>
-              <CardHeader title={`Synchronized field basis · ${hoverField}`} />
+              <CardHeader
+                title={
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <span>{ar ? 'أساس الحقل المتزامن:' : 'Synchronized field basis:'}</span>
+                    <Ltr className="font-mono text-info-ink">{hoverField}</Ltr>
+                  </span>
+                }
+              />
               <div className="p-4">{renderHighlightedJson()}</div>
             </Card>
           ) : null}
         </div>
 
-        {/* Right: Findings, Penalty Risk, Draft, Rebuttal */}
-        <div className="xl:col-span-7 space-y-5">
+        {/* Right: Findings, Penalty Risk, Draft, Rebuttal, XML Disclosure */}
+        <div className="xl:col-span-7 space-y-4">
           {killSwitchTriggered ? (
-            <div className="print-card px-5 py-4 rounded-lg border border-hold/35 bg-hold/10 flex items-start gap-3">
-              <AlertTriangle className="w-4 h-4 text-hold shrink-0 mt-0.5" strokeWidth={1.6} />
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-hold">{t.killSwitchTitle}</div>
-                <p className="text-xs text-fg-muted leading-relaxed">{t.killSwitchDesc}</p>
+            <div className="print-card px-4 py-3.5 rounded-lg border border-hold/35 bg-hold/10 flex items-start gap-3">
+              <AlertTriangle className="w-4 h-4 text-hold-ink shrink-0 mt-0.5" strokeWidth={1.6} />
+              <div className="space-y-2 min-w-0">
+                <div className="text-xs font-semibold text-hold-ink">{dict.killSwitchTitle}</div>
+                <p className="text-xs text-fg-muted leading-relaxed">{dict.killSwitchDesc}</p>
                 <div className="flex flex-wrap gap-2">
-                  <Badge tone="hold" mono>HUMAN_REVIEW_REQUIRED</Badge>
-                  <Badge tone="neutral" mono>ubl_xml: null</Badge>
+                  <Badge tone="hold" mono><Ltr>HUMAN_REVIEW_REQUIRED</Ltr></Badge>
+                  <Badge tone="neutral" mono><Ltr>ubl_xml: null</Ltr></Badge>
                   <HashChip label="sha256" value={String(result?.sha256_manifest ?? '')} />
                 </div>
               </div>
@@ -599,37 +635,39 @@ export function ClearingDesk({
           {penaltyRisk || mandateScope ? (
             <Card>
               <CardHeader
-                title={t.penaltyExposureTitle}
-                subtitle={t.penaltyDisclaimer}
+                title={dict.penaltyExposureTitle}
+                subtitle={dict.penaltyDisclaimer}
                 action={
                   mandateScope ? (
-                    <Badge tone="info" mono>MD 197/2026 · {String(mandateScope.phase ?? 'IN_SCOPE')}</Badge>
+                    <Badge tone="info" mono>
+                      <Ltr>MD 197/2026 · {String(mandateScope.phase ?? 'IN_SCOPE')}</Ltr>
+                    </Badge>
                   ) : null
                 }
               />
-              <div className="p-5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="bg-elevated rounded-md p-3">
-                  <div className="text-[11px] text-fg-dim">Est. total AED</div>
-                  <div className="text-base font-semibold tabular-nums text-block mt-1">
-                    AED {Number(penaltyRisk?.estimate_total_aed ?? 0).toLocaleString()}
+              <div className="p-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="bg-elevated border border-border rounded-md p-3">
+                  <div className="text-[11px] text-fg-dim">{ar ? 'الإجمالي التقديري' : 'Est. Total'}</div>
+                  <div className="text-sm font-semibold font-mono tabular-nums text-block-ink mt-1">
+                    <Ltr>{formatAed(Number(penaltyRisk?.estimate_total_aed ?? 0), locale)}</Ltr>
                   </div>
                 </div>
-                <div className="bg-elevated rounded-md p-3">
-                  <div className="text-[11px] text-fg-dim">Missing ASP</div>
+                <div className="bg-elevated border border-border rounded-md p-3">
+                  <div className="text-[11px] text-fg-dim">{ar ? 'غياب مزود ASP' : 'Missing ASP'}</div>
                   <div className="font-mono tabular-nums text-fg mt-1.5">
-                    AED {Number(penaltyRisk?.missing_asp_exposure_aed ?? 0).toLocaleString()}
+                    <Ltr>{formatAed(Number(penaltyRisk?.missing_asp_exposure_aed ?? 0), locale)}</Ltr>
                   </div>
                 </div>
-                <div className="bg-elevated rounded-md p-3">
-                  <div className="text-[11px] text-fg-dim">Rejected docs</div>
+                <div className="bg-elevated border border-border rounded-md p-3">
+                  <div className="text-[11px] text-fg-dim">{ar ? 'مستندات مرفوضة' : 'Rejected Docs'}</div>
                   <div className="font-mono tabular-nums text-fg mt-1.5">
-                    AED {Number(penaltyRisk?.rejected_documents_exposure_aed ?? 0).toLocaleString()}
+                    <Ltr>{formatAed(Number(penaltyRisk?.rejected_documents_exposure_aed ?? 0), locale)}</Ltr>
                   </div>
                 </div>
-                <div className="bg-elevated rounded-md p-3">
-                  <div className="text-[11px] text-fg-dim">Go-live date</div>
-                  <div className="ltr-pin font-mono text-fg mt-1.5">
-                    {String(mandateScope?.go_live_date ?? '--')}
+                <div className="bg-elevated border border-border rounded-md p-3">
+                  <div className="text-[11px] text-fg-dim">{ar ? 'تاريخ الإلزام' : 'Go-Live Date'}</div>
+                  <div className="font-mono text-fg mt-1.5">
+                    <Ltr>{String(mandateScope?.go_live_date ?? '--')}</Ltr>
                   </div>
                 </div>
               </div>
@@ -638,25 +676,27 @@ export function ClearingDesk({
 
           <Card>
             <CardHeader
-              title="Detected statutory defects"
-              subtitle="Hover any finding to synchronize field basis and matching rebuttal checklist"
+              title={ar ? 'النتائج النظامية المرصودة' : 'Detected Statutory Defects'}
+              subtitle={
+                ar
+                  ? 'مرّر المؤشر فوق أي نتيجة لمزامنة الحقل وقائمة الرد الواقعي'
+                  : 'Hover any finding to synchronize field basis and matching rebuttal checklist'
+              }
               action={
                 rebuttals && Array.isArray(rebuttals.entries) && rebuttals.entries.length > 0 ? (
                   <Button size="xs" variant="secondary" onClick={() => setRebuttalOpen(true)}>
-                    Rebuttal Matrix ({rebuttals.entries.length})
+                    {dict.rebuttalMatrix} (<Ltr>{rebuttals.entries.length}</Ltr>)
                   </Button>
                 ) : null
               }
             />
-            <div className="p-5 space-y-3">
+            <div className="p-4 space-y-2.5">
               {!result ? (
-                <p className="text-xs text-fg-dim text-center py-8">
-                  Click <strong className="text-fg">{t.runScan}</strong> to evaluate against live edge rules.
-                </p>
+                <p className="text-xs text-fg-dim text-center py-8">{dict.noFindingsYet}</p>
               ) : findings.length === 0 ? (
-                <div className="px-4 py-3.5 rounded-md bg-pass/10 text-pass text-xs flex items-center gap-2">
+                <div className="px-4 py-3 rounded-md bg-pass/10 border border-pass/25 text-pass-ink text-xs flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.6} />
-                  <span>No deterministic defects flagged under this policy pack.</span>
+                  <span>{dict.verdictZeroDefects}</span>
                 </div>
               ) : (
                 findings.map((f, idx) => {
@@ -672,25 +712,31 @@ export function ClearingDesk({
                         setHoverField(null);
                         setHoverRuleId(null);
                       }}
-                      className={`ease-sentinel p-4 rounded-md transition-colors space-y-1.5 ${
-                        active ? 'bg-subtle' : 'bg-elevated/60 hover:bg-elevated'
+                      className={`ease-sentinel p-3.5 rounded-md border transition-colors space-y-1.5 ${
+                        active
+                          ? 'bg-subtle border-border-strong'
+                          : 'bg-elevated border-border hover:bg-subtle/70'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge tone={verdictTone(f.severity || f.verdict)} mono>
-                            {f.severity || 'DEFECT'}
+                            <Ltr>{f.severity || 'DEFECT'}</Ltr>
                           </Badge>
-                          <span className="ltr-pin text-xs font-mono font-semibold text-fg">{f.ruleId}</span>
-                          <span className="ltr-pin text-[11px] font-mono text-fg-dim">{f.clause}</span>
+                          <Ltr className="text-xs font-mono font-semibold text-fg">{f.ruleId}</Ltr>
+                          <Ltr className="text-[11px] font-mono text-fg-dim">{f.clause}</Ltr>
                         </div>
                         {f.fieldPath ? (
-                          <span className="ltr-pin text-[11px] font-mono text-info">{f.fieldPath}</span>
+                          <Ltr className="text-[11px] font-mono text-info-ink">{f.fieldPath}</Ltr>
                         ) : null}
                       </div>
-                      <p className="text-xs text-fg leading-relaxed">{f.message}</p>
+                      <p className="text-xs text-fg leading-relaxed">
+                        <Ltr>{f.message}</Ltr>
+                      </p>
                       {f.remediation ? (
-                        <p className="text-[11px] text-fg-muted">Remediation: {f.remediation}</p>
+                        <p className="text-[11px] text-fg-muted">
+                          <Ltr>{f.remediation}</Ltr>
+                        </p>
                       ) : null}
                     </div>
                   );
@@ -699,63 +745,65 @@ export function ClearingDesk({
 
               {matchedRebuttal ? (
                 <div className="p-3.5 rounded-md bg-info/10 border border-info/25 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-info">
-                      Synchronized rebuttal checklist · {matchedRebuttal.clause}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-info-ink">
+                      {dict.rebuttalMatrix} · <Ltr className="font-mono">{matchedRebuttal.clause}</Ltr>
                     </span>
-                    <span className="text-[10px] text-fg-dim">Not legal advice</span>
+                    <span className="text-[10px] text-fg-dim">{dict.notLegalAdvice}</span>
                   </div>
                   <ul className="list-disc ps-4 space-y-0.5 text-[11px] text-fg-muted">
                     {matchedRebuttal.counterEvidenceChecklist.slice(0, 3).map((item, i) => (
-                      <li key={i}>{item}</li>
+                      <li key={i}><Ltr>{item}</Ltr></li>
                     ))}
                   </ul>
                 </div>
               ) : null}
 
               {Number(result?.locked_defects_count ?? 0) > 0 ? (
-                <div className="p-4 rounded-md bg-elevated flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <Lock className="w-4 h-4 text-hold shrink-0" strokeWidth={1.6} />
-                    <div>
+                <div className="p-3.5 rounded-md bg-elevated border border-border flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Lock className="w-4 h-4 text-hold-ink shrink-0" strokeWidth={1.6} />
+                    <div className="min-w-0">
                       <div className="text-xs font-semibold text-fg">
-                        {String(result?.locked_defects_count)} additional defect(s) in teaser view
+                        {ar
+                          ? `${String(result?.locked_defects_count)} مخالفة إضافية في العرض المختصر`
+                          : `${String(result?.locked_defects_count)} additional defect(s) in teaser view`}
                       </div>
                       <div className="text-[11px] text-fg-muted">
-                        Defect #1 shown free. Unlock full report, rebuttal matrix, and dispute draft.
+                        {dict.unlockCheckout} (<Ltr className="font-mono">{formatUsd(unlockPrice, locale)}</Ltr>)
                       </div>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <Button size="xs" variant="secondary" onClick={triggerCheckoutPreview}>
                       <CreditCard className="w-3 h-3" strokeWidth={1.5} />
-                      Unlock Preview (${unlockPrice})
+                      <Ltr>{formatUsd(unlockPrice, locale)}</Ltr>
                     </Button>
                     <Button size="xs" variant="ghost" onClick={() => setContingencyOpen(true)}>
                       <Mail className="w-3 h-3" strokeWidth={1.5} />
-                      Contingency Inquiry
+                      {ar ? 'استفسار الاسترداد' : 'Contingency Inquiry'}
                     </Button>
                   </div>
                 </div>
               ) : null}
 
               {checkoutInfo ? (
-                <div className="p-3.5 rounded-md bg-info/10 text-xs space-y-1">
-                  <div className="font-semibold text-info flex items-center gap-1.5">
-                    <Unlock className="w-3.5 h-3.5" strokeWidth={1.5} />
-                    Stripe Checkout Response ({String(checkoutInfo.mode ?? 'sandbox-preview')})
+                <div className="p-3.5 rounded-md bg-info/10 border border-info/25 text-xs space-y-1">
+                  <div className="font-semibold text-info-ink flex items-center gap-1.5">
+                    <Unlock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+                    <span>Stripe Checkout</span> (<Ltr className="font-mono">{String(checkoutInfo.mode ?? 'sandbox-preview')}</Ltr>)
                   </div>
                   <p className="text-[11px] text-fg-muted">
-                    {String(checkoutInfo.disclaimer ?? 'Sandbox preview — no real charge processed.')}
+                    <Ltr>{String(checkoutInfo.disclaimer ?? 'Sandbox preview — no real charge processed.')}</Ltr>
                   </p>
-                  {typeof checkoutInfo.checkout_url === 'string' ? (
+                  {checkoutHref ? (
                     <a
-                      href={checkoutInfo.checkout_url}
+                      href={checkoutHref}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-info underline font-mono text-[11px]"
+                      className="text-info-ink underline font-mono text-[11px]"
                     >
-                      Proceed to Checkout Session
+                      {ar ? 'الانتقال إلى جلسة الدفع' : 'Proceed to Checkout Session'}
                     </a>
                   ) : null}
                 </div>
@@ -763,7 +811,7 @@ export function ClearingDesk({
             </div>
 
             {result?.run_id ? (
-              <Disclosure label="Forensic Trace & Proof Hashes">
+              <Disclosure label={ar ? 'التتبع الجنائي وتجزئات الإثبات' : 'Forensic Trace & Proof Hashes'}>
                 <div className="flex flex-wrap items-center gap-2">
                   <HashChip label="run_id" value={String(result.run_id)} />
                   {typeof result.policy_ir_hash === 'string' ? (
@@ -775,9 +823,26 @@ export function ClearingDesk({
                   {counterVerify ? (
                     <span className="inline-flex items-center gap-1 text-[11px] text-fg-muted ms-auto">
                       <XCircle className="w-3 h-3 text-fg-dim" strokeWidth={1.5} />
-                      Disproved: {Array.isArray(counterVerify.disproved_defects) ? counterVerify.disproved_defects.length : 0}
+                      {ar ? 'المستبعد:' : 'Disproved:'}{' '}
+                      <Ltr className="font-mono">
+                        {Array.isArray(counterVerify.disproved_defects) ? counterVerify.disproved_defects.length : 0}
+                      </Ltr>
                     </span>
                   ) : null}
+                </div>
+              </Disclosure>
+            ) : null}
+
+            {/* Collapsible Raw JSON / UBL 2.1 XML Preview */}
+            {result ? (
+              <Disclosure label={`${dict.ublXmlPreview} / ${dict.tabRawJson}`}>
+                <div className="space-y-3">
+                  {ublXml ? (
+                    <CodeBlock label="UBL 2.1 XML" code={ublXml} maxHeight="220px" />
+                  ) : (
+                    <p className="text-[11px] text-fg-dim">{dict.blockedXmlNotice}</p>
+                  )}
+                  <CodeBlock label="Raw Response JSON" code={JSON.stringify(result, null, 2)} maxHeight="240px" />
                 </div>
               </Disclosure>
             ) : null}
@@ -786,15 +851,15 @@ export function ClearingDesk({
           {disputeDraft ? (
             <Card>
               <CardHeader
-                title="Generated factual dispute draft"
-                subtitle={t.notLegalAdvice}
-                action={<Badge tone="hold">Factual Template</Badge>}
+                title={dict.disputeDraft}
+                subtitle={dict.notLegalAdvice}
+                action={<Badge tone="hold">{ar ? 'قالب واقعي' : 'Factual Template'}</Badge>}
               />
-              <div className="p-5">
+              <div className="p-4">
                 <CodeBlock
-                  label={String(disputeDraft.subject ?? 'Dispute Draft')}
+                  label={String(disputeDraft.subject ?? dict.disputeDraft)}
                   code={String(disputeDraft.body ?? JSON.stringify(disputeDraft, null, 2))}
-                  maxHeight="280px"
+                  maxHeight="260px"
                 />
               </div>
             </Card>
@@ -806,33 +871,39 @@ export function ClearingDesk({
       <Drawer
         open={rebuttalOpen}
         onClose={() => setRebuttalOpen(false)}
-        title="Counterparty Rebuttal Matrix"
-        subtitle={rebuttals?.disclaimer || 'Operational Checklist — Not Legal Advice'}
+        title={dict.rebuttalMatrix}
+        subtitle={rebuttals?.disclaimer || dict.notLegalAdvice}
       >
         <div className="space-y-4">
           {(rebuttals?.entries ?? []).map((entry) => (
-            <div key={entry.ruleId} className="rounded-lg p-4 bg-elevated/60 space-y-3">
+            <div key={entry.ruleId} className="rounded-lg p-4 bg-elevated border border-border space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-fg">{entry.title}</span>
-                <Badge tone="info" mono>{entry.clause}</Badge>
+                <span className="text-[13px] font-semibold text-fg"><Ltr>{entry.title}</Ltr></span>
+                <Badge tone="info" mono><Ltr>{entry.clause}</Ltr></Badge>
               </div>
               <div>
-                <div className="text-[11px] font-medium text-fg-dim mb-1.5">Likely counter-arguments</div>
+                <div className="text-[11px] font-medium text-fg-dim mb-1.5">
+                  {ar ? 'الدفوع المضادة المحتملة' : 'Likely counter-arguments'}
+                </div>
                 <ul className="list-disc ps-4 space-y-1 text-xs text-fg-muted">
                   {entry.likelyCounterArguments.map((arg, i) => (
-                    <li key={i}>{arg}</li>
+                    <li key={i}><Ltr>{arg}</Ltr></li>
                   ))}
                 </ul>
               </div>
               <div>
-                <div className="text-[11px] font-medium text-fg-dim mb-1.5">Counter-evidence checklist</div>
+                <div className="text-[11px] font-medium text-fg-dim mb-1.5">
+                  {ar ? 'قائمة الأدلة المضادة' : 'Counter-evidence checklist'}
+                </div>
                 <ul className="list-disc ps-4 space-y-1 text-xs text-fg-muted">
                   {entry.counterEvidenceChecklist.map((item, i) => (
-                    <li key={i}>{item}</li>
+                    <li key={i}><Ltr>{item}</Ltr></li>
                   ))}
                 </ul>
               </div>
-              <div className="text-[11px] text-hold border-t border-border pt-2.5">{entry.escalationNote}</div>
+              <div className="text-[11px] text-hold-ink border-t border-border pt-2.5">
+                <Ltr>{entry.escalationNote}</Ltr>
+              </div>
             </div>
           ))}
         </div>
@@ -842,23 +913,27 @@ export function ClearingDesk({
       <Modal
         open={contingencyOpen}
         onClose={() => setContingencyOpen(false)}
-        title="Contingency Recovery Intake"
-        subtitle="Verification and factual drafting intake — not legal representation"
+        title={ar ? 'طلب استرداد بالنتيجة' : 'Contingency Recovery Intake'}
+        subtitle={dict.disclaimerShort}
       >
         <div className="space-y-3.5">
           <div>
-            <label className="block text-xs font-medium text-fg-muted mb-1">Work email</label>
+            <label className="block text-xs font-medium text-fg-muted mb-1">
+              {ar ? 'البريد الإلكتروني للعمل' : 'Work email'}
+            </label>
             <input
               type="email"
               value={leadForm.email}
               onChange={(e) => setLeadForm((s) => ({ ...s, email: e.target.value }))}
               placeholder="ops@company.example"
-              className="w-full px-3 py-2 text-xs rounded-md bg-bg border border-border text-fg focus:border-info"
+              className="ltr-pin w-full px-3 py-2 text-xs rounded-md bg-bg border border-border text-fg focus:border-info"
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-fg-muted mb-1">Company</label>
+              <label className="block text-xs font-medium text-fg-muted mb-1">
+                {ar ? 'الشركة' : 'Company'}
+              </label>
               <input
                 type="text"
                 value={leadForm.company}
@@ -868,7 +943,9 @@ export function ClearingDesk({
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-fg-muted mb-1">Estimated exposure (USD)</label>
+              <label className="block text-xs font-medium text-fg-muted mb-1">
+                {dict.unenforceableUsd}
+              </label>
               <input
                 type="number"
                 value={leadForm.exposure_usd}
@@ -878,7 +955,9 @@ export function ClearingDesk({
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-fg-muted mb-1">Notes</label>
+            <label className="block text-xs font-medium text-fg-muted mb-1">
+              {ar ? 'ملاحظات' : 'Notes'}
+            </label>
             <textarea
               rows={3}
               value={leadForm.notes}
@@ -887,18 +966,19 @@ export function ClearingDesk({
               className="w-full px-3 py-2 text-xs rounded-md bg-bg border border-border text-fg focus:border-info"
             />
           </div>
-          {leadErr ? <p className="text-xs text-block">{leadErr}</p> : null}
+          {leadErr ? <p className="text-xs text-block-ink">{leadErr}</p> : null}
           {leadResult ? (
-            <div className="p-3 rounded-md bg-pass/10 text-pass text-xs">
-              Intake recorded: <span className="ltr-pin font-mono">{String(leadResult.lead_id ?? '')}</span> (persisted: {String(leadResult.persisted)})
+            <div className="p-3 rounded-md bg-pass/10 border border-pass/25 text-pass-ink text-xs">
+              {ar ? 'تم تسجيل الطلب:' : 'Intake recorded:'}{' '}
+              <Ltr className="font-mono">{String(leadResult.lead_id ?? '')}</Ltr> (persisted: {String(leadResult.persisted)})
             </div>
           ) : null}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="ghost" size="sm" onClick={() => setContingencyOpen(false)}>
-              Cancel
+              {dict.cancel}
             </Button>
             <Button variant="primary" size="sm" onClick={submitContingencyLead}>
-              Submit Intake
+              {dict.submit}
             </Button>
           </div>
         </div>

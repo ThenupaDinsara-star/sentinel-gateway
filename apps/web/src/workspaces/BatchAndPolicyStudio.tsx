@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, postJson } from '../lib/api';
 import { buildBatchFleetPreset, type PackId } from '../lib/presets';
+import { I18N, Ltr, formatMoney, formatNumber, type Locale } from '../i18n/index';
 import {
   Badge,
   Button,
@@ -25,15 +26,42 @@ import {
   verdictTone,
 } from '../components/ui';
 
+const PAGE_SIZE = 10;
+
+function useDocumentLocale(propLocale?: Locale): Locale {
+  const [domLocale, setDomLocale] = useState<Locale>(() =>
+    typeof document !== 'undefined' && (document.documentElement.lang === 'ar' || document.documentElement.dir === 'rtl')
+      ? 'ar'
+      : 'en'
+  );
+  useEffect(() => {
+    if (propLocale) return;
+    const root = document.documentElement;
+    const sync = () => setDomLocale(root.lang === 'ar' || root.dir === 'rtl' ? 'ar' : 'en');
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(root, { attributes: true, attributeFilter: ['lang', 'dir'] });
+    return () => obs.disconnect();
+  }, [propLocale]);
+  return propLocale ?? domLocale;
+}
+
 export function BatchAndPolicyStudio({
+  locale: propLocale,
   latestRunId,
 }: {
+  locale?: Locale;
   latestRunId?: string | null;
 }) {
+  const locale = useDocumentLocale(propLocale);
+  const ar = locale === 'ar';
+  const dict = I18N[locale].t;
+
   const [batchJson, setBatchJson] = useState<string>(JSON.stringify(buildBatchFleetPreset(10), null, 2));
   const [batchLoading, setBatchLoading] = useState(false);
   const [batchResult, setBatchResult] = useState<Record<string, unknown> | null>(null);
   const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchPage, setBatchPage] = useState(0);
 
   const [patterns, setPatterns] = useState<Record<string, unknown> | null>(null);
   const [patternsLoading, setPatternsLoading] = useState(false);
@@ -79,7 +107,7 @@ export function BatchAndPolicyStudio({
       return Array.isArray(parsed) ? parsed : [parsed];
     }
     const lines = trimmed.split(/\r?\n/).filter((l) => l.trim());
-    if (lines.length < 2) throw new Error('CSV must include a header row and at least one data row.');
+    if (lines.length < 2) throw new Error(ar ? 'يجب أن يتضمن ملف CSV صف عناوين وصف بيانات.' : 'CSV must include a header row and at least one data row.');
     const headers = lines[0].split(',').map((h) => h.trim());
     return lines.slice(1).map((line) => {
       const vals = line.split(',').map((v) => v.trim());
@@ -98,14 +126,19 @@ export function BatchAndPolicyStudio({
     try {
       docs = parseCsvOrJson(batchJson);
     } catch (err) {
-      setBatchError(err instanceof Error ? err.message : 'Invalid JSON/CSV input.');
+      setBatchError(err instanceof Error ? err.message : ar ? 'مدخلات JSON/CSV غير صالحة.' : 'Invalid JSON/CSV input.');
       return;
     }
     if (docs.length > 50) {
-      setBatchError(`Maximum batch size is 50 documents (received ${docs.length}).`);
+      setBatchError(
+        ar
+          ? `الحد الأقصى للدفعة 50 مستنداً (تم استلام ${docs.length}).`
+          : `Maximum batch size is 50 documents (received ${docs.length}).`
+      );
       return;
     }
     setBatchLoading(true);
+    setBatchPage(0);
     const res = await postJson<Record<string, unknown>>('/v1/batch', {
       pack_id: 'fmc541',
       as_of_date: '2026-12-21',
@@ -133,7 +166,7 @@ export function BatchAndPolicyStudio({
     setReplayError(null);
     setReplayResult(null);
     if (!replayRunId.trim()) {
-      setReplayError('Enter a run ID from Clearing Desk first.');
+      setReplayError(ar ? 'أدخل معرّف عملية من مكتب المقاصة أولاً.' : 'Enter a run ID from Clearing Desk first.');
       return;
     }
     const res = await postJson<Record<string, unknown>>(
@@ -149,6 +182,9 @@ export function BatchAndPolicyStudio({
 
   const summary = (batchResult?.summary ?? null) as Record<string, unknown> | null;
   const results = Array.isArray(batchResult?.results) ? (batchResult.results as Array<Record<string, unknown>>) : [];
+  const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
+  const safePage = Math.min(batchPage, totalPages - 1);
+  const pageRows = results.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
   const patternEntries = Array.isArray(patterns?.carriers)
     ? (patterns.carriers as Array<Record<string, unknown>>)
     : Array.isArray(patterns?.matrix)
@@ -156,94 +192,136 @@ export function BatchAndPolicyStudio({
       : [];
 
   return (
-    <div className="space-y-6">
-      {/* Top Batch Fleet Runner */}
+    <div className="space-y-5">
+      {/* Top Batch Fleet Runner (Paginated 10 rows/page) */}
       <Card className="overflow-hidden">
         {batchLoading ? <div className="progress-beam" /> : null}
         <CardHeader
-          title="50-document fleet batch audit"
-          subtitle="Paste a JSON array or CSV to evaluate deterministically across policy packs with zero LLM cost"
+          title={dict.studioTitle}
+          subtitle={
+            ar
+              ? 'ألصق مصفوفة JSON أو CSV لفحص حتى 50 مستنداً بشكل حتمي دون تكلفة نموذج لغوي'
+              : 'Paste JSON array or CSV for deterministic 50-document evaluation with zero LLM cost'
+          }
           icon={<Layers className="w-4 h-4" strokeWidth={1.5} />}
           action={
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <Button size="xs" variant="ghost" onClick={() => setBatchJson(JSON.stringify(buildBatchFleetPreset(10), null, 2))}>
-                10 docs
+                <Ltr>10 docs</Ltr>
               </Button>
               <Button size="xs" variant="ghost" onClick={() => setBatchJson(JSON.stringify(buildBatchFleetPreset(50), null, 2))}>
-                50 docs
+                <Ltr>50 docs</Ltr>
               </Button>
               <Button size="xs" variant="secondary" onClick={() => setReplayOpen(true)}>
                 <GitCompare className="w-3.5 h-3.5" strokeWidth={1.5} />
-                Replay Diff
+                {dict.studioTabReplay}
               </Button>
               <Button size="xs" variant="emerald" onClick={runBatch} disabled={batchLoading}>
                 <Play className="w-3 h-3" strokeWidth={1.75} />
-                {batchLoading ? 'Auditing...' : 'Run Fleet Audit'}
+                {batchLoading ? dict.scanning : dict.studioRunBatch}
               </Button>
             </div>
           }
         />
-        <div className="p-5 space-y-4">
+        <div className="p-4 space-y-3.5">
           {batchError ? (
-            <div className="px-4 py-2.5 rounded-md bg-block/10 text-block text-xs flex items-center gap-2">
+            <div className="px-4 py-2.5 rounded-md bg-block/10 border border-block/25 text-block-ink text-xs flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0" strokeWidth={1.5} />
               <span>{batchError}</span>
             </div>
           ) : null}
 
           {summary ? (
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                <StatTile label="Total documents" value={String(summary.total ?? 0)} />
-                <StatTile label="Passed" value={String(summary.passed ?? 0)} tone="pass" />
-                <StatTile label="Failed" value={String(summary.failed ?? 0)} tone="block" />
-                <StatTile label="Voidable" value={String(summary.voidable_count ?? 0)} tone="hold" />
-                <StatTile label="Total CPU" value={`${Number(summary.cpu_ms ?? 0).toFixed(2)} ms`} tone="info" />
+            <div className="space-y-3.5">
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-2.5">
+                <StatTile label={dict.studioDocsCount} value={<Ltr className="font-mono">{String(summary.total ?? 0)}</Ltr>} />
+                <StatTile label={dict.verdictPass} value={<Ltr className="font-mono">{String(summary.passed ?? 0)}</Ltr>} tone="pass" />
+                <StatTile label={dict.verdictFail} value={<Ltr className="font-mono">{String(summary.failed ?? 0)}</Ltr>} tone="block" />
+                <StatTile label={dict.verdictVoidable} value={<Ltr className="font-mono">{String(summary.voidable_count ?? 0)}</Ltr>} tone="hold" />
+                <StatTile
+                  label={dict.latencyCol}
+                  value={<Ltr className="font-mono">{formatNumber(Number(summary.cpu_ms ?? 0), locale, 2)}ms</Ltr>}
+                  tone="info"
+                />
               </div>
 
-              <div className="rounded-lg overflow-x-auto border border-border max-h-72">
-                <table className="w-full text-xs min-w-[560px]">
-                  <thead className="bg-elevated border-b border-border text-[11px] font-medium text-fg-dim sticky top-0">
+              <div className="rounded-md overflow-x-auto border border-border">
+                <table className="w-full text-xs min-w-[540px]">
+                  <thead className="bg-elevated border-b border-border text-[11px] font-medium text-fg-dim">
                     <tr>
-                      <th className="px-4 py-2.5 text-start">#</th>
-                      <th className="px-4 py-2.5 text-start">Pack</th>
-                      <th className="px-4 py-2.5 text-start">Verdict</th>
-                      <th className="px-4 py-2.5 text-end">Exposure</th>
-                      <th className="px-4 py-2.5 text-end">Findings</th>
-                      <th className="px-4 py-2.5 text-end">CPU ms</th>
+                      <th className="px-4 py-2 text-start">#</th>
+                      <th className="px-4 py-2 text-start">{dict.packCol}</th>
+                      <th className="px-4 py-2 text-start">{dict.statusCol}</th>
+                      <th className="px-4 py-2 text-end">{dict.studioExposure}</th>
+                      <th className="px-4 py-2 text-end">{ar ? 'النتائج' : 'Findings'}</th>
+                      <th className="px-4 py-2 text-end">{dict.latencyCol}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {results.map((r, i) => (
-                      <tr key={i} className="hover:bg-elevated/40">
-                        <td className="px-4 py-2 font-mono tabular-nums text-fg-dim">{String(r.index ?? i)}</td>
-                        <td className="px-4 py-2 ltr-pin font-mono text-fg">{String(r.pack_id ?? '--')}</td>
-                        <td className="px-4 py-2">
-                          <Badge tone={verdictTone(String(r.verdict ?? ''))} mono>{String(r.verdict ?? 'ERR')}</Badge>
+                    {pageRows.map((r, i) => (
+                      <tr key={`${safePage}-${i}`} className="hover:bg-elevated/40">
+                        <td className="px-4 py-2 font-mono tabular-nums text-fg-dim">
+                          <Ltr>{String(r.index ?? safePage * PAGE_SIZE + i)}</Ltr>
                         </td>
-                        <td className="px-4 py-2 ltr-pin text-end font-mono tabular-nums text-fg">
-                          {String(r.currency ?? '')} {Number(r.total_exposure ?? 0).toLocaleString()}
+                        <td className="px-4 py-2 font-mono text-fg">
+                          <Ltr>{String(r.pack_id ?? '--')}</Ltr>
+                        </td>
+                        <td className="px-4 py-2">
+                          <Badge tone={verdictTone(String(r.verdict ?? ''))} mono>
+                            <Ltr>{String(r.verdict ?? 'ERR')}</Ltr>
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-2 text-end font-mono tabular-nums text-fg">
+                          <Ltr>{formatMoney(Number(r.total_exposure ?? 0), String(r.currency ?? 'USD'), locale)}</Ltr>
                         </td>
                         <td className="px-4 py-2 text-end font-mono tabular-nums text-fg-muted">
-                          {String(r.findings_count ?? 0)}
+                          <Ltr>{String(r.findings_count ?? 0)}</Ltr>
                         </td>
-                        <td className="px-4 py-2 ltr-pin text-end font-mono tabular-nums text-fg-dim">
-                          {Number(r.cpu_ms ?? 0).toFixed(2)}
+                        <td className="px-4 py-2 text-end font-mono tabular-nums text-fg-dim">
+                          <Ltr>{Number(r.cpu_ms ?? 0).toFixed(2)}ms</Ltr>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+
+              {results.length > PAGE_SIZE ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-dim">
+                  <Ltr className="font-mono tabular-nums">
+                    {safePage * PAGE_SIZE + 1}-{Math.min(results.length, (safePage + 1) * PAGE_SIZE)} / {results.length}
+                  </Ltr>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={safePage === 0}
+                      onClick={() => setBatchPage((p) => Math.max(0, p - 1))}
+                    >
+                      {ar ? 'السابق' : 'Prev'}
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={safePage + 1 >= totalPages}
+                      onClick={() => setBatchPage((p) => Math.min(totalPages - 1, p + 1))}
+                    >
+                      {ar ? 'التالي' : 'Next'}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : (
             <p className="text-xs text-fg-dim">
-              Synthetic Golden Corpus batch queue ready. Click <strong className="text-fg">Run Fleet Audit</strong> or inspect the raw batch array below.
+              {ar
+                ? 'دفعة العينات الاصطناعية جاهزة. اضغط تشغيل فحص الدفعة أو استعرض JSON/CSV أدناه.'
+                : 'Synthetic batch queue ready. Run the fleet batch audit or inspect the raw JSON / CSV input below.'}
             </p>
           )}
         </div>
 
-        <Disclosure label="Inspect Raw Batch JSON / CSV Input">
+        <Disclosure label={ar ? 'معاينة حمولة الدفعة JSON / CSV' : 'Inspect Raw Batch JSON / CSV Input'}>
           <textarea
             value={batchJson}
             onChange={(e) => setBatchJson(e.target.value)}
@@ -254,71 +332,77 @@ export function BatchAndPolicyStudio({
         </Disclosure>
       </Card>
 
-      {/* Carrier Patterns + Policy IR Compiler */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+      {/* Carrier Defect Matrix + Policy IR Compiler */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
         <Card className="xl:col-span-6">
           <CardHeader
-            title="Zero-PII carrier defect history"
-            subtitle="Scoped explicitly between current-session runs and Synthetic Golden Corpus"
+            title={dict.studioTabPatterns}
+            subtitle={
+              ar
+                ? 'تجميع بصمات مخالفات الناقلين دون أي بيانات شخصية (Zero-PII)'
+                : 'Zero-PII carrier defect history scoped between session runs and synthetic corpus'
+            }
             icon={<BarChart3 className="w-4 h-4" strokeWidth={1.5} />}
             action={
               <div className="flex items-center gap-2">
                 {patterns?.scope ? (
-                  <Badge tone={patterns.scope === 'current-session' ? 'pass' : 'hold'}>
-                    {String(patterns.scope)}
+                  <Badge tone={patterns.scope === 'current-session' ? 'pass' : 'hold'} mono>
+                    <Ltr>{String(patterns.scope)}</Ltr>
                   </Badge>
                 ) : null}
-                <Button size="xs" variant="ghost" onClick={loadPatterns} disabled={patternsLoading} aria-label="Refresh patterns">
+                <Button size="xs" variant="ghost" onClick={loadPatterns} disabled={patternsLoading} aria-label={dict.refresh}>
                   <RefreshCw className="w-3.5 h-3.5" strokeWidth={1.5} />
                 </Button>
               </div>
             }
           />
-          <div className="p-5 space-y-3">
+          <div className="p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-fg-muted">Total tracked fingerprints</span>
-              <span className="font-mono font-semibold text-fg tabular-nums">
+              <span className="text-fg-muted">{ar ? 'إجمالي البصمات المرصودة' : 'Total tracked fingerprints'}</span>
+              <Ltr className="font-mono font-semibold text-fg tabular-nums">
                 {patterns ? String(patterns.totalFingerprints ?? patternEntries.length) : '--'}
-              </span>
+              </Ltr>
             </div>
             {patternEntries.length > 0 ? (
-              <div className="divide-y divide-border rounded-md bg-elevated/50">
+              <div className="divide-y divide-border rounded-md border border-border overflow-x-auto">
                 {patternEntries.slice(0, 6).map((item, idx) => (
                   <div key={idx} className="px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
                     <span className="text-fg font-medium truncate">
-                      {String(item.carrier ?? item.name ?? item.pack ?? `Carrier ${idx + 1}`)}
+                      <Ltr>{String(item.carrier ?? item.name ?? item.pack ?? `Carrier ${idx + 1}`)}</Ltr>
                     </span>
-                    <span className="font-mono text-fg-muted tabular-nums shrink-0">
+                    <Ltr className="font-mono text-fg-muted tabular-nums shrink-0">
                       {String(item.count ?? item.defects ?? item.total ?? '--')} hit(s)
-                    </span>
+                    </Ltr>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-xs text-fg-dim">
-                {patterns ? 'No carrier defect patterns recorded yet in this isolate.' : 'Loading carrier defect patterns...'}
-              </p>
+              <p className="text-xs text-fg-dim">{dict.studioNoPatterns}</p>
             )}
           </div>
           {patterns ? (
-            <Disclosure label="Inspect Raw Pattern Matrix JSON">
-              <CodeBlock code={JSON.stringify(patterns, null, 2)} maxHeight="240px" />
+            <Disclosure label={ar ? 'معاينة مصفوفة الأنماط JSON' : 'Inspect Raw Pattern Matrix JSON'}>
+              <CodeBlock code={JSON.stringify(patterns, null, 2)} maxHeight="220px" />
             </Disclosure>
           ) : null}
         </Card>
 
         <Card className="xl:col-span-6">
           <CardHeader
-            title="Policy IR compiler"
-            subtitle="Compiles selected statutory packs into a canonical RFC 8785 JCS bundle hash"
+            title={dict.studioTabPolicy}
+            subtitle={
+              ar
+                ? 'ترجمة الحزم النظامية المختارة إلى تجزئة RFC 8785 JCS قياسية'
+                : 'Compiles selected policy packs into a canonical RFC 8785 JCS bundle hash'
+            }
             icon={<Code2 className="w-4 h-4" strokeWidth={1.5} />}
             action={
               <Button size="xs" variant="primary" onClick={compileIr}>
-                Compile Bundle
+                {dict.studioCompilePolicy}
               </Button>
             }
           />
-          <div className="p-5 space-y-4">
+          <div className="p-4 space-y-3.5">
             <div className="flex flex-wrap gap-2">
               {(packs.length > 0
                 ? packs.map((p) => p.id)
@@ -330,10 +414,10 @@ export function BatchAndPolicyStudio({
                     key={id}
                     type="button"
                     onClick={() => togglePack(id)}
-                    className={`ltr-pin ease-sentinel px-3 py-1.5 rounded-md text-[11px] font-mono transition-colors ${
+                    className={`ltr-pin ease-sentinel px-3 py-1.5 rounded-md text-[11px] font-mono border transition-colors ${
                       active
-                        ? 'bg-info/15 text-info border border-info/30'
-                        : 'bg-elevated text-fg-muted hover:text-fg border border-transparent'
+                        ? 'bg-info/15 text-info-ink border-info/30'
+                        : 'bg-elevated text-fg-muted hover:text-fg border-border'
                     }`}
                   >
                     {id}
@@ -343,32 +427,42 @@ export function BatchAndPolicyStudio({
             </div>
             {compileResult ? (
               <div className="flex flex-wrap items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-pass shrink-0" strokeWidth={1.6} />
+                <CheckCircle2 className="w-4 h-4 text-pass-ink shrink-0" strokeWidth={1.6} />
                 <HashChip label="bundleHash" value={String(compileResult.bundleHash ?? '')} />
               </div>
             ) : (
               <p className="text-xs text-fg-dim">
-                Select packs above and click <strong className="text-fg">Compile Bundle</strong> to compute the canonical IR snapshot hash.
+                {ar
+                  ? 'اختر الحزم ثم اضغط ترجمة السياسة IR لحساب تجزئة الحزمة القياسية.'
+                  : 'Select packs above and click Compile Policy IR to compute the canonical snapshot hash.'}
               </p>
             )}
           </div>
           {compileResult ? (
-            <Disclosure label="Inspect Compiled Policy IR JSON">
+            <Disclosure label={ar ? 'معاينة السياسة المترجمة JSON' : 'Inspect Compiled Policy IR JSON'}>
               <CodeBlock code={JSON.stringify(compileResult, null, 2)} maxHeight="220px" />
             </Disclosure>
           ) : null}
         </Card>
       </div>
 
-      {/* Inbound Email-Forward Webhook Preview */}
+      {/* Inbound Email-Forward Setup Card */}
       <Card>
         <CardHeader
-          title="Inbound email-forward ingestion"
-          subtitle="Cloudflare Email Routing forwarder signs payloads with Web Crypto HMAC-SHA256"
+          title={ar ? 'استقبال البريد الإلكتروني الوارد' : 'Inbound Email-Forward Ingestion'}
+          subtitle={
+            ar
+              ? 'موجّه Cloudflare Email Routing يوقّع الحمولات بخوارزمية HMAC-SHA256'
+              : 'Cloudflare Email Routing forwarder signs payloads with Web Crypto HMAC-SHA256'
+          }
           icon={<Mail className="w-4 h-4" strokeWidth={1.5} />}
-          action={<Badge tone="info">Idempotent message_id</Badge>}
+          action={
+            <Badge tone="info" mono>
+              <Ltr>POST /v1/ingest/email</Ltr>
+            </Badge>
+          }
         />
-        <Disclosure label="Inspect Webhook Payload & HMAC Header Contract">
+        <Disclosure label={ar ? 'معاينة عقد الحمولة وترويسة HMAC' : 'Inspect Webhook Payload & HMAC Header Contract'}>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <CodeBlock
               label="Expected webhook request"
@@ -398,13 +492,15 @@ export function BatchAndPolicyStudio({
       <Drawer
         open={replayOpen}
         onClose={() => setReplayOpen(false)}
-        title="Time-Travel Replay & Shadow Policy Diff"
-        subtitle="Zero-LLM replay against stored hash-chained run events"
+        title={ar ? 'إعادة التشغيل الزمنية ومقارنة السياسات' : 'Time-Travel Replay & Shadow Policy Diff'}
+        subtitle={ar ? 'إعادة تشغيل حتمية دون نموذج لغوي على سلسلة الأحداث' : 'Zero-LLM replay against stored hash-chained run events'}
       >
         <div className="space-y-4">
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-medium text-fg-muted mb-1">Run ID</label>
+              <label className="block text-xs font-medium text-fg-muted mb-1">
+                {ar ? 'معرّف العملية' : 'Run ID'}
+              </label>
               <input
                 type="text"
                 value={replayRunId}
@@ -415,11 +511,11 @@ export function BatchAndPolicyStudio({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-fg-muted mb-1">Target policy pack</label>
+                <label className="block text-xs font-medium text-fg-muted mb-1">{dict.packSelector}</label>
                 <select
                   value={replayTargetPack}
                   onChange={(e) => setReplayTargetPack(e.target.value as PackId)}
-                  className="w-full px-3 py-2 text-xs rounded-md bg-bg border border-border text-fg focus:border-info"
+                  className="ltr-pin w-full px-3 py-2 text-xs font-mono rounded-md bg-bg border border-border text-fg focus:border-info"
                 >
                   <option value="fmc541">fmc541</option>
                   <option value="ucp600">ucp600</option>
@@ -429,7 +525,7 @@ export function BatchAndPolicyStudio({
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-fg-muted mb-1">Replay as-of date</label>
+                <label className="block text-xs font-medium text-fg-muted mb-1">{dict.asOfDate}</label>
                 <input
                   type="text"
                   value={replayAsOf}
@@ -440,17 +536,17 @@ export function BatchAndPolicyStudio({
             </div>
             <Button variant="emerald" size="sm" onClick={runReplay}>
               <GitCompare className="w-3.5 h-3.5" strokeWidth={1.6} />
-              Execute Shadow Policy Diff
+              {dict.studioReplayRun}
             </Button>
           </div>
           {replayError ? (
-            <div className="px-3.5 py-2.5 rounded-md bg-block/10 text-block text-xs">
+            <div className="px-3.5 py-2.5 rounded-md bg-block/10 border border-block/25 text-block-ink text-xs">
               {replayError}
             </div>
           ) : null}
           {replayResult ? (
             <CodeBlock
-              label="Shadow policy diff output"
+              label={ar ? 'نتيجة مقارنة السياسة' : 'Shadow policy diff output'}
               code={JSON.stringify(replayResult, null, 2)}
               maxHeight="420px"
             />
