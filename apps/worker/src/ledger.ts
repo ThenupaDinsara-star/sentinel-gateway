@@ -34,7 +34,14 @@ export interface HumanApprovalLogResult {
 }
 
 export type ComplianceStatus = 'PASS' | 'FAIL' | 'HUMAN_REVIEW_REQUIRED';
-export type ComplianceSource = 'validate' | 'extract' | 'mcp' | 'precheck';
+export type ComplianceSource =
+  | 'validate'
+  | 'extract'
+  | 'mcp'
+  | 'precheck'
+  | 'a2a'
+  | 'agent'
+  | 'workflow';
 export type HumanApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 export type HumanApprovalDecisionAction = 'APPROVE' | 'REJECT';
 
@@ -1217,3 +1224,596 @@ export async function fetchAgentTaskRecord(
   }
 }
 
+// ---------------------------------------------------------------------------
+// v3.0.0 Recovery Power Persistence Helpers (strictly existing 14 tables)
+// ---------------------------------------------------------------------------
+
+export interface DedupeCacheHit {
+  hit: boolean;
+  table: 'ingest_events' | 'compliance_passports' | null;
+  record_id?: string;
+  sha256?: string;
+  created_at?: string;
+  status?: string;
+  cached_preview?: Record<string, unknown>;
+}
+
+/**
+ * Checks same-tenant `ingest_events` and `compliance_passports` for an existing
+ * SHA-256 content hash. Degrades honestly to `{ hit: false, table: null }` if DB is unbound/unreachable.
+ */
+export async function findDedupeByContentHash(
+  env: LedgerEnv | undefined,
+  contentSha256: string,
+  tenantId?: string | null
+): Promise<DedupeCacheHit> {
+  const bound = getBoundEnv(env);
+  const cleanHash = typeof contentSha256 === 'string' ? contentSha256.trim().toLowerCase() : '';
+  if (!bound || !/^[0-9a-f]{64}$/.test(cleanHash)) {
+    return { hit: false, table: null };
+  }
+  const cleanTenant = typeof tenantId === 'string' ? tenantId.trim().toLowerCase() : '';
+  const hasValidTenantUuid = UUID_PATTERN.test(cleanTenant);
+
+  try {
+    const ingestParams = new URLSearchParams({
+      content_sha256: `eq.${cleanHash}`,
+      select: 'id,status,sanitized_preview,created_at',
+      order: 'created_at.desc',
+      limit: '1',
+    });
+    if (hasValidTenantUuid) {
+      ingestParams.set('tenant_id', `eq.${cleanTenant}`);
+    }
+    const res = await fetch(`${bound.baseUrl}/rest/v1/ingest_events?${ingestParams.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const rows = await tryParseJson(res);
+      if (Array.isArray(rows) && rows.length > 0) {
+        const row = rows[0] as {
+          id?: string;
+          status?: string;
+          sanitized_preview?: Record<string, unknown>;
+          created_at?: string;
+        };
+        return {
+          hit: true,
+          table: 'ingest_events',
+          record_id: row.id,
+          sha256: cleanHash,
+          created_at: row.created_at,
+          status: row.status,
+          cached_preview:
+            row.sanitized_preview && typeof row.sanitized_preview === 'object'
+              ? row.sanitized_preview
+              : undefined,
+        };
+      }
+    }
+  } catch {
+    // Degrade gracefully without failing the extraction path.
+  }
+
+  try {
+    const cpParams = new URLSearchParams({
+      sha256_manifest: `eq.${cleanHash}`,
+      select: 'id,status,manifest_payload,created_at',
+      order: 'created_at.desc',
+      limit: '1',
+    });
+    if (hasValidTenantUuid) {
+      cpParams.set('tenant_id', `eq.${cleanTenant}`);
+    }
+    const res = await fetch(`${bound.baseUrl}/rest/v1/compliance_passports?${cpParams.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const rows = await tryParseJson(res);
+      if (Array.isArray(rows) && rows.length > 0) {
+        const row = rows[0] as {
+          id?: string;
+          status?: string;
+          manifest_payload?: Record<string, unknown>;
+          created_at?: string;
+        };
+        return {
+          hit: true,
+          table: 'compliance_passports',
+          record_id: row.id,
+          sha256: cleanHash,
+          created_at: row.created_at,
+          status: row.status,
+          cached_preview:
+            row.manifest_payload && typeof row.manifest_payload === 'object'
+              ? row.manifest_payload
+              : undefined,
+        };
+      }
+    }
+  } catch {
+    // Degrade gracefully.
+  }
+
+  return { hit: false, table: null };
+}
+
+/**
+ * Persists a sanitized ingest event row to `public.ingest_events`.
+ */
+export async function persistIngestEvent(
+  env: LedgerEnv | undefined,
+  params: {
+    tenantId?: string | null;
+    source: string;
+    idempotencyKey?: string | null;
+    contentSha256: string;
+    contentType: string;
+    byteLength: number;
+    injectionBlocked: boolean;
+    redactedCount: number;
+    status: string;
+    sanitizedPreview: Record<string, unknown>;
+    createdAt?: string;
+  }
+): Promise<GenericPersistResult & { id?: string }> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'ingest_events', reason: 'env_not_bound' };
+  }
+  const body = {
+    ...tenantFieldIfUuid(params.tenantId),
+    source: params.source.slice(0, 64),
+    ...(params.idempotencyKey ? { idempotency_key: params.idempotencyKey.slice(0, 200) } : {}),
+    content_sha256: params.contentSha256,
+    content_type: params.contentType.slice(0, 120),
+    byte_length: Math.max(0, Math.trunc(params.byteLength)),
+    injection_blocked: params.injectionBlocked,
+    redacted_count: Math.max(0, Math.trunc(params.redactedCount)),
+    status: params.status.slice(0, 40),
+    sanitized_preview: params.sanitizedPreview,
+    created_at: params.createdAt ?? new Date().toISOString(),
+  };
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/ingest_events`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      }),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'ingest_events',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    const parsed = await tryParseJson(res);
+    return {
+      persisted: true,
+      table: 'ingest_events',
+      http_status: res.status,
+      id: extractInsertedId(parsed),
+    };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'ingest_events',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+/**
+ * Best-effort persistence of zero-PII defect fingerprints into `public.defect_fingerprints`.
+ */
+export async function persistDefectFingerprints(
+  env: LedgerEnv | undefined,
+  items: ReadonlyArray<{
+    tenantId?: string | null;
+    fingerprintHash: string;
+    packId: string;
+    ruleId: string;
+    carrierHash?: string | null;
+    severity: string;
+    scope?: string;
+    metadata?: Record<string, unknown>;
+    timestamp?: string;
+  }>
+): Promise<GenericPersistResult> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'defect_fingerprints', reason: 'env_not_bound' };
+  }
+  if (items.length === 0) {
+    return { persisted: true, table: 'defect_fingerprints' };
+  }
+  const nowIso = new Date().toISOString();
+  const rows = items.slice(0, 50).map((it) => ({
+    ...tenantFieldIfUuid(it.tenantId),
+    fingerprint_hash: it.fingerprintHash,
+    pack_id: it.packId,
+    rule_id: it.ruleId,
+    carrier_hash: it.carrierHash ?? null,
+    severity: it.severity,
+    occurrence_count: 1,
+    scope: it.scope ?? 'persisted-tenant',
+    metadata: it.metadata ?? {},
+    first_seen_at: it.timestamp ?? nowIso,
+    last_seen_at: it.timestamp ?? nowIso,
+    created_at: it.timestamp ?? nowIso,
+  }));
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/defect_fingerprints`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      }),
+      body: JSON.stringify(rows),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'defect_fingerprints',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    return { persisted: true, table: 'defect_fingerprints', http_status: res.status };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'defect_fingerprints',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+export interface CompliancePassportCaseRow {
+  id: string;
+  tenant_id: string | null;
+  invoice_number: string;
+  doc_type: string;
+  status: ComplianceStatus;
+  penalty_exposure_aed: number;
+  cpu_ms: number;
+  source: ComplianceSource;
+  sha256_manifest: string;
+  manifest_payload: Record<string, unknown>;
+  created_at: string;
+}
+
+const CASE_SELECT_COLS =
+  'id,tenant_id,invoice_number,doc_type,status,penalty_exposure_aed,cpu_ms,source,sha256_manifest,manifest_payload,created_at';
+
+/**
+ * Inserts a typed recovery case into `public.compliance_passports`.
+ * Strictly enforces: `penalty_exposure_aed` is 0 for non-AED currencies (NEVER stores USD in AED column).
+ */
+export async function persistCaseRecord(
+  env: LedgerEnv | undefined,
+  params: {
+    rowUuid?: string;
+    tenantId?: string | null;
+    invoiceNumber: string;
+    docType: string;
+    status: ComplianceStatus;
+    source: ComplianceSource;
+    currency: string;
+    exposureAmount: number;
+    cpuMs: number;
+    sha256Manifest: string;
+    manifestPayload: Record<string, unknown>;
+    createdAt?: string;
+  }
+): Promise<LedgerPersistResult> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'compliance_passports', reason: 'env_not_bound' };
+  }
+  const currencyUpper = (params.currency || 'USD').toUpperCase();
+  const safeExposure = Number.isFinite(params.exposureAmount) && params.exposureAmount > 0
+    ? Math.round(params.exposureAmount * 100) / 100
+    : 0;
+  // NEVER store USD inside penalty_exposure_aed!
+  const penaltyExposureAed = currencyUpper === 'AED' ? safeExposure : 0;
+
+  const body: Record<string, unknown> = {
+    ...(params.rowUuid && UUID_PATTERN.test(params.rowUuid) ? { id: params.rowUuid.toLowerCase() } : {}),
+    ...tenantFieldIfUuid(params.tenantId),
+    invoice_number: params.invoiceNumber,
+    doc_type: params.docType,
+    status: params.status,
+    source: params.source,
+    penalty_exposure_aed: penaltyExposureAed,
+    cpu_ms: params.cpuMs,
+    sha256_manifest: params.sha256Manifest,
+    manifest_payload: {
+      ...params.manifestPayload,
+      currency: currencyUpper,
+      exposure_amount: safeExposure,
+    },
+    created_at: params.createdAt ?? new Date().toISOString(),
+  };
+
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/compliance_passports`, {
+      method: 'POST',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      }),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'compliance_passports',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    const parsed = await tryParseJson(res);
+    return {
+      persisted: true,
+      table: 'compliance_passports',
+      http_status: res.status,
+      id: extractInsertedId(parsed),
+    };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'compliance_passports',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+/**
+ * Lists recent rows from `public.compliance_passports` for the Cases Portfolio API.
+ */
+export async function listCaseRowsFromSupabase(
+  env: LedgerEnv | undefined,
+  options: { tenantId?: string | null; limit?: number } = {}
+): Promise<{
+  ok: boolean;
+  persisted: boolean;
+  rows: CompliancePassportCaseRow[];
+  reason?: LedgerReason;
+  error?: string;
+}> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { ok: true, persisted: false, rows: [], reason: 'env_not_bound' };
+  }
+  const params = new URLSearchParams({
+    select: CASE_SELECT_COLS,
+    order: 'created_at.desc',
+    limit: String(Math.min(200, Math.max(1, Math.trunc(options.limit ?? 200)))),
+  });
+  const tenantRaw = options.tenantId?.trim();
+  if (tenantRaw && SAFE_ID_PATTERN.test(tenantRaw)) {
+    params.set('tenant_id', `eq.${tenantRaw}`);
+  }
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/compliance_passports?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        persisted: false,
+        rows: [],
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    const parsed = await tryParseJson(res);
+    const rows = Array.isArray(parsed) ? (parsed as CompliancePassportCaseRow[]) : [];
+    return { ok: true, persisted: true, rows };
+  } catch (err) {
+    return {
+      ok: false,
+      persisted: false,
+      rows: [],
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+/**
+ * Fetches a single case row from `public.compliance_passports` by row UUID,
+ * `manifest_payload->>case_id`, or `manifest_payload->>runId`.
+ */
+export async function fetchCaseRowById(
+  env: LedgerEnv | undefined,
+  caseId: string
+): Promise<CompliancePassportCaseRow | null> {
+  const bound = getBoundEnv(env);
+  const trimmed = typeof caseId === 'string' ? caseId.trim() : '';
+  if (!bound || !trimmed || !SAFE_ID_PATTERN.test(trimmed)) return null;
+
+  const queries: Array<URLSearchParams> = [];
+  if (UUID_PATTERN.test(trimmed)) {
+    queries.push(
+      new URLSearchParams({
+        id: `eq.${trimmed.toLowerCase()}`,
+        select: CASE_SELECT_COLS,
+        limit: '1',
+      })
+    );
+  }
+  queries.push(
+    new URLSearchParams({
+      'manifest_payload->>case_id': `eq.${trimmed}`,
+      select: CASE_SELECT_COLS,
+      order: 'created_at.desc',
+      limit: '1',
+    })
+  );
+  queries.push(
+    new URLSearchParams({
+      'manifest_payload->>runId': `eq.${trimmed}`,
+      select: CASE_SELECT_COLS,
+      order: 'created_at.desc',
+      limit: '1',
+    })
+  );
+
+  for (const params of queries) {
+    try {
+      const res = await fetch(`${bound.baseUrl}/rest/v1/compliance_passports?${params.toString()}`, {
+        method: 'GET',
+        headers: buildSupabaseHeaders(bound.apiKey),
+        signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+      });
+      if (!res.ok) continue;
+      const rows = await tryParseJson(res);
+      if (Array.isArray(rows) && rows.length > 0) {
+        return rows[0] as CompliancePassportCaseRow;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Updates `manifest_payload` on an existing `public.compliance_passports` row by UUID.
+ */
+export async function patchCaseManifestInSupabase(
+  env: LedgerEnv | undefined,
+  rowUuid: string,
+  manifestPayload: Record<string, unknown>
+): Promise<LedgerPersistResult> {
+  const bound = getBoundEnv(env);
+  if (!bound) {
+    return { persisted: false, table: 'compliance_passports', reason: 'env_not_bound' };
+  }
+  if (!UUID_PATTERN.test(rowUuid)) {
+    return {
+      persisted: false,
+      table: 'compliance_passports',
+      reason: 'invalid_decision',
+      error: 'Row id must be a valid UUID',
+    };
+  }
+  const params = new URLSearchParams({
+    id: `eq.${rowUuid.toLowerCase()}`,
+  });
+  try {
+    const res = await fetch(`${bound.baseUrl}/rest/v1/compliance_passports?${params.toString()}`, {
+      method: 'PATCH',
+      headers: buildSupabaseHeaders(bound.apiKey, {
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation',
+      }),
+      body: JSON.stringify({ manifest_payload: manifestPayload }),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      return {
+        persisted: false,
+        table: 'compliance_passports',
+        http_status: res.status,
+        reason: 'http_error',
+        error: await readSafeHttpError(res, bound.apiKey),
+      };
+    }
+    return {
+      persisted: true,
+      table: 'compliance_passports',
+      http_status: res.status,
+      id: rowUuid.toLowerCase(),
+    };
+  } catch (err) {
+    return {
+      persisted: false,
+      table: 'compliance_passports',
+      reason: 'network_error',
+      error: sanitizeErrorMessage(err instanceof Error ? err.message : String(err), bound.apiKey),
+    };
+  }
+}
+
+/**
+ * Fetches hash-chained events from `public.run_events` for a run handle.
+ */
+export async function fetchRunEventsByRunId(
+  env: LedgerEnv | undefined,
+  runId: string
+): Promise<Array<Record<string, unknown>>> {
+  const bound = getBoundEnv(env);
+  const trimmed = typeof runId === 'string' ? runId.trim() : '';
+  if (!bound || !trimmed || !SAFE_ID_PATTERN.test(trimmed)) return [];
+  try {
+    const runUuid = await toStorageUuid(trimmed);
+    const params = new URLSearchParams({
+      run_id: `eq.${runUuid}`,
+      select: 'seq,stage,payload_sha256,prev_hash,event_hash,policy_version,created_at',
+      order: 'seq.asc',
+      limit: '100',
+    });
+    const res = await fetch(`${bound.baseUrl}/rest/v1/run_events?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) return [];
+    const parsed = await tryParseJson(res);
+    return Array.isArray(parsed) ? (parsed as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetches linked `public.human_approvals` records by manifest hash.
+ */
+export async function fetchApprovalsByManifestHash(
+  env: LedgerEnv | undefined,
+  sha256Manifest: string
+): Promise<Array<Record<string, unknown>>> {
+  const bound = getBoundEnv(env);
+  const cleanHash = typeof sha256Manifest === 'string' ? sha256Manifest.trim().toLowerCase() : '';
+  if (!bound || !/^[0-9a-f]{64}$/.test(cleanHash)) return [];
+  try {
+    const params = new URLSearchParams({
+      sha256_manifest: `eq.${cleanHash}`,
+      select: 'id,status,min_confidence,threshold,reason,decision_note,decided_by,decided_at,created_at',
+      order: 'created_at.desc',
+      limit: '20',
+    });
+    const res = await fetch(`${bound.baseUrl}/rest/v1/human_approvals?${params.toString()}`, {
+      method: 'GET',
+      headers: buildSupabaseHeaders(bound.apiKey),
+      signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
+    });
+    if (!res.ok) return [];
+    const parsed = await tryParseJson(res);
+    return Array.isArray(parsed) ? (parsed as Array<Record<string, unknown>>) : [];
+  } catch {
+    return [];
+  }
+}

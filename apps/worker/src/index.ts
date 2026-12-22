@@ -2,7 +2,11 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
 import { evaluateRegulatoryContext } from '../../../packages/core/src/regulatory';
-import { parseExtractInput, executeExtraction } from './extract';
+import {
+  parseExtractInput,
+  executeExtraction,
+  computeExtractContentHash,
+} from './extract';
 import { createClearingRouter } from './clearing';
 import { createAgentRouter } from './agent/orchestrator';
 import { createMcpRouter } from './mcp';
@@ -22,9 +26,11 @@ import { ClearingWorkflow, ClearingWorkflowSpec } from './workflow';
 import {
   buildSupabaseHeaders,
   decideHumanApproval,
+  findDedupeByContentHash,
   listHumanApprovals,
   logHumanApproval,
   persistComplianceManifest,
+  persistIngestEvent,
   type ComplianceSource,
   type HumanApprovalLogResult,
   type HumanApprovalStatus,
@@ -489,7 +495,7 @@ app.use(
   '*',
   cors({
     origin: '*',
-    allowMethods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
     allowHeaders: [
       'Content-Type',
       'Authorization',
@@ -501,6 +507,9 @@ app.use(
       'X-Request-Id',
       'X-Tenant-Id',
       'X-API-Key',
+      'X-Sentinel-API-Key',
+      'X-Ingest-Signature',
+      'X-Sentinel-Signature',
       'Stripe-Signature',
       'Payment-Signature',
     ],
@@ -525,7 +534,11 @@ app.use('*', async (c, next) => {
   await next();
   timing.mark('total', performance.now() - t0);
   c.header('X-Request-Id', reqId);
-  c.header('Server-Timing', timing.toHeader());
+  const existingTiming = c.res.headers.get('Server-Timing');
+  c.header(
+    'Server-Timing',
+    existingTiming ? `${existingTiming}, ${timing.toHeader()}` : timing.toHeader()
+  );
   const routeCsp = c.res.headers.get('Content-Security-Policy');
   applySecurityHeaders(c, routeCsp ? { 'Content-Security-Policy': routeCsp } : undefined);
 });
@@ -715,10 +728,52 @@ async function handleValidate(c: AppContext) {
 app.post('/v1/validate', handleValidate);
 app.post('/api/v1/precheck', handleValidate);
 
-// 2b. Multimodal Gemini 6-Tuple Extraction Endpoint
+// 2b. Multimodal Gemini 6-Tuple Extraction Endpoint (+ Fast Path, Dedupe Cache, Optional SSE)
+function formatExtractServerTiming(stageMs: {
+  firewall: number;
+  dedupe_check: number;
+  fast_path: number;
+  llm_extract: number;
+  normalize: number;
+}): string {
+  return [
+    `firewall;dur=${stageMs.firewall.toFixed(3)}`,
+    `dedupe_check;dur=${stageMs.dedupe_check.toFixed(3)}`,
+    `fast_path;dur=${stageMs.fast_path.toFixed(3)}`,
+    `llm_extract;dur=${stageMs.llm_extract.toFixed(3)}`,
+    `normalize;dur=${stageMs.normalize.toFixed(3)}`,
+  ].join(', ');
+}
+
+function encodeSseFrame(event: string, data: unknown): Uint8Array {
+  return new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+const extractDedupeCache = new Map<string, { sha256: string; created_at: string; status: string; extraction_mode: string }>();
+const MAX_EXTRACT_DEDUPE_CACHE = 256;
+
+function hasLiveExecutionCtx(c: Context<{ Bindings: Env; Variables: AppVariables }>): boolean {
+  try {
+    return Boolean(c.executionCtx && typeof c.executionCtx.waitUntil === 'function');
+  } catch {
+    return false;
+  }
+}
+
 app.post('/v1/extract', async (c) => {
   c.header('X-Sentinel-Firewall', 'active');
   c.header('X-Sentinel-Spec', SENTINEL_SPEC);
+
+  const wantsStream =
+    c.req.query('stream') === '1' ||
+    c.req.query('stream') === 'true' ||
+    (c.req.header('accept') ?? '').toLowerCase().includes('text/event-stream');
+  const wantsRemoteDedupe =
+    c.req.query('dedupe') === '1' ||
+    c.req.query('dedupe') === 'true' ||
+    c.req.header('x-sentinel-dedupe') === '1' ||
+    wantsStream ||
+    hasLiveExecutionCtx(c);
 
   const parsed = await parseExtractInput(c.req.raw);
   if (!parsed.ok) {
@@ -726,61 +781,211 @@ app.post('/v1/extract', async (c) => {
     return c.json(parsed, parsed.status as 400);
   }
 
-  const extracted = await executeExtraction(parsed.input, c.env);
-  if (!extracted.ok) {
-    c.header('X-Sentinel-Injection-Blocked', 'false');
-    return c.json(extracted, extracted.status as 400 | 429 | 502 | 503);
+  const tenant_id = resolveTenantId(parsed.input.tenantId);
+
+  const runExtractFlow = async (emit?: (event: string, data: unknown) => void) => {
+    const contentSha256 = await computeExtractContentHash(parsed.input);
+    const dedupeKey = `${tenant_id}:${contentSha256}`;
+    const dedupeStart = performance.now();
+    const l1Hit = extractDedupeCache.get(dedupeKey);
+    const dedupeHit = l1Hit
+      ? {
+          hit: true,
+          table: 'ingest_events' as const,
+          sha256: contentSha256,
+          created_at: l1Hit.created_at,
+          status: l1Hit.status,
+        }
+      : wantsRemoteDedupe
+        ? await findDedupeByContentHash(
+            c.env,
+            contentSha256,
+            tenant_id === 'default' ? null : tenant_id
+          )
+        : { hit: false, table: null };
+    const dedupeCheckMs = Number(Math.max(0, performance.now() - dedupeStart).toFixed(3));
+    emit?.('firewall', { stage: 'firewall', status: 'queued', content_sha256: contentSha256 });
+    emit?.('dedupe_check', {
+      stage: 'dedupe_check',
+      hit: dedupeHit.hit,
+      table: dedupeHit.table,
+      duration_ms: dedupeCheckMs,
+    });
+
+    const extracted = await executeExtraction(parsed.input, c.env, { dedupeCheckMs });
+    if (!extracted.ok) {
+      return { ok: false as const, error: extracted };
+    }
+
+    const p = extracted;
+    emit?.('fast_path', {
+      stage: 'fast_path',
+      used: p.extraction_mode === 'deterministic_fast_path',
+      parsed_format: p.parsed_format ?? null,
+      duration_ms: p.stage_ms.fast_path,
+    });
+    emit?.('llm_extract', {
+      stage: 'llm_extract',
+      model_used: p.model_used,
+      fallback_triggered: p.fallback_triggered,
+      fallback_reason: p.fallback_reason,
+      primary_http_status: p.primary_http_status,
+      duration_ms: p.stage_ms.llm_extract,
+    });
+    emit?.('normalize', {
+      stage: 'normalize',
+      tuples_count: p.extracted_tuples.length,
+      min_confidence: p.min_confidence,
+      duration_ms: p.stage_ms.normalize,
+    });
+
+    const regulatory = buildDocRegulatoryContext(
+      (p.document_redacted as Record<string, unknown> | undefined) ?? undefined,
+      undefined,
+      Array.isArray(p.breaches) ? p.breaches.length : 0
+    );
+
+    const timestamp = p.manifest?.timestamp ?? new Date().toISOString();
+    const human_approval_logged = p.kill_switch_triggered
+      ? await logHumanApproval(c.env, {
+          tenant_id,
+          invoice_number: p.manifest.invoice_number ?? '',
+          doc_type: p.manifest.doc_type ?? 'UNKNOWN',
+          min_confidence: p.min_confidence,
+          threshold: KILL_SWITCH_THRESHOLD,
+          sha256_manifest: p.sha256_manifest,
+          injection_blocked: p.firewall.injection_blocked,
+          redacted_count: p.firewall.redacted_count,
+          redacted_payload: p.redacted_payload,
+          reason:
+            p.reason ??
+            `Extraction confidence (${p.min_confidence}) is below ${KILL_SWITCH_THRESHOLD} safety threshold.`,
+          status: 'PENDING',
+          created_at: timestamp,
+        })
+      : null;
+
+    const ledger = await persistComplianceManifest(c.env, {
+      tenant_id,
+      sha256_manifest: p.sha256_manifest,
+      invoice_number: p.manifest.invoice_number ?? '',
+      doc_type: p.manifest.doc_type ?? 'PINT_AE_INVOICE',
+      status: p.status,
+      penalty_exposure_aed: p.penalty_exposure_aed,
+      cpu_ms: p.cpu_ms,
+      source: 'extract',
+      manifest_payload: {
+        ...(p.manifest as unknown as Record<string, unknown>),
+        extraction_mode: p.extraction_mode,
+        content_sha256: contentSha256,
+        dedupe_hit: dedupeHit.hit,
+      },
+      created_at: timestamp,
+    });
+
+    // Update bounded L1 dedupe cache for sub-millisecond repeated submissions.
+    if (extractDedupeCache.size >= MAX_EXTRACT_DEDUPE_CACHE) {
+      const oldest = extractDedupeCache.keys().next().value;
+      if (oldest !== undefined) extractDedupeCache.delete(oldest);
+    }
+    extractDedupeCache.set(dedupeKey, {
+      sha256: contentSha256,
+      created_at: timestamp,
+      status: p.status,
+      extraction_mode: p.extraction_mode,
+    });
+
+    // Record sanitized ingest lineage best-effort on live Workers / explicit dedupe requests.
+    if (wantsRemoteDedupe) {
+      const rawByteLen = parsed.input.rawText
+        ? new TextEncoder().encode(parsed.input.rawText).byteLength
+        : parsed.input.byteLength ?? 0;
+      await persistIngestEvent(c.env, {
+        tenantId: tenant_id === 'default' ? null : tenant_id,
+        source: 'extract',
+        contentSha256,
+        contentType: parsed.input.mimeType ?? 'text/plain',
+        byteLength: rawByteLen,
+        injectionBlocked: p.firewall.injection_blocked,
+        redactedCount: p.firewall.redacted_count,
+        status: p.status === 'HUMAN_REVIEW_REQUIRED' ? 'REVIEW_REQUIRED' : 'ACCEPTED',
+        sanitizedPreview: {
+          invoice_number: p.manifest.invoice_number ?? '',
+          extraction_mode: p.extraction_mode,
+          model_used: p.model_used,
+          fallback_triggered: p.fallback_triggered,
+          fallback_reason: p.fallback_reason,
+          dedupe_hit: dedupeHit.hit,
+        },
+        createdAt: timestamp,
+      });
+    }
+
+    const responsePayload = {
+      ...p,
+      content_sha256: contentSha256,
+      dedupe_cache: {
+        hit: dedupeHit.hit,
+        table: dedupeHit.table,
+        ...(dedupeHit.record_id ? { record_id: dedupeHit.record_id } : {}),
+        ...(dedupeHit.created_at ? { created_at: dedupeHit.created_at } : {}),
+        sha256: contentSha256,
+      },
+      penalty_risk: regulatory.penalty_risk,
+      mandate_scope: regulatory.mandate_scope,
+      ledger,
+      human_approval_logged,
+    };
+
+    return { ok: true as const, payload: responsePayload, stageMs: p.stage_ms, injectionBlocked: p.firewall.injection_blocked };
+  };
+
+  if (wantsStream) {
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          const outcome = await runExtractFlow((event, data) => {
+            controller.enqueue(encodeSseFrame(event, data));
+          });
+          if (!outcome.ok) {
+            controller.enqueue(encodeSseFrame('error', outcome.error));
+          } else {
+            controller.enqueue(encodeSseFrame('complete', outcome.payload));
+          }
+        } catch (err) {
+          controller.enqueue(
+            encodeSseFrame('error', {
+              ok: false,
+              error: err instanceof Error ? err.message : 'Stream extraction error',
+            })
+          );
+        } finally {
+          controller.close();
+        }
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Sentinel-Firewall': 'active',
+        'X-Sentinel-Spec': SENTINEL_SPEC,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
   }
 
-  const p = extracted;
-  const tenant_id = resolveTenantId(parsed.input.tenantId);
-  const regulatory = buildDocRegulatoryContext(
-    (p.document_redacted as Record<string, unknown> | undefined) ?? undefined,
-    undefined,
-    Array.isArray(p.breaches) ? p.breaches.length : 0
-  );
-  c.header('X-Sentinel-Injection-Blocked', p.firewall.injection_blocked ? 'true' : 'false');
+  const outcome = await runExtractFlow();
+  if (!outcome.ok) {
+    c.header('X-Sentinel-Injection-Blocked', 'false');
+    return c.json(outcome.error, outcome.error.status as 400 | 429 | 502 | 503);
+  }
 
-  const timestamp = p.manifest?.timestamp ?? new Date().toISOString();
-  const human_approval_logged = p.kill_switch_triggered
-    ? await logHumanApproval(c.env, {
-        tenant_id,
-        invoice_number: p.manifest.invoice_number ?? '',
-        doc_type: p.manifest.doc_type ?? 'UNKNOWN',
-        min_confidence: p.min_confidence,
-        threshold: KILL_SWITCH_THRESHOLD,
-        sha256_manifest: p.sha256_manifest,
-        injection_blocked: p.firewall.injection_blocked,
-        redacted_count: p.firewall.redacted_count,
-        redacted_payload: p.redacted_payload,
-        reason:
-          p.reason ??
-          `Extraction confidence (${p.min_confidence}) is below ${KILL_SWITCH_THRESHOLD} safety threshold.`,
-        status: 'PENDING',
-        created_at: timestamp,
-      })
-    : null;
-
-  const ledger = await persistComplianceManifest(c.env, {
-    tenant_id,
-    sha256_manifest: p.sha256_manifest,
-    invoice_number: p.manifest.invoice_number ?? '',
-    doc_type: p.manifest.doc_type ?? 'PINT_AE_INVOICE',
-    status: p.status,
-    penalty_exposure_aed: p.penalty_exposure_aed,
-    cpu_ms: p.cpu_ms,
-    source: 'extract',
-    manifest_payload: p.manifest as unknown as Record<string, unknown>,
-    created_at: timestamp,
-  });
-
-  return c.json({
-    ...p,
-    penalty_risk: regulatory.penalty_risk,
-    mandate_scope: regulatory.mandate_scope,
-    ledger,
-    human_approval_logged,
-  });
+  c.header('X-Sentinel-Injection-Blocked', outcome.injectionBlocked ? 'true' : 'false');
+  c.header('Server-Timing', formatExtractServerTiming(outcome.stageMs));
+  return c.json(outcome.payload);
 });
 
 // 2c. Human-in-the-Loop Approval Queue Endpoints

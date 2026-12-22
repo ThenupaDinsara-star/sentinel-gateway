@@ -122,6 +122,31 @@ export type ParseExtractResult =
   | { ok: true; input: ParsedExtractInput }
   | ExtractErrorPayload;
 
+export type ExtractionMode =
+  | 'deterministic_fast_path'
+  | 'dedupe_cache'
+  | 'gemini_primary'
+  | 'gemini_fallback'
+  | 'fail_closed';
+
+export type FallbackReason =
+  | 'timeout'
+  | 'http_503'
+  | 'http_429'
+  | 'http_404'
+  | 'http_500'
+  | 'http_5xx'
+  | 'network_error'
+  | 'malformed_json';
+
+export interface ExtractStageMs {
+  firewall: number;
+  dedupe_check: number;
+  fast_path: number;
+  llm_extract: number;
+  normalize: number;
+}
+
 export interface ExtractSuccessPayload {
   ok: true;
   status: 'PASS' | 'FAIL' | 'HUMAN_REVIEW_REQUIRED';
@@ -140,10 +165,18 @@ export interface ExtractSuccessPayload {
   btae02_flags?: string[];
   sha256_manifest: string;
   manifest: ManifestRecord;
+  extraction_mode: ExtractionMode;
   model_used: string;
+  model: string;
   attempt_count: number;
   fallback_triggered: boolean;
+  fallback: boolean;
+  fallback_reason: FallbackReason | null;
+  primary_http_status: number | null;
+  primary_latency_ms: number;
   upstream_latency_ms: number;
+  stage_ms: ExtractStageMs;
+  parsed_format?: 'json' | 'csv' | 'xml' | 'key_value';
   thinking_level: ThinkingLevel;
   zdr_mode: true;
   upstream_error?: UpstreamErrorInfo;
@@ -164,6 +197,8 @@ export interface ExtractDeps {
   fallbackTimeoutMs?: number;
   totalBudgetMs?: number;
   retryDelayMs?: number;
+  disableFastPath?: boolean;
+  dedupeCheckMs?: number;
 }
 
 export const EXTRACTION_SYSTEM_INSTRUCTION = [
@@ -1064,13 +1099,502 @@ async function callInteractionsApi(
   }
 }
 
+function roundMs(value: number): number {
+  return Number(Math.max(0, Number.isFinite(value) ? value : 0).toFixed(3));
+}
+
+function classifyFallbackReason(failure: UpstreamFailure | null): FallbackReason | null {
+  if (!failure) return null;
+  if (failure.kind === 'timeout') return 'timeout';
+  if (failure.kind === 'network') return 'network_error';
+  if (failure.kind === 'invalid_json') return 'malformed_json';
+  if (failure.status === 503) return 'http_503';
+  if (failure.status === 429) return 'http_429';
+  if (failure.status === 404) return 'http_404';
+  if (failure.status === 500) return 'http_500';
+  if (failure.status >= 500) return 'http_5xx';
+  return 'http_5xx';
+}
+
+/**
+ * Computes a deterministic SHA-256 content hash over the extraction input for dedupe cache checks.
+ */
+export async function computeExtractContentHash(input: ParsedExtractInput): Promise<string> {
+  const parts: string[] = [
+    `docType:${input.docType ?? ''}`,
+    `mime:${input.mimeType ?? 'text/plain'}`,
+    `text:${input.rawText ?? ''}`,
+    `b64len:${input.base64 ? input.base64.length : 0}`,
+  ];
+  if (input.base64) {
+    // Include head + tail slices plus full length to keep hashing bounded for large PDFs.
+    const head = input.base64.slice(0, 2048);
+    const tail = input.base64.length > 2048 ? input.base64.slice(-2048) : '';
+    parts.push(`b64:${head}:${tail}`);
+  }
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(parts.join('\n'))
+  );
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
+function parseNumericAmount(raw: unknown): number | undefined {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw
+    .replace(/^(?:USD|AED|EUR|GBP|SAR|QAR|\$|€|£)\s*/i, '')
+    .replace(/\s*(?:USD|AED|EUR|GBP|SAR|QAR)$/i, '')
+    .replace(/,/g, '')
+    .trim();
+  if (!cleaned || !/^-?\d+(?:\.\d+)?$/.test(cleaned)) return undefined;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : undefined;
+}
+
+function detectCurrencyFromRaw(raw: string): string | undefined {
+  const match = raw.match(/\b(AED|USD|EUR|GBP|SAR|QAR)\b/i);
+  if (match) return match[1].toUpperCase();
+  if (raw.includes('$')) return 'USD';
+  if (raw.includes('€')) return 'EUR';
+  if (raw.includes('£')) return 'GBP';
+  return undefined;
+}
+
+function parseIsoDateCandidate(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  const iso = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  return iso ? iso[1] : undefined;
+}
+
+function makeFastPathTuple(
+  field_name: string,
+  value: string | number | boolean | null,
+  source_quote: string,
+  rowIndex: number
+): ExtractedSixTuple {
+  const y0 = Math.min(920, 40 + rowIndex * 55);
+  const y1 = Math.min(980, y0 + 38);
+  return {
+    field_name,
+    value,
+    page: 1,
+    bbox: [y0, 40, y1, 900],
+    confidence: 0.99,
+    source_quote: source_quote.slice(0, 240),
+  };
+}
+
+function buildTradeDocFromKvMap(
+  map: Record<string, string>,
+  hintDocType?: DocType
+): { document: TradeDocument; matchedFields: Array<{ field: string; value: string | number | boolean; quote: string }>; rawStructured: Record<string, unknown> } | null {
+  const pick = (...keys: string[]): { key: string; value: string } | null => {
+    for (const key of keys) {
+      const val = map[key];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        return { key, value: val.trim() };
+      }
+    }
+    return null;
+  };
+
+  const invRef = pick('invoicenumber', 'invoice_number', 'invoiceno', 'invoice_no', 'invoice', 'invno', 'id');
+  const issueDateEntry = pick('issuedate', 'issue_date', 'invoicedate', 'invoice_date', 'date');
+  const dueDateEntry = pick('duedate', 'due_date', 'paymentduedate');
+  const lastChargeEntry = pick('lastchargedate', 'last_charge_date', 'lastchargede');
+  const bolEntry = pick('bol', 'bolnumber', 'bol_number', 'billoflading', 'bill_of_lading', 'bl', 'blnumber');
+  const containerEntry = pick('container', 'containernumber', 'container_number', 'cntr', 'equipment');
+  const scacEntry = pick('scac', 'scaccode', 'scac_code');
+  const carrierEntry = pick('carrier', 'carriername', 'carrier_name', 'issuer', 'issuername', 'issuer_name');
+  const sellerEntry = pick('seller', 'sellername', 'seller_name', 'supplier', 'suppliername', 'vendor');
+  const sellerTrnEntry = pick('sellertrn', 'sellertrn15', 'seller_trn', 'seller_trn15', 'trn', 'taxid', 'vatnumber');
+  const buyerEntry = pick('buyer', 'buyername', 'buyer_name', 'customer', 'customername', 'billedparty', 'billed_party_name');
+  const buyerTrnEntry = pick('buyertrn', 'buyertrn15', 'buyer_trn', 'buyer_trn15');
+  const podEntry = pick('pod', 'portofdischarge', 'port_of_discharge', 'dischargeport');
+  const polEntry = pick('pol', 'portofloading', 'port_of_loading', 'loadingport');
+  const freeTimeEndEntry = pick('freetimeend', 'free_time_end', 'lastfreeday', 'lfd');
+  const disputeContactEntry = pick('disputecontact', 'dispute_contact', 'disputeemail', 'dispute_email');
+  const currencyEntry = pick('currency', 'currencycode', 'documentcurrencycode', 'curr');
+  const typeCodeEntry = pick('typecode', 'type_code', 'invoicetypecode');
+  const netEntry = pick('nettotal', 'net_total', 'subtotal', 'taxexclusiveamount', 'taxableamount');
+  const vatEntry = pick('vattotal', 'vat_total', 'taxamount', 'vat', 'tax');
+  const grossEntry = pick('grosstotal', 'gross_total', 'totaldue', 'total_due', 'totalamountdue', 'total_amount_due', 'total', 'amountdue', 'taxinclusiveamount', 'amount');
+  const hsEntry = pick('hscode', 'hs_code');
+  const originEntry = pick('origincountry', 'origin_country', 'origincountryiso2');
+
+  const grossAmount = grossEntry ? parseNumericAmount(grossEntry.value) : undefined;
+  const netAmount = netEntry ? parseNumericAmount(netEntry.value) : undefined;
+  const vatAmount = vatEntry ? parseNumericAmount(vatEntry.value) : undefined;
+  const inferredCurrency =
+    (currencyEntry?.value ? currencyEntry.value.toUpperCase().slice(0, 3) : undefined) ??
+    (grossEntry ? detectCurrencyFromRaw(grossEntry.value) : undefined) ??
+    (netEntry ? detectCurrencyFromRaw(netEntry.value) : undefined) ??
+    (bolEntry || containerEntry ? 'USD' : 'AED');
+
+  const matchedFields: Array<{ field: string; value: string | number | boolean; quote: string }> = [];
+  const push = (field: string, val: string | number | boolean, rawKey: string, rawVal: string) => {
+    matchedFields.push({ field, value: val, quote: `${rawKey}: ${rawVal}` });
+  };
+
+  if (invRef) push('invoiceNumber', invRef.value, invRef.key, invRef.value);
+  if (issueDateEntry) push('issueDate', parseIsoDateCandidate(issueDateEntry.value) ?? issueDateEntry.value, issueDateEntry.key, issueDateEntry.value);
+  if (dueDateEntry) push('dueDate', parseIsoDateCandidate(dueDateEntry.value) ?? dueDateEntry.value, dueDateEntry.key, dueDateEntry.value);
+  if (lastChargeEntry) push('lastChargeDate', parseIsoDateCandidate(lastChargeEntry.value) ?? lastChargeEntry.value, lastChargeEntry.key, lastChargeEntry.value);
+  if (bolEntry) push('bolNumber', bolEntry.value, bolEntry.key, bolEntry.value);
+  if (containerEntry) push('containerNumber', containerEntry.value.toUpperCase(), containerEntry.key, containerEntry.value);
+  if (scacEntry) push('scac', scacEntry.value.toUpperCase(), scacEntry.key, scacEntry.value);
+  if (carrierEntry) push('carrierName', carrierEntry.value, carrierEntry.key, carrierEntry.value);
+  if (sellerEntry) push('sellerName', sellerEntry.value, sellerEntry.key, sellerEntry.value);
+  if (sellerTrnEntry) push('sellerTrn15', sellerTrnEntry.value.replace(/[\s-]+/g, ''), sellerTrnEntry.key, sellerTrnEntry.value);
+  if (buyerEntry) push('buyerName', buyerEntry.value, buyerEntry.key, buyerEntry.value);
+  if (buyerTrnEntry) push('buyerTrn15', buyerTrnEntry.value.replace(/[\s-]+/g, ''), buyerTrnEntry.key, buyerTrnEntry.value);
+  if (podEntry) push('portOfDischarge', podEntry.value, podEntry.key, podEntry.value);
+  if (polEntry) push('portOfLoading', polEntry.value, polEntry.key, polEntry.value);
+  if (freeTimeEndEntry) push('freeTimeEnd', parseIsoDateCandidate(freeTimeEndEntry.value) ?? freeTimeEndEntry.value, freeTimeEndEntry.key, freeTimeEndEntry.value);
+  if (disputeContactEntry) push('disputeContact', disputeContactEntry.value, disputeContactEntry.key, disputeContactEntry.value);
+  if (currencyEntry) push('currency', inferredCurrency, currencyEntry.key, currencyEntry.value);
+  if (netAmount !== undefined) push('netTotal', netAmount, netEntry!.key, netEntry!.value);
+  if (vatAmount !== undefined) push('vatTotal', vatAmount, vatEntry!.key, vatEntry!.value);
+  if (grossAmount !== undefined) push('grossTotal', grossAmount, grossEntry!.key, grossEntry!.value);
+  if (hsEntry) push('hsCode', hsEntry.value, hsEntry.key, hsEntry.value);
+  if (originEntry) push('originCountryIso2', originEntry.value.toUpperCase().slice(0, 2), originEntry.key, originEntry.value);
+
+  // Completeness gate: must have an invoice identifier, a monetary amount, and >= 4 structured fields.
+  const hasAmount = grossAmount !== undefined || netAmount !== undefined;
+  if (!invRef || !hasAmount || matchedFields.length < 4) {
+    return null;
+  }
+
+  const finalGross = grossAmount ?? (netAmount !== undefined ? netAmount + (vatAmount ?? 0) : 0);
+  const finalVat = vatAmount ?? 0;
+  const finalNet = netAmount ?? Math.max(0, Number((finalGross - finalVat).toFixed(2)));
+  const inferredDocType: DocType =
+    hintDocType ?? (hsEntry || originEntry ? 'NAIC_MPCI' : 'PINT_AE_INVOICE');
+
+  const sellerName = sellerEntry?.value ?? carrierEntry?.value ?? '';
+  const lineRate = finalNet > 0 ? finalNet : finalGross;
+  const lines: TradeDocument['lines'] = lineRate > 0
+    ? [
+        {
+          description: bolEntry ? `Ocean Freight / D&D (${bolEntry.value})` : 'Invoice Line Item',
+          quantity: 1,
+          unitPrice: lineRate,
+          lineTotal: lineRate,
+          vatRate: finalNet > 0 && finalVat > 0 ? Number(((finalVat / finalNet) * 100).toFixed(2)) : 0,
+          vatCategory: finalVat > 0 ? 'S' : 'Z',
+        },
+      ]
+    : [];
+
+  const document: TradeDocument = {
+    docType: inferredDocType,
+    invoiceNumber: invRef.value,
+    issueDate: parseIsoDateCandidate(issueDateEntry?.value) ?? '',
+    ...(dueDateEntry ? { dueDate: parseIsoDateCandidate(dueDateEntry.value) ?? dueDateEntry.value } : {}),
+    typeCode: typeCodeEntry?.value ?? '380',
+    currency: inferredCurrency,
+    sellerName,
+    sellerTrn15: sellerTrnEntry ? sellerTrnEntry.value.replace(/[\s-]+/g, '') : '',
+    buyerName: buyerEntry?.value ?? '',
+    ...(buyerTrnEntry ? { buyerTrn15: buyerTrnEntry.value.replace(/[\s-]+/g, '') } : {}),
+    lines,
+    netTotal: finalNet,
+    vatTotal: finalVat,
+    grossTotal: finalGross,
+    ...(hsEntry || originEntry
+      ? {
+          mpci: {
+            ...(hsEntry ? { hsCode: hsEntry.value } : {}),
+            ...(originEntry ? { originCountryIso2: originEntry.value.toUpperCase().slice(0, 2) } : {}),
+            declaredCustomsValue: finalGross,
+          },
+        }
+      : {}),
+  };
+
+  const rawStructured: Record<string, unknown> = {
+    invoice_number: invRef.value,
+    ...(issueDateEntry ? { invoice_date: parseIsoDateCandidate(issueDateEntry.value) ?? issueDateEntry.value } : {}),
+    ...(dueDateEntry ? { due_date: parseIsoDateCandidate(dueDateEntry.value) ?? dueDateEntry.value } : {}),
+    ...(lastChargeEntry ? { last_charge_date: parseIsoDateCandidate(lastChargeEntry.value) ?? lastChargeEntry.value } : {}),
+    ...(bolEntry ? { bol_number: bolEntry.value } : {}),
+    ...(containerEntry ? { container_number: containerEntry.value.toUpperCase() } : {}),
+    ...(scacEntry ? { scac_code: scacEntry.value.toUpperCase() } : {}),
+    ...(carrierEntry ? { issuer_name: carrierEntry.value } : {}),
+    ...(buyerEntry ? { billed_party_name: buyerEntry.value } : {}),
+    ...(podEntry ? { port_of_discharge: podEntry.value } : {}),
+    ...(polEntry ? { port_of_loading: polEntry.value } : {}),
+    ...(freeTimeEndEntry ? { free_time_end: parseIsoDateCandidate(freeTimeEndEntry.value) ?? freeTimeEndEntry.value } : {}),
+    ...(disputeContactEntry ? { dispute_contact: disputeContactEntry.value } : {}),
+    currency: inferredCurrency,
+    total_amount_due: finalGross,
+  };
+
+  return { document, matchedFields, rawStructured };
+}
+
+function normalizeKvKey(rawKey: string): string {
+  return rawKey.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+}
+
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      out.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  out.push(current.trim());
+  return out;
+}
+
+function extractXmlTag(xml: string, localTag: string): string | null {
+  const re = new RegExp(`<(?:[A-Za-z0-9_-]+:)?${localTag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_-]+:)?${localTag}>`, 'i');
+  const match = xml.match(re);
+  if (!match) return null;
+  const val = match[1].replace(/<[^>]+>/g, '').trim();
+  return val.length > 0 ? val : null;
+}
+
+function extractXmlNestedTag(xml: string, parentTag: string, childTag: string): string | null {
+  const parentRe = new RegExp(`<(?:[A-Za-z0-9_-]+:)?${parentTag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[A-Za-z0-9_-]+:)?${parentTag}>`, 'i');
+  const parentMatch = xml.match(parentRe);
+  if (!parentMatch) return null;
+  return extractXmlTag(parentMatch[1], childTag);
+}
+
+interface FastPathMatch {
+  format: 'json' | 'csv' | 'xml' | 'key_value';
+  document: TradeDocument;
+  extracted_tuples: ExtractedSixTuple[];
+  rawStructured: Record<string, unknown>;
+}
+
+/**
+ * Pure TypeScript zero-LLM deterministic fast-path parser for structured text inputs:
+ * JSON trade documents, CSV invoice rows, UBL/XML invoice snippets, and clean `key: value` bills.
+ */
+export function tryDeterministicFastPathExtract(
+  rawText: string,
+  hintDocType?: DocType
+): FastPathMatch | null {
+  const trimmed = rawText.trim();
+  if (!trimmed || trimmed.length > 512_000) return null;
+
+  // 1. JSON trade document fast path (PINT AE / FMC 541 / UCP 600 / 3-Way Match / NAIC MPCI).
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const rec = parsed as Record<string, unknown>;
+        const target =
+          rec.document && typeof rec.document === 'object' && !Array.isArray(rec.document)
+            ? (rec.document as Record<string, unknown>)
+            : rec.invoice && typeof rec.invoice === 'object' && !Array.isArray(rec.invoice)
+              ? (rec.invoice as Record<string, unknown>)
+              : rec;
+
+        // Direct PINT AE / UCP 600 / NAIC MPCI object check.
+        const directInv =
+          typeof target.invoiceNumber === 'string' && target.invoiceNumber.trim().length > 0
+            ? target.invoiceNumber.trim()
+            : typeof target.invoice_number === 'string' && target.invoice_number.trim().length > 0
+              ? target.invoice_number.trim()
+              : null;
+
+        const hasPintShape =
+          Boolean(directInv) &&
+          (typeof target.netTotal === 'number' ||
+            typeof target.grossTotal === 'number' ||
+            typeof target.total_amount_due === 'number' ||
+            typeof target.sellerTrn15 === 'string' ||
+            Array.isArray(target.lines) ||
+            typeof target.bol_number === 'string' ||
+            typeof target.container_number === 'string');
+
+        const hasUcpPacketShape =
+          target.mt700 !== undefined && typeof target.mt700 === 'object';
+        const hasThreeWayShape =
+          target.purchase_order !== undefined && target.invoice !== undefined;
+        const hasMpciShape =
+          target.mpci !== undefined && typeof target.mpci === 'object';
+
+        if (hasPintShape || hasUcpPacketShape || hasThreeWayShape || hasMpciShape) {
+          const kv: Record<string, string> = {};
+          for (const [k, v] of Object.entries(target)) {
+            if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+              kv[normalizeKvKey(k)] = String(v);
+            }
+          }
+          // Preserve direct PINT AE document verbatim when already shaped as TradeDocument.
+          if (typeof target.invoiceNumber === 'string' && Array.isArray(target.lines)) {
+            const doc = normalizeExtractedDocument(target, hintDocType);
+            if (doc) {
+              const tuples: ExtractedSixTuple[] = [];
+              let idx = 0;
+              const addT = (name: string, val: string | number | boolean | null) => {
+                if (val !== undefined && val !== '') {
+                  tuples.push(makeFastPathTuple(name, val, `${name}: ${String(val)}`, idx++));
+                }
+              };
+              addT('invoiceNumber', doc.invoiceNumber);
+              addT('issueDate', doc.issueDate);
+              if (doc.dueDate) addT('dueDate', doc.dueDate);
+              addT('currency', doc.currency);
+              if (doc.sellerName) addT('sellerName', doc.sellerName);
+              if (doc.sellerTrn15) addT('sellerTrn15', doc.sellerTrn15);
+              if (doc.buyerName) addT('buyerName', doc.buyerName);
+              addT('netTotal', doc.netTotal);
+              addT('vatTotal', doc.vatTotal);
+              addT('grossTotal', doc.grossTotal);
+              if (tuples.length >= 4) {
+                return { format: 'json', document: doc, extracted_tuples: tuples, rawStructured: target };
+              }
+            }
+          }
+          const built = buildTradeDocFromKvMap(kv, hintDocType);
+          if (built) {
+            return {
+              format: 'json',
+              document: built.document,
+              extracted_tuples: built.matchedFields.map((f, idx) =>
+                makeFastPathTuple(f.field, f.value, f.quote, idx)
+              ),
+              rawStructured: { ...target, ...built.rawStructured },
+            };
+          }
+        }
+      }
+    } catch {
+      // Not valid JSON — continue to other deterministic formats.
+    }
+  }
+
+  // 2. Clean XML / UBL 2.1 invoice snippet fast path.
+  if (trimmed.startsWith('<') && (trimmed.includes('cbc:ID') || trimmed.includes('<ID>') || trimmed.includes('TaxInclusiveAmount'))) {
+    const kv: Record<string, string> = {};
+    const set = (key: string, val: string | null) => {
+      if (val) kv[key] = val;
+    };
+    set('invoicenumber', extractXmlTag(trimmed, 'ID'));
+    set('issuedate', extractXmlTag(trimmed, 'IssueDate'));
+    set('duedate', extractXmlTag(trimmed, 'DueDate'));
+    set('typecode', extractXmlTag(trimmed, 'InvoiceTypeCode'));
+    set('currency', extractXmlTag(trimmed, 'DocumentCurrencyCode'));
+    set('nettotal', extractXmlTag(trimmed, 'TaxExclusiveAmount'));
+    set('grosstotal', extractXmlTag(trimmed, 'TaxInclusiveAmount') ?? extractXmlTag(trimmed, 'PayableAmount'));
+    set('vattotal', extractXmlTag(trimmed, 'TaxAmount'));
+    set('sellertrn15', extractXmlNestedTag(trimmed, 'AccountingSupplierParty', 'CompanyID') ?? extractXmlNestedTag(trimmed, 'PartyTaxScheme', 'CompanyID'));
+    set('sellername', extractXmlNestedTag(trimmed, 'AccountingSupplierParty', 'Name'));
+    set('buyername', extractXmlNestedTag(trimmed, 'AccountingCustomerParty', 'Name'));
+    set('buyertrn15', extractXmlNestedTag(trimmed, 'AccountingCustomerParty', 'CompanyID'));
+
+    const built = buildTradeDocFromKvMap(kv, hintDocType);
+    if (built) {
+      return {
+        format: 'xml',
+        document: built.document,
+        extracted_tuples: built.matchedFields.map((f, idx) =>
+          makeFastPathTuple(f.field, f.value, f.quote, idx)
+        ),
+        rawStructured: built.rawStructured,
+      };
+    }
+  }
+
+  // 3. CSV invoice row fast path (header + at least one data row).
+  const lines = trimmed
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  if (lines.length >= 2 && lines[0].includes(',') && lines[1].includes(',')) {
+    const headers = parseCsvLine(lines[0]);
+    const values = parseCsvLine(lines[1]);
+    if (headers.length >= 4 && values.length >= 4) {
+      const kv: Record<string, string> = {};
+      const count = Math.min(headers.length, values.length);
+      for (let i = 0; i < count; i++) {
+        const k = normalizeKvKey(headers[i]);
+        if (k && values[i] !== undefined && values[i].length > 0) {
+          kv[k] = values[i];
+        }
+      }
+      const built = buildTradeDocFromKvMap(kv, hintDocType);
+      if (built) {
+        return {
+          format: 'csv',
+          document: built.document,
+          extracted_tuples: built.matchedFields.map((f, idx) =>
+            makeFastPathTuple(f.field, f.value, f.quote, idx)
+          ),
+          rawStructured: built.rawStructured,
+        };
+      }
+    }
+  }
+
+  // 4. Clean `key: value` plain-text carrier bill / tax invoice fast path.
+  if (lines.length >= 4) {
+    const kv: Record<string, string> = {};
+    let kvLineCount = 0;
+    for (const line of lines) {
+      const match = line.match(/^([A-Za-z][A-Za-z0-9\s/_#-]{1,40})\s*:\s*(.+)$/);
+      if (match) {
+        kvLineCount++;
+        const k = normalizeKvKey(match[1]);
+        const v = match[2].trim();
+        if (k && v) kv[k] = v;
+      }
+    }
+    if (kvLineCount >= 4) {
+      const built = buildTradeDocFromKvMap(kv, hintDocType);
+      if (built) {
+        return {
+          format: 'key_value',
+          document: built.document,
+          extracted_tuples: built.matchedFields.map((f, idx) =>
+            makeFastPathTuple(f.field, f.value, f.quote, idx)
+          ),
+          rawStructured: built.rawStructured,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
 async function buildFailClosedUpstreamResponse(params: {
   input: ParsedExtractInput;
   upstreamError: UpstreamErrorInfo;
   modelUsed: string;
   attemptCount: number;
   fallbackTriggered: boolean;
+  fallbackReason: FallbackReason | null;
+  primaryHttpStatus: number | null;
+  primaryLatencyMs: number;
   upstreamLatencyMs: number;
+  stageMs: ExtractStageMs;
   thinkingLevel: ThinkingLevel;
   timestamp: string;
   startMs: number;
@@ -1082,13 +1606,18 @@ async function buildFailClosedUpstreamResponse(params: {
     modelUsed,
     attemptCount,
     fallbackTriggered,
+    fallbackReason,
+    primaryHttpStatus,
+    primaryLatencyMs,
     upstreamLatencyMs,
+    stageMs,
     thinkingLevel,
     timestamp,
     startMs,
     getNowMs,
   } = params;
 
+  const fwStart = getNowMs();
   const firewallInput: Record<string, unknown> = {
     extracted_tuples: [],
     upstream_error_code: upstreamError.code,
@@ -1102,6 +1631,7 @@ async function buildFailClosedUpstreamResponse(params: {
 
   const firewall = runEdgeFirewall(firewallInput);
   const redactedRecord = (firewall.redacted_payload ?? {}) as Record<string, unknown>;
+  const firewallMs = roundMs(getNowMs() - fwStart);
   const placeholderDoc: TradeDocument = {
     docType: input.docType ?? 'PINT_AE_INVOICE',
     invoiceNumber: '',
@@ -1122,7 +1652,7 @@ async function buildFailClosedUpstreamResponse(params: {
     'HUMAN_REVIEW_REQUIRED',
     timestamp
   );
-  const cpu_ms = Number(Math.max(0, getNowMs() - startMs).toFixed(3));
+  const cpu_ms = roundMs(getNowMs() - startMs);
 
   return {
     ok: true,
@@ -1142,10 +1672,17 @@ async function buildFailClosedUpstreamResponse(params: {
     ubl_xml: null,
     sha256_manifest: manifest.hash,
     manifest,
+    extraction_mode: 'fail_closed',
     model_used: modelUsed,
+    model: modelUsed,
     attempt_count: attemptCount,
     fallback_triggered: fallbackTriggered,
+    fallback: fallbackTriggered,
+    fallback_reason: fallbackReason,
+    primary_http_status: primaryHttpStatus,
+    primary_latency_ms: primaryLatencyMs,
     upstream_latency_ms: upstreamLatencyMs,
+    stage_ms: { ...stageMs, firewall: firewallMs },
     thinking_level: thinkingLevel,
     zdr_mode: true,
     upstream_error: upstreamError,
@@ -1157,7 +1694,8 @@ async function buildFailClosedUpstreamResponse(params: {
 }
 
 /**
- * Executes stateless Gemini Interactions extraction, Edge Security Firewall redaction,
+ * Executes zero-LLM deterministic fast-path parsing (for structured text/JSON/CSV/XML/key:value),
+ * or stateless Gemini Interactions extraction, Edge Security Firewall redaction,
  * strict C < 0.88 fail-closed kill-switch gating, deterministic MOD_01-MOD_13 compliance,
  * and SHA-256 audit manifest generation.
  */
@@ -1168,6 +1706,87 @@ export async function executeExtraction(
 ): Promise<ExecuteExtractionResult> {
   const getNowMs = deps.nowMs ?? (() => performance.now());
   const startMs = getNowMs();
+  const now = deps.now ?? (() => new Date().toISOString());
+
+  const stageMs: ExtractStageMs = {
+    firewall: 0,
+    dedupe_check: roundMs(deps.dedupeCheckMs ?? 0),
+    fast_path: 0,
+    llm_extract: 0,
+    normalize: 0,
+  };
+
+  // Zero-LLM Deterministic Fast Path for structured text/JSON inputs (never skips binary PDF/image).
+  if (!deps.disableFastPath && !input.base64 && input.rawText) {
+    const fpStart = getNowMs();
+    const fastMatch = tryDeterministicFastPathExtract(input.rawText, input.docType);
+    stageMs.fast_path = roundMs(getNowMs() - fpStart);
+
+    if (fastMatch) {
+      const fwStart = getNowMs();
+      const firewall = runEdgeFirewall({
+        document: fastMatch.document,
+        extracted_tuples: fastMatch.extracted_tuples,
+        rawText: input.rawText,
+      });
+      stageMs.firewall = roundMs(getNowMs() - fwStart);
+
+      const normStart = getNowMs();
+      const normalized = normalizeExtractedTuples(fastMatch.extracted_tuples);
+      stageMs.normalize = roundMs(getNowMs() - normStart);
+
+      const redactedRecord = (firewall.redacted_payload ?? {}) as Record<string, unknown>;
+      const document_redacted = redactedRecord.document ?? null;
+      const tenant_id = input.tenantId ?? 'default';
+      const timestamp = now();
+      const compliance = evaluateCompliance(fastMatch.document);
+      const manifest = await createSha256Manifest(
+        fastMatch.document,
+        compliance.status,
+        timestamp
+      );
+      const cpu_ms = roundMs(getNowMs() - startMs);
+
+      return {
+        ok: true,
+        status: compliance.status,
+        kill_switch_triggered: false,
+        threshold: KILL_SWITCH_THRESHOLD,
+        min_confidence: normalized.min_confidence,
+        extracted_tuples: normalized.extracted_tuples,
+        bounding_boxes_6tuple: normalized.bounding_boxes_6tuple,
+        document_redacted,
+        firewall,
+        redacted_payload: firewall.redacted_payload,
+        breaches: compliance.breaches,
+        module_trace: compliance.module_trace,
+        penalty_exposure_aed: compliance.penalty_exposure_aed,
+        ubl_xml: compliance.ubl_xml,
+        ...(compliance.btae02_flags ? { btae02_flags: compliance.btae02_flags } : {}),
+        sha256_manifest: manifest.hash,
+        manifest,
+        extraction_mode: 'deterministic_fast_path',
+        model_used: 'deterministic-parser-v3',
+        model: 'deterministic-parser-v3',
+        attempt_count: 0,
+        fallback_triggered: false,
+        fallback: false,
+        fallback_reason: null,
+        primary_http_status: null,
+        primary_latency_ms: 0,
+        upstream_latency_ms: 0,
+        stage_ms: stageMs,
+        parsed_format: fastMatch.format,
+        thinking_level: 'minimal',
+        zdr_mode: true,
+        cpu_ms,
+        spec: SENTINEL_SPEC,
+        tenant_id,
+        malformed_tuple_count: normalized.malformed_tuple_count,
+      };
+    }
+  }
+
   const apiKey = env?.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
@@ -1178,7 +1797,6 @@ export async function executeExtraction(
   const fallbackModel = env.GEMINI_FALLBACK_MODEL?.trim() || DEFAULT_GEMINI_FALLBACK_MODEL;
   const endpoint = resolveInteractionsEndpoint(env.GEMINI_API_BASE);
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
-  const now = deps.now ?? (() => new Date().toISOString());
   const inputParts = buildInteractionsInput(input);
 
   const primaryTimeoutMs = Math.max(
@@ -1211,11 +1829,14 @@ export async function executeExtraction(
 
   const upstreamStartMs = getNowMs();
   const getRemainingMs = () => Math.max(0, totalBudgetMs - (getNowMs() - upstreamStartMs));
-  const getUpstreamLatencyMs = () => Number(Math.max(0, getNowMs() - upstreamStartMs).toFixed(3));
+  const getUpstreamLatencyMs = () => roundMs(getNowMs() - upstreamStartMs);
 
   let modelUsed = primaryModel;
   let attemptCount = 0;
   let fallbackTriggered = false;
+  let fallbackReason: FallbackReason | null = null;
+  let primaryHttpStatus: number | null = null;
+  let primaryLatencyMs = 0;
   let thinkingLevel: ThinkingLevel = 'minimal';
   let escalatedThinking = false;
   let retryAfter: string | undefined;
@@ -1223,6 +1844,7 @@ export async function executeExtraction(
 
   const initialRemaining = getRemainingMs();
   if (initialRemaining < MIN_ATTEMPT_BUDGET_MS) {
+    stageMs.llm_extract = getUpstreamLatencyMs();
     return buildFailClosedUpstreamResponse({
       input,
       upstreamError: {
@@ -1232,7 +1854,11 @@ export async function executeExtraction(
       modelUsed,
       attemptCount,
       fallbackTriggered,
-      upstreamLatencyMs: getUpstreamLatencyMs(),
+      fallbackReason: 'timeout',
+      primaryHttpStatus,
+      primaryLatencyMs,
+      upstreamLatencyMs: stageMs.llm_extract,
+      stageMs,
       thinkingLevel,
       timestamp: now(),
       startMs,
@@ -1242,6 +1868,7 @@ export async function executeExtraction(
 
   // Attempt 1: primary model with thinking_level='minimal' and bounded timeout clamped to remaining budget.
   attemptCount = 1;
+  const primaryStartMs = getNowMs();
   let upstream = await callInteractionsApi(
     endpoint,
     apiKey,
@@ -1251,35 +1878,65 @@ export async function executeExtraction(
     Math.min(primaryTimeoutMs, initialRemaining),
     thinkingLevel
   );
-  if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
-    retryAfter = upstream.retryAfter;
+  primaryLatencyMs = roundMs(getNowMs() - primaryStartMs);
+  if (!upstream.ok) {
+    if (upstream.kind === 'http') {
+      primaryHttpStatus = upstream.status;
+      if (upstream.retryAfter) retryAfter = upstream.retryAfter;
+    }
+    fallbackReason = classifyFallbackReason(upstream);
+  } else {
+    primaryHttpStatus = 200;
   }
 
-  // Attempt 2 (optional): 1 transient retry on primary for HTTP 429 or 503 only.
+  // Attempt 2 (optional): 1 transient retry on primary for HTTP 429 or 503 only,
+  // guarded so a slow primary retry cannot starve the fallback model budget.
   if (!upstream.ok && shouldRetryPrimary(upstream)) {
     const remainingBeforeSleep = getRemainingMs();
-    if (remainingBeforeSleep >= MIN_ATTEMPT_BUDGET_MS) {
+    const canRetryWithoutStarvingFallback =
+      fallbackModel === primaryModel ||
+      remainingBeforeSleep >= fallbackTimeoutMs + MIN_ATTEMPT_BUDGET_MS * 2 ||
+      totalBudgetMs <= fallbackTimeoutMs + MIN_ATTEMPT_BUDGET_MS;
+
+    if (remainingBeforeSleep >= MIN_ATTEMPT_BUDGET_MS && canRetryWithoutStarvingFallback) {
       const delayMs = computeRetryDelayMs(deps.retryDelayMs, remainingBeforeSleep);
       await sleepMs(delayMs);
       const remainingForRetry = getRemainingMs();
+      const reservedForFallback =
+        fallbackModel !== primaryModel && remainingForRetry > fallbackTimeoutMs + MIN_ATTEMPT_BUDGET_MS
+          ? fallbackTimeoutMs
+          : 0;
+      const retryCap = Math.min(
+        primaryTimeoutMs,
+        Math.max(MIN_ATTEMPT_BUDGET_MS, remainingForRetry - reservedForFallback)
+      );
       if (remainingForRetry >= MIN_ATTEMPT_BUDGET_MS) {
         attemptCount++;
+        const retryStartMs = getNowMs();
         upstream = await callInteractionsApi(
           endpoint,
           apiKey,
           primaryModel,
           inputParts,
           fetchImpl,
-          Math.min(primaryTimeoutMs, remainingForRetry),
+          retryCap,
           thinkingLevel
         );
-        if (!upstream.ok && upstream.kind === 'http' && upstream.retryAfter) {
-          retryAfter = upstream.retryAfter;
+        primaryLatencyMs = roundMs(primaryLatencyMs + (getNowMs() - retryStartMs));
+        if (!upstream.ok) {
+          if (upstream.kind === 'http') {
+            primaryHttpStatus = upstream.status;
+            if (upstream.retryAfter) retryAfter = upstream.retryAfter;
+          }
+          fallbackReason = classifyFallbackReason(upstream);
+        } else {
+          primaryHttpStatus = 200;
+          fallbackReason = null;
         }
       } else {
         budgetExhausted = true;
       }
-    } else {
+    } else if (remainingBeforeSleep < MIN_ATTEMPT_BUDGET_MS) {
       budgetExhausted = true;
     }
   }
@@ -1345,6 +2002,7 @@ export async function executeExtraction(
   }
 
   const upstreamLatencyMs = getUpstreamLatencyMs();
+  stageMs.llm_extract = upstreamLatencyMs;
   const timestamp = now();
 
   if (!upstream.ok) {
@@ -1383,7 +2041,11 @@ export async function executeExtraction(
       modelUsed,
       attemptCount,
       fallbackTriggered,
+      fallbackReason: fallbackReason ?? classifyFallbackReason(upstream),
+      primaryHttpStatus,
+      primaryLatencyMs,
       upstreamLatencyMs,
+      stageMs,
       thinkingLevel,
       timestamp,
       startMs,
@@ -1401,7 +2063,11 @@ export async function executeExtraction(
       modelUsed,
       attemptCount,
       fallbackTriggered,
+      fallbackReason: fallbackReason ?? 'malformed_json',
+      primaryHttpStatus,
+      primaryLatencyMs,
       upstreamLatencyMs,
+      stageMs,
       thinkingLevel,
       timestamp,
       startMs,
@@ -1412,14 +2078,17 @@ export async function executeExtraction(
   const parsedModelValue = validated.value;
   const extractedDocument = validated.extractedDocument;
 
+  const normStartMs = getNowMs();
   const {
     extracted_tuples,
     bounding_boxes_6tuple,
     min_confidence,
     malformed_tuple_count,
   } = normalizeExtractedTuples(parsedModelValue.extracted_tuples);
+  stageMs.normalize = roundMs(getNowMs() - normStartMs);
 
   // Inspect raw text, extracted document, and source quotes without mutating extractedDocument for compliance.
+  const fwStartMs = getNowMs();
   const firewallInput: Record<string, unknown> = {
     document: extractedDocument,
     extracted_tuples,
@@ -1428,9 +2097,12 @@ export async function executeExtraction(
     firewallInput.rawText = input.rawText;
   }
   const firewall = runEdgeFirewall(firewallInput);
+  stageMs.firewall = roundMs(getNowMs() - fwStartMs);
   const redactedRecord = (firewall.redacted_payload ?? {}) as Record<string, unknown>;
   const document_redacted = redactedRecord.document ?? null;
   const tenant_id = input.tenantId ?? 'default';
+
+  const extractionMode: ExtractionMode = fallbackTriggered ? 'gemini_fallback' : 'gemini_primary';
 
   // Strict fail-closed human kill-switch (C < 0.88).
   if (min_confidence < KILL_SWITCH_THRESHOLD) {
@@ -1439,7 +2111,7 @@ export async function executeExtraction(
       'HUMAN_REVIEW_REQUIRED',
       timestamp
     );
-    const cpu_ms = Number(Math.max(0, getNowMs() - startMs).toFixed(3));
+    const cpu_ms = roundMs(getNowMs() - startMs);
     return {
       ok: true,
       status: 'HUMAN_REVIEW_REQUIRED',
@@ -1463,10 +2135,17 @@ export async function executeExtraction(
       ubl_xml: null,
       sha256_manifest: manifest.hash,
       manifest,
+      extraction_mode: 'fail_closed',
       model_used: modelUsed,
+      model: modelUsed,
       attempt_count: attemptCount,
       fallback_triggered: fallbackTriggered,
+      fallback: fallbackTriggered,
+      fallback_reason: fallbackTriggered ? fallbackReason : null,
+      primary_http_status: primaryHttpStatus,
+      primary_latency_ms: primaryLatencyMs,
       upstream_latency_ms: upstreamLatencyMs,
+      stage_ms: stageMs,
       thinking_level: thinkingLevel,
       zdr_mode: true,
       cpu_ms,
@@ -1483,7 +2162,7 @@ export async function executeExtraction(
     compliance.status,
     timestamp
   );
-  const cpu_ms = Number(Math.max(0, getNowMs() - startMs).toFixed(3));
+  const cpu_ms = roundMs(getNowMs() - startMs);
 
   return {
     ok: true,
@@ -1503,10 +2182,17 @@ export async function executeExtraction(
     ...(compliance.btae02_flags ? { btae02_flags: compliance.btae02_flags } : {}),
     sha256_manifest: manifest.hash,
     manifest,
+    extraction_mode: extractionMode,
     model_used: modelUsed,
+    model: modelUsed,
     attempt_count: attemptCount,
     fallback_triggered: fallbackTriggered,
+    fallback: fallbackTriggered,
+    fallback_reason: fallbackTriggered ? fallbackReason : null,
+    primary_http_status: primaryHttpStatus,
+    primary_latency_ms: primaryLatencyMs,
     upstream_latency_ms: upstreamLatencyMs,
+    stage_ms: stageMs,
     thinking_level: thinkingLevel,
     zdr_mode: true,
     cpu_ms,

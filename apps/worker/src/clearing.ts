@@ -61,21 +61,59 @@ import {
   type MerkleCheckpoint,
 } from '../../../packages/core/src/transparencyLog';
 import {
+  computeFmc541Deadlines,
+} from '../../../packages/core/src/referenceValidators';
+import {
+  authenticateRequest,
+  TenantApiKeyStore,
+} from './auth';
+import {
+  reconcileDocumentBundle,
+} from './bundles';
+import {
+  getCaseDetail,
+  listCasesWithRollups,
+  loadCaseById,
+  saveCase,
+  serializeCaseSummary,
+  transitionCaseStatus,
+  type CaseSource,
+  type CaseWorkflowStatus,
+} from './cases';
+import {
   runCounterVerification,
   type CounterVerifyResult,
 } from './counterVerify';
-import type { ExtractedSixTuple, ExtractorEnv } from './extract';
+import {
+  DISPUTE_PAGE_CSP,
+  buildDisputePacketJson,
+  renderDeadlineIcs,
+  renderDisputePacketEml,
+  renderDisputePacketHtml,
+  type CaseDisputeData,
+  type CaseFindingSummary,
+} from './dispute';
+import {
+  computeExtractContentHash,
+  executeExtraction,
+  tryDeterministicFastPathExtract,
+  type ExtractedSixTuple,
+  type ExtractorEnv,
+} from './extract';
 import {
   buildSupabaseHeaders,
   fetchClearingRunSnapshotById,
   fetchClearingRunSnapshotByShareToken,
   fetchLatestTransparencyCheckpoint,
   persistClearingRunSnapshot,
+  persistDefectFingerprints,
+  persistIngestEvent,
   persistRunEvents,
   persistTransparencyCheckpoint,
   toStorageUuid,
   type LedgerEnv,
 } from './ledger';
+import { triggerTenantWebhooks } from './webhooks';
 
 export const CLEARING_DISCLAIMER =
   'Automated invoice verification, cryptographic archiving, and factual draft generation only — NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.' as const;
@@ -978,7 +1016,7 @@ function buildOpenApiSpec(baseUrl?: string) {
     openapi: '3.1.0',
     info: {
       title: 'Sentinel Gateway API',
-      version: '2.0.0-final',
+      version: '3.0.0-final',
       description: CLEARING_DISCLAIMER,
     },
     servers: [{ url: serverUrl }],
@@ -986,7 +1024,17 @@ function buildOpenApiSpec(baseUrl?: string) {
       '/health': { get: { summary: 'Gateway health check', responses: jsonOk } },
       '/v1/validate': { post: { summary: 'Deterministic PINT AE / UCP 600 validation', responses: jsonOk } },
       '/api/v1/precheck': { post: { summary: 'PINT AE precheck alias', responses: jsonOk } },
-      '/v1/extract': { post: { summary: 'Multimodal Gemini extraction with 6-tuple grounding & C < 0.88 kill-switch', responses: jsonOk } },
+      '/v1/extract': { post: { summary: 'Zero-LLM fast-path + multimodal Gemini extraction with 6-tuple grounding, dedupe cache & optional SSE', responses: jsonOk } },
+      '/v1/bundles/audit': { post: { summary: 'Multi-document bundle cross-check & reconciliation (1-5 documents)', responses: jsonOk } },
+      '/v1/cases': {
+        get: { summary: 'List saved recovery cases with separate USD/AED rollups', responses: jsonOk },
+        post: { summary: 'Save a new recovery case to compliance_passports', responses: jsonOk },
+      },
+      '/v1/cases/{id}': { get: { summary: 'Cross-isolate case detail with linked run_events & approvals', responses: jsonOk } },
+      '/v1/cases/{id}/status': { patch: { summary: 'Transition case workflow status with webhook notification', responses: jsonOk } },
+      '/v1/cases/{id}/dispute-packet': { post: { summary: 'Generate 0-LLM dispute dossier (JSON, HTML, or RFC 5322 .eml with X-Unsent: 1)', responses: jsonOk } },
+      '/v1/cases/{id}/deadline.ics': { get: { summary: 'RFC 5545 VCALENDAR reminder for § 541.8 dispute deadline', responses: jsonOk } },
+      '/v1/ingest/inbound': { post: { summary: 'HMAC-SHA256 or tenant API key signed inbound auto-audit pipeline', responses: jsonOk } },
       '/v1/approvals': { get: { summary: 'List HITL human approvals', responses: jsonOk } },
       '/v1/approvals/{id}/decide': { post: { summary: 'Approve or reject a PENDING HITL review', responses: jsonOk } },
       '/v1/scan/fmc541': { post: { summary: 'FMC 46 CFR Part 541 invoice scan (teaser or full)', responses: jsonOk } },
@@ -1167,13 +1215,13 @@ function renderShareableProofHtml(run: StoredRun): string {
 <title>${safeTitle}</title>
 <style>
   :root {
-    --canvas: #07090D;
-    --surface: #0D1117;
-    --elevated: #131A24;
-    --hairline: rgba(255,255,255,0.065);
-    --hairline-strong: rgba(255,255,255,0.14);
-    --ink: #F1F5F9;
-    --muted: #94A3B8;
+    --canvas: #0B0D11;
+    --surface: #12151C;
+    --elevated: #171B24;
+    --hairline: rgba(255,255,255,0.08);
+    --hairline-strong: rgba(255,255,255,0.16);
+    --ink: #F4F5F7;
+    --muted: #A6AEBC;
     --emerald: #10B981;
     --emerald-bg: rgba(16,185,129,0.12);
     --emerald-border: rgba(16,185,129,0.32);
@@ -1188,7 +1236,7 @@ function renderShareableProofHtml(run: StoredRun): string {
   }
   @media (prefers-color-scheme: light) {
     :root {
-      --canvas: #F8FAFC;
+      --canvas: #F5F6F8;
       --surface: #FFFFFF;
       --elevated: #F1F5F9;
       --hairline: rgba(15,23,42,0.10);
@@ -1612,7 +1660,7 @@ function renderShareableProofHtml(run: StoredRun): string {
         <path d="M9 12l2 2 4-4"></path>
       </svg>
       <span class="brand-name">Sentinel Gateway</span>
-      <span class="version-pill">v2.1</span>
+      <span class="version-pill">v3.0</span>
     </div>
     <span class="ref-line" dir="ltr">RUN ${safeRunId}</span>
   </header>
@@ -1732,7 +1780,14 @@ function respondWithShareableProof(c: ClearingContext, run: StoredRun) {
  * Creates the Hono sub-router mounting all v2.0.0 Clearing, Proof, Transparency,
  * Batch, Replay, Billing/Unlock, Email Ingest, SLA, Audit, and OpenAPI routes.
  */
-export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables: ClearingAppVariables }> {
+export interface ClearingRouterOptions {
+  apiKeyStore?: TenantApiKeyStore;
+}
+
+export function createClearingRouter(
+  options: ClearingRouterOptions = {}
+): Hono<{ Bindings: ClearingEnv; Variables: ClearingAppVariables }> {
+  const apiKeyStore = options.apiKeyStore ?? new TenantApiKeyStore();
   const router = new Hono<{ Bindings: ClearingEnv; Variables: ClearingAppVariables }>();
 
   // 1. Scan & Clear endpoints (teaser vs full unlock gating)
@@ -2659,6 +2714,811 @@ export function createClearingRouter(): Hono<{ Bindings: ClearingEnv; Variables:
         offset,
         has_more: offset + limit < filtered.length,
       },
+      disclaimer: CLEARING_DISCLAIMER,
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // v3.0.0 Recovery Power Routes
+  // -------------------------------------------------------------------------
+
+  async function resolveCaseDisputeData(
+    c: ClearingContext,
+    id: string,
+    tenantId: string | null
+  ): Promise<CaseDisputeData | null> {
+    const saved = await loadCaseById(c.env, id, tenantId);
+    if (saved) return saved;
+    const run = await loadRunById(c.env, id);
+    if (!run) return null;
+    if (tenantId && run.tenantId && run.tenantId.toLowerCase() !== tenantId.toLowerCase()) {
+      return null;
+    }
+    const rp = run.redactedPayload;
+    const invDate = typeof rp.invoice_date === 'string' ? rp.invoice_date : typeof rp.issueDate === 'string' ? rp.issueDate : null;
+    const lastCharge = typeof rp.last_charge_date === 'string' ? rp.last_charge_date : null;
+    const disputeReq = typeof rp.dispute_request_date === 'string' ? rp.dispute_request_date : null;
+    const deadlines =
+      invDate || lastCharge || disputeReq
+        ? computeFmc541Deadlines({
+            invoiceDate: invDate,
+            lastChargeDate: lastCharge,
+            disputeRequestDate: disputeReq,
+            asOfDate: run.asOfDate,
+          })
+        : null;
+    return {
+      caseId: run.id,
+      runId: run.id,
+      shareToken: run.shareToken,
+      invoiceNumber:
+        typeof rp.invoice_number === 'string'
+          ? rp.invoice_number
+          : typeof rp.invoiceNumber === 'string'
+            ? rp.invoiceNumber
+            : run.id,
+      packId: run.packId,
+      corridor: run.packId,
+      verdict: run.verdict,
+      voidable: run.voidable,
+      currency: run.currency,
+      exposureAmount: run.totalExposure,
+      counterparty: run.carrierId ?? null,
+      bolNumber: typeof rp.bol_number === 'string' ? rp.bol_number : null,
+      containerNumber: typeof rp.container_number === 'string' ? rp.container_number : null,
+      scacCode: typeof rp.scac_code === 'string' ? rp.scac_code : null,
+      disputeContact: typeof rp.dispute_contact === 'string' ? rp.dispute_contact : null,
+      asOfDate: run.asOfDate,
+      dueDate: deadlines?.disputeDeadline ?? (typeof rp.due_date === 'string' ? rp.due_date : null),
+      createdAt: run.createdAt,
+      policyIrHash: run.policyIrHash,
+      merkleRoot: run.checkpoint.rootHash,
+      leafHash: run.leafHash,
+      sha256Manifest: run.leafHash,
+      findings: run.evaluation.findings.map((f) => ({
+        ruleId: f.ruleId,
+        clause: f.clause,
+        severity: f.severity,
+        message: f.message,
+        remediation: f.remediation,
+        exposureAmount: f.exposureAmount,
+        exposureCurrency: f.exposureCurrency,
+      })),
+      advisories: run.evaluation.advisories.map((a) => ({
+        ruleId: a.ruleId,
+        clause: a.clause,
+        severity: a.severity,
+        message: a.message,
+        remediation: a.remediation,
+      })),
+      discrepancies: [],
+      deadlines,
+      bundleDocs: [{ role: 'invoice' }],
+      workflowStatus: 'audited',
+      caseSource: 'live',
+    };
+  }
+
+  function toFindingSummaries(list: ReadonlyArray<PolicyFinding>): CaseFindingSummary[] {
+    return list.map((f) => ({
+      ruleId: f.ruleId,
+      clause: f.clause,
+      severity: f.severity,
+      message: f.message,
+      remediation: f.remediation,
+      exposureAmount: f.exposureAmount,
+      exposureCurrency: f.exposureCurrency,
+    }));
+  }
+
+  // 16a. Multi-Document Bundle Cross-Check (1–5 documents)
+  router.post('/v1/bundles/audit', async (c) => {
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await c.req.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return c.json({ ok: false, error: 'Request body must be a JSON object' }, 400);
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'Invalid JSON payload' }, 400);
+    }
+
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c, body));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+
+    const packIdRaw =
+      typeof body.pack_id === 'string' && body.pack_id.trim()
+        ? body.pack_id.trim()
+        : typeof body.packId === 'string' && body.packId.trim()
+          ? body.packId.trim()
+          : 'fmc541';
+    const pack = getPolicyPack(packIdRaw);
+    if (!pack) {
+      return c.json({ ok: false, error: `Unknown policy pack "${packIdRaw}"` }, 400);
+    }
+
+    const asOfDate = resolveAsOfDate(body.as_of_date ?? body.asOfDate);
+    const reconciled = reconcileDocumentBundle({
+      documents: body.documents,
+      packId: pack.id,
+      asOfDate,
+    });
+    if (!reconciled.ok) {
+      return c.json({ ok: false, error: reconciled.error }, reconciled.status);
+    }
+
+    const run = await commitAndStoreRun({
+      env: c.env,
+      packId: pack.id,
+      payload: reconciled.primary_payload,
+      rawText: reconciled.combined_raw_text || undefined,
+      tenantId: tenantCheck.tenantId,
+      asOfDate,
+      requestedMode: 'full',
+      accessMode: 'sandbox-open',
+    });
+
+    const primary = reconciled.primary_payload;
+    const invoiceNumber =
+      typeof primary.invoice_number === 'string'
+        ? primary.invoice_number
+        : typeof primary.invoiceNumber === 'string'
+          ? primary.invoiceNumber
+          : run.id;
+    const counterparty =
+      typeof primary.issuer_name === 'string'
+        ? primary.issuer_name
+        : typeof primary.carrier_name === 'string'
+          ? primary.carrier_name
+          : typeof primary.sellerName === 'string'
+            ? primary.sellerName
+            : null;
+    const bolNumber = typeof primary.bol_number === 'string' ? primary.bol_number : null;
+    const containerNumber =
+      typeof primary.container_number === 'string'
+        ? primary.container_number
+        : typeof primary.containerNumber === 'string'
+          ? primary.containerNumber
+          : null;
+    const scacCode =
+      typeof primary.scac_code === 'string'
+        ? primary.scac_code
+        : typeof primary.scac === 'string'
+          ? primary.scac
+          : null;
+    const corridor =
+      typeof body.corridor === 'string' && body.corridor.trim()
+        ? body.corridor.trim().slice(0, 64)
+        : pack.id;
+    const caseSource: CaseSource =
+      body.source === 'qa_smoke' || body.case_source === 'qa_smoke'
+        ? 'qa_smoke'
+        : body.source === 'sample' || body.case_source === 'sample'
+          ? 'sample'
+          : 'live';
+
+    const savedCase = await saveCase(c.env, {
+      caseId: run.id,
+      runId: run.id,
+      shareToken: run.shareToken,
+      tenantId: tenantCheck.tenantId,
+      invoiceNumber,
+      packId: pack.id,
+      corridor,
+      status:
+        run.verdict === 'PASS' &&
+        reconciled.discrepancies.filter((d) => d.severity === 'HIGH').length === 0
+          ? 'PASS'
+          : 'FAIL',
+      source: 'workflow',
+      caseSource,
+      workflowStatus: 'audited',
+      verdict: run.verdict,
+      voidable: run.voidable,
+      currency: run.currency,
+      exposureAmount: run.totalExposure,
+      counterparty,
+      bolNumber,
+      containerNumber,
+      scacCode,
+      disputeContact:
+        typeof primary.dispute_contact === 'string' ? primary.dispute_contact : null,
+      asOfDate,
+      dueDate:
+        reconciled.deadlines?.disputeDeadline ??
+        (typeof primary.due_date === 'string' ? primary.due_date : null),
+      bundleDocs: reconciled.bundle_docs,
+      policyIrHash: run.policyIrHash,
+      merkleRoot: run.checkpoint.rootHash,
+      leafHash: run.leafHash,
+      sha256Manifest: run.leafHash,
+      findings: toFindingSummaries(run.evaluation.findings),
+      advisories: toFindingSummaries(run.evaluation.advisories),
+      discrepancies: reconciled.discrepancies,
+      deadlines: reconciled.deadlines,
+      cpuMs: run.evaluation.cpu_ms,
+      createdAt: run.createdAt,
+    });
+
+    // Best-effort zero-PII defect_fingerprints persistence.
+    if (run.evaluation.findings.length > 0) {
+      const fps = await Promise.all(
+        run.evaluation.findings.slice(0, 20).map(async (f) => {
+          const fp = await buildDefectFingerprint({
+            carrierName: counterparty ?? undefined,
+            packId: pack.id,
+            ruleId: f.ruleId,
+            clause: f.clause,
+            severity: f.severity,
+            timestamp: run.createdAt,
+          });
+          return {
+            tenantId: tenantCheck.tenantId,
+            fingerprintHash: fp.fingerprintHash,
+            packId: pack.id,
+            ruleId: f.ruleId,
+            carrierHash: fp.carrierHash ?? null,
+            severity: f.severity,
+            scope: 'persisted-tenant',
+            metadata: { clause: f.clause, case_id: savedCase.caseId },
+            timestamp: run.createdAt,
+          };
+        })
+      );
+      await persistDefectFingerprints(c.env, fps);
+    }
+
+    return c.json({
+      ok: true,
+      case_id: savedCase.caseId,
+      run_id: run.id,
+      pack_id: pack.id,
+      corridor,
+      verdict: run.verdict,
+      voidable: run.voidable,
+      currency: run.currency,
+      exposure_amount: run.totalExposure,
+      cross_doc_checks: reconciled.cross_doc_checks,
+      discrepancies: reconciled.discrepancies,
+      reference_validations: reconciled.reference_validations,
+      deadlines: reconciled.deadlines,
+      findings: run.evaluation.findings,
+      advisories: run.evaluation.advisories,
+      counter_verify: run.counterVerify,
+      firewall: reconciled.firewall_summary,
+      bundle_docs: reconciled.bundle_docs,
+      merkle_root: run.checkpoint.rootHash,
+      leaf_hash: run.leafHash,
+      share_url: `/r/${run.shareToken}`,
+      certificate_url: `/v1/runs/${run.id}/certificate.html`,
+      dispute_packet_url: `/v1/cases/${savedCase.caseId}/dispute-packet`,
+      deadline_ics_url: `/v1/cases/${savedCase.caseId}/deadline.ics`,
+      persisted: savedCase.persisted,
+      disclaimer: CLEARING_DISCLAIMER,
+    });
+  });
+
+  // 16b. Real Saved Cases Portfolio API
+  router.get('/v1/cases', async (c) => {
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+    const limitRaw = Number(c.req.query('limit') ?? 50);
+    const offsetRaw = Number(c.req.query('offset') ?? 0);
+    const includeQa = c.req.query('include_qa') === 'true' || c.req.query('include_qa') === '1';
+
+    const result = await listCasesWithRollups(c.env, {
+      tenantId: tenantCheck.tenantId,
+      status: c.req.query('status'),
+      corridor: c.req.query('corridor'),
+      source: c.req.query('source') ?? 'all',
+      q: c.req.query('q'),
+      includeQa,
+      limit: Number.isFinite(limitRaw) ? limitRaw : 50,
+      offset: Number.isFinite(offsetRaw) ? offsetRaw : 0,
+      asOfDate: resolveAsOfDate(c.req.query('as_of_date')),
+    });
+    return c.json({ ...result, disclaimer: CLEARING_DISCLAIMER });
+  });
+
+  router.post('/v1/cases', async (c) => {
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await c.req.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return c.json({ ok: false, error: 'Request body must be a JSON object' }, 400);
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'Invalid JSON payload' }, 400);
+    }
+
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c, body));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+
+    const invoiceNumber =
+      typeof body.invoice_number === 'string' && body.invoice_number.trim()
+        ? body.invoice_number.trim().slice(0, 128)
+        : typeof body.invoiceNumber === 'string' && body.invoiceNumber.trim()
+          ? body.invoiceNumber.trim().slice(0, 128)
+          : '';
+    if (!invoiceNumber) {
+      return c.json({ ok: false, error: 'invoice_number is required' }, 400);
+    }
+
+    const currency =
+      typeof body.currency === 'string' && body.currency.trim()
+        ? body.currency.trim().toUpperCase().slice(0, 8)
+        : 'USD';
+    const exposureAmount = Number(body.exposure_amount ?? body.exposureAmount ?? 0);
+    if (!Number.isFinite(exposureAmount) || exposureAmount < 0) {
+      return c.json({ ok: false, error: 'exposure_amount must be a non-negative number' }, 400);
+    }
+    const recoveredAmount = Number(body.recovered_amount ?? body.recoveredAmount ?? 0);
+    if (!Number.isFinite(recoveredAmount) || recoveredAmount < 0) {
+      return c.json({ ok: false, error: 'recovered_amount must be a non-negative number' }, 400);
+    }
+
+    const packId =
+      typeof body.pack_id === 'string' && body.pack_id.trim()
+        ? body.pack_id.trim().slice(0, 64)
+        : typeof body.corridor === 'string' && body.corridor.trim()
+          ? body.corridor.trim().slice(0, 64)
+          : 'fmc541';
+    const caseSource: CaseSource =
+      body.case_source === 'qa_smoke' || body.source === 'qa_smoke'
+        ? 'qa_smoke'
+        : body.case_source === 'sample' || body.source === 'sample'
+          ? 'sample'
+          : 'live';
+    const verdict =
+      typeof body.verdict === 'string' && body.verdict.trim()
+        ? body.verdict.trim().toUpperCase()
+        : 'FAIL';
+    const dbStatus = verdict === 'PASS' ? 'PASS' : verdict === 'HUMAN_REVIEW_REQUIRED' ? 'HUMAN_REVIEW_REQUIRED' : 'FAIL';
+    const manifestHash =
+      typeof body.sha256_manifest === 'string' && /^[0-9a-f]{64}$/i.test(body.sha256_manifest)
+        ? body.sha256_manifest.toLowerCase()
+        : await jcsSha256Hex({ invoiceNumber, packId, currency, exposureAmount });
+
+    const saved = await saveCase(c.env, {
+      caseId: typeof body.case_id === 'string' && SAFE_HANDLE_RE.test(body.case_id) ? body.case_id : undefined,
+      runId: typeof body.run_id === 'string' && SAFE_HANDLE_RE.test(body.run_id) ? body.run_id : undefined,
+      shareToken: typeof body.share_token === 'string' ? body.share_token : null,
+      tenantId: tenantCheck.tenantId,
+      invoiceNumber,
+      packId,
+      corridor: typeof body.corridor === 'string' ? body.corridor.trim() : packId,
+      status: dbStatus,
+      source: 'workflow',
+      caseSource,
+      workflowStatus: (typeof body.workflow_status === 'string' ? body.workflow_status : 'audited') as CaseWorkflowStatus,
+      verdict,
+      voidable: typeof body.voidable === 'boolean' ? body.voidable : dbStatus === 'FAIL',
+      currency,
+      exposureAmount,
+      recoveredAmount,
+      counterparty: typeof body.counterparty === 'string' ? body.counterparty.trim().slice(0, 200) : null,
+      bolNumber: typeof body.bol_number === 'string' ? body.bol_number.trim() : null,
+      containerNumber: typeof body.container_number === 'string' ? body.container_number.trim() : null,
+      scacCode: typeof body.scac_code === 'string' ? body.scac_code.trim() : null,
+      disputeContact: typeof body.dispute_contact === 'string' ? body.dispute_contact.trim() : null,
+      asOfDate: resolveAsOfDate(body.as_of_date),
+      dueDate: typeof body.due_date === 'string' ? body.due_date.trim() : null,
+      notes: typeof body.notes === 'string' ? redactTextPii(body.notes.trim().slice(0, 1000)) : null,
+      bundleDocs: Array.isArray(body.bundle_docs)
+        ? (body.bundle_docs as Array<{ role: string; filename?: string }>)
+        : [],
+      sha256Manifest: manifestHash,
+      findings: Array.isArray(body.findings) ? (body.findings as CaseFindingSummary[]) : [],
+      advisories: Array.isArray(body.advisories) ? (body.advisories as CaseFindingSummary[]) : [],
+      deadlines:
+        body.deadlines && typeof body.deadlines === 'object'
+          ? (body.deadlines as CaseDisputeData['deadlines'])
+          : null,
+    });
+
+    return c.json(
+      {
+        ok: true,
+        case: serializeCaseSummary(saved),
+        persisted: saved.persisted,
+        disclaimer: CLEARING_DISCLAIMER,
+      },
+      201
+    );
+  });
+
+  router.get('/v1/cases/:id', async (c) => {
+    const id = c.req.param('id').trim();
+    if (!SAFE_HANDLE_RE.test(id)) {
+      return c.json({ ok: false, error: `Case "${id}" not found` }, 404);
+    }
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+    const detail = await getCaseDetail(c.env, id, tenantCheck.tenantId);
+    if (!detail) {
+      return c.json({ ok: false, error: `Case "${id}" not found` }, 404);
+    }
+    return c.json({ ok: true, case: detail, disclaimer: CLEARING_DISCLAIMER });
+  });
+
+  router.patch('/v1/cases/:id/status', async (c) => {
+    const id = c.req.param('id').trim();
+    if (!SAFE_HANDLE_RE.test(id)) {
+      return c.json({ ok: false, error: `Case "${id}" not found` }, 404);
+    }
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await c.req.json();
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return c.json({ ok: false, error: 'Request body must be a JSON object' }, 400);
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'Invalid JSON payload' }, 400);
+    }
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c, body));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+    const res = await transitionCaseStatus(c.env, id, {
+      status: String(body.status ?? ''),
+      tenantId: tenantCheck.tenantId,
+      recoveredAmount:
+        typeof body.recovered_amount === 'number'
+          ? body.recovered_amount
+          : typeof body.recoveredAmount === 'number'
+            ? body.recoveredAmount
+            : undefined,
+      notes: typeof body.notes === 'string' ? redactTextPii(body.notes) : undefined,
+      counterparty: typeof body.counterparty === 'string' ? body.counterparty : undefined,
+    });
+    if (!res.ok) {
+      return c.json({ ok: false, error: res.error }, res.status);
+    }
+    return c.json({ ...res, disclaimer: CLEARING_DISCLAIMER });
+  });
+
+  // 16c. Audit-to-Recovery Dispute Execution Engine (0 LLM, cross-isolate)
+  router.post('/v1/cases/:id/dispute-packet', async (c) => {
+    const id = c.req.param('id').trim();
+    if (!SAFE_HANDLE_RE.test(id)) {
+      return c.json({ ok: false, error: `Case "${id}" not found` }, 404);
+    }
+    let body: Record<string, unknown> = {};
+    try {
+      const text = await c.req.text();
+      if (text.trim().length > 0) {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          body = parsed as Record<string, unknown>;
+        }
+      }
+    } catch {
+      // Allow empty body.
+    }
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c, body));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+
+    const data = await resolveCaseDisputeData(c, id, tenantCheck.tenantId);
+    if (!data) {
+      return c.json({ ok: false, error: `Case "${id}" not found` }, 404);
+    }
+
+    const rawFormat = String(c.req.query('format') ?? body.format ?? 'json').trim().toLowerCase();
+    const baseUrl = c.env?.PUBLIC_BASE_URL?.trim() || '';
+
+    if (rawFormat === 'html') {
+      const html = renderDisputePacketHtml(data, { baseUrl });
+      c.header('Content-Security-Policy', DISPUTE_PAGE_CSP);
+      return c.html(html, 200);
+    }
+
+    if (rawFormat === 'eml') {
+      const { eml, filename } = renderDisputePacketEml(data, {
+        to: typeof body.to === 'string' ? body.to : undefined,
+        from: typeof body.from === 'string' ? body.from : undefined,
+        cc: typeof body.cc === 'string' ? body.cc : undefined,
+        replyTo: typeof body.reply_to === 'string' ? body.reply_to : typeof body.replyTo === 'string' ? body.replyTo : undefined,
+        subject: typeof body.subject === 'string' ? body.subject : undefined,
+        baseUrl,
+      });
+      return new Response(eml, {
+        status: 200,
+        headers: {
+          'Content-Type': 'message/rfc822; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    }
+
+    return c.json(
+      buildDisputePacketJson(data, {
+        to: typeof body.to === 'string' ? body.to : undefined,
+        from: typeof body.from === 'string' ? body.from : undefined,
+        subject: typeof body.subject === 'string' ? body.subject : undefined,
+        baseUrl,
+      }),
+      200
+    );
+  });
+
+  router.get('/v1/cases/:id/deadline.ics', async (c) => {
+    const id = c.req.param('id').trim();
+    if (!SAFE_HANDLE_RE.test(id)) {
+      return c.json({ ok: false, error: `Case "${id}" not found` }, 404);
+    }
+    const tenantCheck = validateOptionalTenantId(extractRequestedTenantId(c));
+    if (!tenantCheck.ok) {
+      return c.json({ ok: false, error: tenantCheck.error }, 400);
+    }
+    const data = await resolveCaseDisputeData(c, id, tenantCheck.tenantId);
+    if (!data) {
+      return c.json({ ok: false, error: `Case "${id}" not found` }, 404);
+    }
+    const { ics, filename } = renderDeadlineIcs(data);
+    return new Response(ics, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/calendar; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  });
+
+  // 16d. Signed Inbound Auto-Audit (HMAC-SHA256 OR valid tenant x-api-key; fail-closed 401)
+  router.post('/v1/ingest/inbound', async (c) => {
+    const MAX_INBOUND_BYTES = 1_048_576; // 1 MiB
+    const rawBody = await c.req.text();
+    const rawByteLen = new TextEncoder().encode(rawBody).byteLength;
+    if (rawByteLen === 0) {
+      return c.json({ ok: false, error: 'Empty inbound payload' }, 400);
+    }
+    if (rawByteLen > MAX_INBOUND_BYTES) {
+      return c.json({ ok: false, error: `Inbound payload exceeds ${MAX_INBOUND_BYTES} bytes` }, 400);
+    }
+
+    let authenticatedTenantId: string | null = null;
+    let authMethod: 'hmac' | 'api_key' | null = null;
+
+    // 1. Check HMAC-SHA256 signature compatible with templates/email-forwarder/.
+    const sigHeader = (
+      c.req.header('x-ingest-signature') ??
+      c.req.header('x-sentinel-signature') ??
+      ''
+    ).trim();
+    const ingestSecret = c.env?.INGEST_WEBHOOK_SECRET?.trim();
+    if (sigHeader && ingestSecret) {
+      const providedHex = sigHeader.replace(/^sha256=/i, '').toLowerCase();
+      const expectedHex = await hmacSha256Hex(ingestSecret, rawBody);
+      if (constantTimeEqualHex(providedHex, expectedHex)) {
+        authMethod = 'hmac';
+      }
+    }
+
+    // 2. Otherwise verify tenant API key via auth.ts salted SHA-256 lookup.
+    if (!authMethod) {
+      const candidateKey =
+        c.req.header('x-api-key')?.trim() ||
+        c.req.header('x-sentinel-api-key')?.trim() ||
+        '';
+      const normalizedHeaders = new Headers(c.req.raw.headers);
+      if (candidateKey && !normalizedHeaders.has('x-sentinel-api-key')) {
+        normalizedHeaders.set('x-sentinel-api-key', candidateKey);
+      }
+      const authRes = await authenticateRequest(normalizedHeaders, apiKeyStore, {
+        env: c.env,
+      });
+      if (authRes.ok) {
+        authMethod = 'api_key';
+        authenticatedTenantId = authRes.principal.tenantId;
+      }
+    }
+
+    if (!authMethod) {
+      return c.json(
+        {
+          ok: false,
+          error: 'Unauthorized: provide a valid X-Ingest-Signature (HMAC-SHA256) or valid tenant x-api-key.',
+        },
+        401
+      );
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(rawBody);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return c.json({ ok: false, error: 'JSON body must be an object' }, 400);
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'Invalid JSON payload' }, 400);
+    }
+
+    const bodyTenantCheck = validateOptionalTenantId(body.tenant_id ?? c.req.header('x-tenant-id'));
+    if (!bodyTenantCheck.ok) {
+      return c.json({ ok: false, error: bodyTenantCheck.error }, 400);
+    }
+    const tenantId = authenticatedTenantId ?? bodyTenantCheck.tenantId;
+    const rawText =
+      typeof body.text === 'string'
+        ? body.text
+        : typeof body.rawText === 'string'
+          ? body.rawText
+          : typeof body.body === 'string'
+            ? body.body
+            : '';
+    const sanitizedText = redactTextPii(rawText);
+    const contentSha256 = await computeExtractContentHash({
+      rawText: rawText || rawBody,
+    });
+    const injectionBlocked = sanitizedText.includes('[BLOCKED_INJECTION]');
+    const redactedCount =
+      (sanitizedText.match(/\[REDACTED_(?:IBAN|TRN|EMAIL)\]/g) ?? []).length;
+
+    const packIdRaw =
+      typeof body.pack_id === 'string' && body.pack_id.trim()
+        ? body.pack_id.trim()
+        : 'fmc541';
+    const pack = getPolicyPack(packIdRaw) ?? POLICY_PACK_REGISTRY.fmc541;
+    const asOfDate = resolveAsOfDate(body.as_of_date ?? body.asOfDate);
+
+    // Extraction: try zero-LLM fast path first, then fallback to payload object or Gemini if bound.
+    let extractionMode: string = 'structured_payload';
+    let extractedPayload: Record<string, unknown> = extractDocumentPayload(body);
+    if (
+      extractedPayload === body &&
+      rawText.trim().length > 0
+    ) {
+      const fast = tryDeterministicFastPathExtract(rawText);
+      if (fast) {
+        extractionMode = 'deterministic_fast_path';
+        extractedPayload = {
+          ...(fast.document as unknown as Record<string, unknown>),
+          ...fast.rawStructured,
+        };
+      } else if (c.env?.GEMINI_API_KEY?.trim()) {
+        const ext = await executeExtraction({ rawText }, c.env);
+        if (ext.ok) {
+          extractionMode = ext.extraction_mode;
+          if (ext.manifest?.canonical_json) {
+            try {
+              const parsedDoc = JSON.parse(ext.manifest.canonical_json) as Record<string, unknown>;
+              if (parsedDoc && typeof parsedDoc === 'object' && !Array.isArray(parsedDoc)) {
+                extractedPayload = { ...extractedPayload, ...parsedDoc };
+              }
+            } catch {
+              // Keep existing payload when manifest canonical_json cannot be parsed.
+            }
+          }
+        }
+      }
+    }
+
+    const run = await commitAndStoreRun({
+      env: c.env,
+      packId: pack.id,
+      payload: extractedPayload,
+      rawText: rawText || undefined,
+      tenantId,
+      asOfDate,
+      requestedMode: 'full',
+      accessMode: 'sandbox-open',
+    });
+
+    const invoiceNumber =
+      typeof extractedPayload.invoice_number === 'string'
+        ? extractedPayload.invoice_number
+        : typeof extractedPayload.invoiceNumber === 'string'
+          ? extractedPayload.invoiceNumber
+          : run.id;
+
+    const deadlines = computeFmc541Deadlines({
+      invoiceDate:
+        typeof extractedPayload.invoice_date === 'string'
+          ? extractedPayload.invoice_date
+          : typeof extractedPayload.issueDate === 'string'
+            ? extractedPayload.issueDate
+            : null,
+      lastChargeDate:
+        typeof extractedPayload.last_charge_date === 'string'
+          ? extractedPayload.last_charge_date
+          : null,
+      asOfDate,
+    });
+
+    await persistIngestEvent(c.env, {
+      tenantId,
+      source: authMethod === 'hmac' ? 'email_forwarder' : 'api_inbound',
+      idempotencyKey: typeof body.message_id === 'string' ? body.message_id : null,
+      contentSha256,
+      contentType: c.req.header('content-type') ?? 'application/json',
+      byteLength: rawByteLen,
+      injectionBlocked,
+      redactedCount,
+      status: run.verdict === 'PASS' ? 'ACCEPTED' : 'FLAGGED',
+      sanitizedPreview: {
+        invoice_number: invoiceNumber,
+        run_id: run.id,
+        pack_id: pack.id,
+        verdict: run.verdict,
+        extraction_mode: extractionMode,
+        text_preview: sanitizedText.slice(0, 320),
+      },
+      createdAt: run.createdAt,
+    });
+
+    const savedCase = await saveCase(c.env, {
+      caseId: run.id,
+      runId: run.id,
+      shareToken: run.shareToken,
+      tenantId,
+      invoiceNumber,
+      packId: pack.id,
+      corridor: pack.id,
+      status: run.verdict === 'PASS' ? 'PASS' : 'FAIL',
+      source: 'workflow',
+      caseSource: 'live',
+      workflowStatus: 'audited',
+      verdict: run.verdict,
+      voidable: run.voidable,
+      currency: run.currency,
+      exposureAmount: run.totalExposure,
+      counterparty: run.carrierId ?? null,
+      bolNumber: typeof extractedPayload.bol_number === 'string' ? extractedPayload.bol_number : null,
+      containerNumber: typeof extractedPayload.container_number === 'string' ? extractedPayload.container_number : null,
+      scacCode: typeof extractedPayload.scac_code === 'string' ? extractedPayload.scac_code : null,
+      asOfDate,
+      dueDate: deadlines.disputeDeadline,
+      policyIrHash: run.policyIrHash,
+      merkleRoot: run.checkpoint.rootHash,
+      leafHash: run.leafHash,
+      sha256Manifest: run.leafHash,
+      findings: toFindingSummaries(run.evaluation.findings),
+      advisories: toFindingSummaries(run.evaluation.advisories),
+      deadlines,
+      cpuMs: run.evaluation.cpu_ms,
+      createdAt: run.createdAt,
+    });
+
+    await triggerTenantWebhooks(c.env, tenantId, 'inbound.audited', {
+      case_id: savedCase.caseId,
+      run_id: run.id,
+      verdict: run.verdict,
+      voidable: run.voidable,
+      currency: run.currency,
+      recoverable_exposure: run.totalExposure,
+      extraction_mode: extractionMode,
+    });
+
+    return c.json({
+      ok: true,
+      case_id: savedCase.caseId,
+      run_id: run.id,
+      verdict: run.verdict,
+      voidable: run.voidable,
+      currency: run.currency,
+      recoverable_exposure: run.totalExposure,
+      extraction_mode: extractionMode,
+      dispute_packet_url: `/v1/cases/${savedCase.caseId}/dispute-packet`,
+      deadline_ics_url: `/v1/cases/${savedCase.caseId}/deadline.ics`,
+      share_url: `/r/${run.shareToken}`,
+      certificate_url: `/v1/runs/${run.id}/certificate.html`,
+      persisted: savedCase.persisted,
       disclaimer: CLEARING_DISCLAIMER,
     });
   });

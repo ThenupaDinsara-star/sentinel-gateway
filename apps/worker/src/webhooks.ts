@@ -816,3 +816,48 @@ export async function deliverWebhookTest(
     ...(persist.reason ? { ...(delivered ? { reason: persist.reason } : {}) } : {}),
   };
 }
+
+/**
+ * Best-effort outbound webhook dispatch for domain events (e.g. `case.status_changed`, `inbound.audited`).
+ * Uses HMAC-SHA256 `X-Sentinel-Signature-256`, SSRF guard, and a strict 4000ms per-delivery timeout.
+ */
+export async function triggerTenantWebhooks(
+  env: LedgerEnv | undefined,
+  tenantId: string | null | undefined,
+  eventType: string,
+  payload: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ triggered: number; delivered: number; failed: number }> {
+  if (!tenantId || !isValidTenantUuid(tenantId)) {
+    return { triggered: 0, delivered: 0, failed: 0 };
+  }
+  const normalizedTenant = tenantId.trim().toLowerCase();
+  const matching = Array.from(inMemoryEndpoints.values()).filter(
+    (ep) =>
+      ep.tenant_id === normalizedTenant &&
+      ep.active &&
+      (ep.events.length === 0 || ep.events.includes(eventType) || ep.events.includes('*'))
+  );
+  if (matching.length === 0) {
+    return { triggered: 0, delivered: 0, failed: 0 };
+  }
+
+  let delivered = 0;
+  let failed = 0;
+  await Promise.allSettled(
+    matching.map(async (ep) => {
+      const res = await deliverWebhookTest(env, normalizedTenant, ep.id, {
+        fetchImpl,
+        eventType,
+        payload,
+        maxRetries: 0,
+        timeoutMs: 4000,
+      });
+      if (res.ok) delivered++;
+      else failed++;
+    })
+  );
+
+  return { triggered: matching.length, delivered, failed };
+}
+
