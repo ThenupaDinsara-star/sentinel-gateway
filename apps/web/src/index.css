@@ -39,6 +39,7 @@
   --p-amber: #f59e0b;
   --p-amber-ink-light: #92400e;
   --p-crimson: #ef4444;
+  --p-crimson-ink-dark: #f87171;
   --p-crimson-ink-light: #b91c1c;
   --p-sky: #38bdf8;
   --p-sky-ink-light: #0369a1;
@@ -76,7 +77,7 @@
 
   --color-pass-ink: var(--p-emerald);
   --color-hold-ink: var(--p-amber);
-  --color-block-ink: var(--p-crimson);
+  --color-block-ink: var(--p-crimson-ink-dark);
   --color-info-ink: var(--p-sky);
 
   --shadow-card: none;
