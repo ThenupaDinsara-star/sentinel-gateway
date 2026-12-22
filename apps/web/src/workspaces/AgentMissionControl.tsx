@@ -1223,13 +1223,6 @@ export function AgentMissionControl({
                         )}
                         {copiedLink ? dict.linkCopied : dict.shareLinkBtn}
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => setTraceOpen((o) => !o)}
-                      >
-                        {traceOpen ? dict.hideRawTrace : dict.inspectRawTrace}
-                      </Button>
                     </div>
                   </div>
                 </div>

@@ -230,7 +230,7 @@ export function AuditSlaDocs({ locale: propLocale }: { locale?: Locale }) {
               {slaClocks.map((clk) => (
                 <div
                   key={String(clk.id)}
-                  className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs min-w-0"
+                  className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs min-w-0"
                 >
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="font-medium text-fg break-words">

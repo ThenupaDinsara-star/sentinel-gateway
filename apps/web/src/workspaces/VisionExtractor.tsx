@@ -252,30 +252,51 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
                 ) : (
                   <div
                     dir="ltr"
-                    className="absolute inset-0 p-5 sm:p-6 flex flex-col justify-between text-[10px] font-mono text-fg-dim select-none pointer-events-none"
+                    className="absolute inset-0 font-mono text-[9px] sm:text-[10px] leading-tight text-fg-dim select-none pointer-events-none"
                   >
-                    <div className="flex justify-between gap-2">
-                      <div>
-                        <div className="text-fg-muted font-semibold">TAX INVOICE</div>
-                        <div>UAE Peppol PINT AE v1.0.5</div>
-                      </div>
-                      <div className="text-end">
-                        <div>INV-AE-2026-00419</div>
-                        <div>2026-12-15</div>
-                      </div>
+                    <div className="absolute" style={{ top: '5.5%', left: '6.5%' }}>
+                      <div className="text-fg font-semibold text-[11px]">TAX INVOICE</div>
+                      <div>UAE Peppol PINT AE v1.0.5</div>
                     </div>
-                    <div className="border-t border-b border-border py-10 space-y-2">
-                      <div className="flex justify-between gap-2">
-                        <span>Precision Valve Assembly (x10)</span>
-                        <span>AED 15,000.00</span>
-                      </div>
-                      <div className="flex justify-between gap-2 text-fg-dim">
-                        <span>VAT 5% (Category S)</span>
-                        <span>AED 750.00</span>
-                      </div>
+                    <div className="absolute text-fg" style={{ top: '6.4%', left: '60%' }}>
+                      INV-AE-2026-00419
                     </div>
-                    <div className="flex justify-end font-semibold text-fg-muted">
-                      TOTAL DUE: AED 15,750.00
+                    <div className="absolute" style={{ top: '11.4%', left: '60%' }}>
+                      2026-12-15
+                    </div>
+                    <div className="absolute text-fg-muted font-medium" style={{ top: '18.2%', left: '7.5%' }}>
+                      Al Noor Industrial Supplies LLC
+                    </div>
+                    <div className="absolute" style={{ top: '23.5%', left: '7.5%' }}>
+                      TRN: 100234567890003
+                    </div>
+                    <div className="absolute text-fg-muted font-medium" style={{ top: '18.2%', left: '54.5%' }}>
+                      Emirates Logistics Hub PJSC
+                    </div>
+                    <div className="absolute" style={{ top: '23.5%', left: '54.5%' }}>
+                      TRN: 100987654321003
+                    </div>
+                    <div
+                      className="absolute border-t border-b border-border/80"
+                      style={{ top: '36%', left: '6.5%', right: '6.5%', height: '18%' }}
+                    />
+                    <div className="absolute" style={{ top: '44.8%', left: '7.5%' }}>
+                      Precision Valve Assembly (x10)
+                    </div>
+                    <div className="absolute text-fg" style={{ top: '44.8%', left: '70%' }}>
+                      AED 15,000.00
+                    </div>
+                    <div className="absolute" style={{ top: '57.3%', left: '7.5%' }}>
+                      VAT 5% (Category S)
+                    </div>
+                    <div className="absolute text-fg" style={{ top: '57.3%', left: '70%' }}>
+                      AED 750.00
+                    </div>
+                    <div className="absolute font-semibold text-fg" style={{ top: '63.6%', left: '7.5%' }}>
+                      TOTAL DUE
+                    </div>
+                    <div className="absolute font-semibold text-fg" style={{ top: '63.6%', left: '70%' }}>
+                      AED 15,750.00
                     </div>
                   </div>
                 )}

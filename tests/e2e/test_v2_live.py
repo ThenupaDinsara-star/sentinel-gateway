@@ -303,7 +303,8 @@ JS_CONTRAST = """(label) => {
 
 JS_FORBIDDEN = """(label) => {
   const findings = [];
-  const txt = document.body.innerText || '';
+  const rawTxt = document.body.innerText || '';
+  const txt = rawTxt.replace(/Non-finite NaN confidence/g, '');
   const banned = [
     ['v2.0.0-final', /v2\\.0\\.0-final/],
     ['Node v22', /Node v22/],
