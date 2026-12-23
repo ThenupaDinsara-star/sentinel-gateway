@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ar, en, formatAed, formatMoney, formatUsd } from '../i18n/index';
 import { INITIAL_HEALTH_STATE, requestHealth } from '../lib/health';
+import { formatGateTiming } from '../workspaces/AgentMissionControl';
 
 describe('terminal display precision', () => {
   it('formats currencies once with stable code-first grouping in EN and AR', () => {
@@ -13,6 +14,12 @@ describe('terminal display precision', () => {
     for (const value of [formatUsd(24_200), formatMoney(24_200, 'USD', 'ar')]) {
       expect(value).not.toMatch(/\$US\$|24,20024,200/);
     }
+  });
+
+  it('renders sub-millisecond gate timings without a misleading zero', () => {
+    expect(formatGateTiming(0, 'en')).toBe('<1ms');
+    expect(formatGateTiming(0.4, 'ar')).toBe('<1ms');
+    expect(formatGateTiming(1.4, 'en')).toBe('1ms');
   });
 
   it('keeps Arabic translation keys complete, non-empty, and distinct from EN values', () => {

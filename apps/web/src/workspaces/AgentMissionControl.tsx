@@ -11,6 +11,8 @@ import {
   Download,
   Share2,
   Check,
+  Copy,
+  ExternalLink,
   Upload,
   Clock,
   Lock,
@@ -34,6 +36,7 @@ import {
   streamAgentRun,
   type AgentSseEvent,
 } from '../lib/api';
+import { writeTextToClipboard } from '../lib/clipboard';
 import { AGENT_PRESETS, SYNTHETIC_UCP600_DISCREPANT, type AgentPreset } from '../lib/presets';
 import {
   DICTIONARY,
@@ -185,12 +188,24 @@ function classifyEventStage(ev: AgentSseEvent): GateId {
   return 'law';
 }
 
+export function formatGateTiming(ms: number, locale: Locale): string {
+  const elapsed = Number.isFinite(ms) ? Math.max(0, ms) : 0;
+  return elapsed < 1 ? '<1ms' : `${formatNumber(elapsed, locale, 0)}ms`;
+}
+
 function daysBetween(startIso?: string, endIso?: string): number | null {
   if (!startIso || !endIso) return null;
   const a = Date.parse(startIso);
   const b = Date.parse(endIso);
   if (Number.isNaN(a) || Number.isNaN(b)) return null;
   return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+
+function firstNonEmptyText(...values: unknown[]): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return undefined;
 }
 
 export interface ChecklistItem {
@@ -330,6 +345,8 @@ export function AgentMissionControl({
   const [resuming, setResuming] = useState(false);
   const [traceOpen, setTraceOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedMerkleRoot, setCopiedMerkleRoot] = useState(false);
+  const [proofActionError, setProofActionError] = useState<string | null>(null);
 
   const filteredPresets = useMemo(
     () => (filter === 'all' ? AGENT_PRESETS : AGENT_PRESETS.filter((p) => presetCategory(p) === filter)),
@@ -365,6 +382,8 @@ export function AgentMissionControl({
     setIntakeText(JSON.stringify(preset.body, null, 2));
     setResumeError(null);
     setCopiedLink(false);
+    setCopiedMerkleRoot(false);
+    setProofActionError(null);
     setDocMode('document');
     dispatch({ type: 'RESET', requestId: nextReq });
   }, [fsm.requestId]);
@@ -373,6 +392,8 @@ export function AgentMissionControl({
     async (overrideBody?: Record<string, unknown>) => {
       setResumeError(null);
       setCopiedLink(false);
+      setCopiedMerkleRoot(false);
+      setProofActionError(null);
 
       let body: Record<string, unknown>;
       if (overrideBody) {
@@ -466,6 +487,8 @@ export function AgentMissionControl({
     const reqId = fsm.requestId;
     const taskId = fsm.inputRequired.taskId;
     setResuming(true);
+    setCopiedMerkleRoot(false);
+    setProofActionError(null);
     dispatch({ type: 'RESUME_START', requestId: reqId });
     const res = await postJson<Record<string, unknown>>(
       `/v1/agent/runs/${encodeURIComponent(taskId)}/resume`,
@@ -501,7 +524,17 @@ export function AgentMissionControl({
         receivedAtMs: res.meta.elapsedMs,
       },
     });
-  }, [dict.invalidJsonError, fsm, resumeJson]);
+    const resumedTaskId = typeof res.data.taskId === 'string' ? res.data.taskId : taskId;
+    if (onRunCreated && typeof res.data.merkleRoot === 'string') {
+      onRunCreated({
+        runId: resumedTaskId,
+        leafPayload: res.data.leafPayload ?? res.data.leaf_payload,
+        proof: res.data.merkleProof ?? res.data.merkle_proof ?? res.data.proof,
+        checkpoint: res.data.checkpoint,
+        packId: typeof res.data.packId === 'string' ? res.data.packId : undefined,
+      });
+    }
+  }, [dict.invalidJsonError, fsm, onRunCreated, resumeJson]);
 
   const handleQueueKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (filteredPresets.length === 0) return;
@@ -647,19 +680,117 @@ export function AgentMissionControl({
     }
   };
 
-  const handleShareProof = () => {
-    const shareToken = typeof taskRecord?.shareToken === 'string' ? taskRecord.shareToken : null;
+  const handleShareProof = async () => {
+    const shareUrl = firstNonEmptyText(taskRecord?.share_url, taskRecord?.shareUrl);
+    const shareToken = firstNonEmptyText(taskRecord?.shareToken);
     const id = typeof taskRecord?.taskId === 'string' ? taskRecord.taskId : null;
-    const rawDest = shareToken
-      ? `/r/${encodeURIComponent(shareToken)}`
-      : id
-        ? `/verify/${encodeURIComponent(id)}`
-        : '/';
-    const safePath = safeHref(rawDest) ?? '/';
-    const fullUrl = `${window.location.origin}${safePath}`;
-    navigator.clipboard?.writeText(fullUrl).catch(() => {});
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 1800);
+    const rawDest =
+      shareUrl ??
+      (shareToken
+        ? `/r/${encodeURIComponent(shareToken)}`
+        : id
+          ? `/verify/${encodeURIComponent(id)}`
+          : null);
+    const safePath = safeHref(rawDest);
+    if (!safePath) {
+      setProofActionError(dict.proofActionFailed);
+      return;
+    }
+    const fullUrl = safePath.startsWith('https://')
+      ? safePath
+      : `${window.location.origin}${safePath}`;
+    try {
+      await writeTextToClipboard(fullUrl);
+      setProofActionError(null);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      setProofActionError(dict.proofActionFailed);
+    }
+  };
+
+  const copyMerkleRoot = async () => {
+    if (!merkleRoot) return;
+    try {
+      await writeTextToClipboard(merkleRoot);
+      setProofActionError(null);
+      setCopiedMerkleRoot(true);
+      window.setTimeout(() => setCopiedMerkleRoot(false), 1800);
+    } catch {
+      setProofActionError(dict.proofActionFailed);
+    }
+  };
+
+  const verifyProofOrReceipt = () => {
+    setProofActionError(null);
+    const shareUrl = firstNonEmptyText(taskRecord?.share_url, taskRecord?.shareUrl);
+    const shareToken = firstNonEmptyText(taskRecord?.shareToken);
+    if (shareUrl || shareToken) {
+      const receiptPath = safeHref(
+        shareUrl ?? `/r/${encodeURIComponent(shareToken ?? '')}`
+      );
+      if (!receiptPath) {
+        setProofActionError(dict.proofActionFailed);
+        return;
+      }
+      const receiptWindow = window.open(receiptPath, '_blank');
+      if (receiptWindow) {
+        receiptWindow.opener = null;
+      } else {
+        window.location.assign(receiptPath);
+      }
+      return;
+    }
+    if (onNavigate) {
+      onNavigate('merkle');
+      return;
+    }
+    setProofActionError(dict.proofActionFailed);
+  };
+
+  const exportAuditPacket = () => {
+    if (!taskRecord) return;
+    try {
+      const proof =
+        taskRecord.merkleProof ?? taskRecord.merkle_proof ?? taskRecord.proof ?? null;
+      const packet = {
+        schema: 'sentinel-audit-proof/v1',
+        exportedAt: new Date().toISOString(),
+        caseId: currentPreset.id,
+        audit: {
+          taskId: taskRecord.taskId ?? null,
+          status: statusVal,
+          verdict: verdictVal,
+          statutoryRegime: currentPreset.statutoryPack,
+          totalExposure,
+          currency,
+          killSwitchTriggered: killSwitch,
+          findings: findingsList,
+          dismissedFindings,
+        },
+        cryptographicProof: {
+          merkleRoot,
+          proof,
+          checkpoint: taskRecord.checkpoint ?? null,
+          signatureScheme: taskRecord.signatureScheme ?? taskRecord.signature_scheme ?? null,
+          signature: taskRecord.signature ?? null,
+        },
+      };
+      const serializedPacket = JSON.stringify(packet, null, 2);
+      if (!serializedPacket) throw new Error('Audit packet serialization failed');
+      const blob = new Blob([serializedPacket], {
+        type: 'application/json;charset=utf-8',
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `sentinel-audit-${currentPreset.id}.json`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setProofActionError(null);
+    } catch {
+      setProofActionError(dict.proofActionFailed);
+    }
   };
 
   // Structured Financial Document Sheet fields
@@ -667,18 +798,26 @@ export function AgentMissionControl({
   const pktObj = (currentPreset.body.packet ?? null) as Record<string, Record<string, unknown>> | null;
   const docObj = (currentPreset.body.document ?? null) as Record<string, unknown> | null;
 
-  const docIssuerSource = String(
-    invObj?.issuer_name ?? docObj?.sellerName ?? pktObj?.commercial_invoice?.issuer ?? dict.notProvided
+  const docIssuerSource = firstNonEmptyText(
+    invObj?.issuer_name,
+    docObj?.sellerName,
+    pktObj?.commercial_invoice?.issuer,
+    pktObj?.mt700?.beneficiary_name,
+    pktObj?.mt700?.beneficiaryName
   );
-  const docBilledSource = String(
-    invObj?.billed_party_name ?? docObj?.buyerName ?? dict.notProvided
+  const docBilledSource = firstNonEmptyText(
+    invObj?.billed_party_name,
+    docObj?.buyerName,
+    pktObj?.mt700?.applicant_name,
+    pktObj?.mt700?.applicantName
   );
-  const docIssuerArabic =
-    currentPreset.ar.briefFacts.find((fact) => ['الناقل', 'البائع'].includes(fact.label))?.value ??
-    dict.notProvided;
-  const docBilledArabic =
+  const docIssuerArabic = firstNonEmptyText(
+    currentPreset.ar.briefFacts.find((fact) => ['الناقل', 'البائع'].includes(fact.label))?.value
+  );
+  const docBilledArabic = firstNonEmptyText(
     currentPreset.ar.briefFacts.find((fact) => ['الطرف المفوتر', 'المشتري'].includes(fact.label))
-      ?.value ?? dict.notProvided;
+      ?.value
+  );
   const docIssuer = locale === 'ar' ? docIssuerArabic : docIssuerSource;
   const docBilled = locale === 'ar' ? docBilledArabic : docBilledSource;
   const docRef = String(
@@ -695,8 +834,11 @@ export function AgentMissionControl({
       pktObj?.commercial_invoice?.invoice_number ??
       docRef
   );
-  const docPort = String(
-    invObj?.port_of_discharge ?? pktObj?.bill_of_lading?.port_of_discharge ?? dict.notProvided
+  const docPort = firstNonEmptyText(
+    invObj?.port_of_discharge,
+    pktObj?.bill_of_lading?.port_of_discharge,
+    pktObj?.bill_of_lading?.portOfDischarge,
+    docObj?.portOfDischarge
   );
   const docInvDate = String(
     invObj?.invoice_date ?? docObj?.issueDate ?? pktObj?.commercial_invoice?.issue_date ?? ''
@@ -945,10 +1087,10 @@ export function AgentMissionControl({
                           />
                         ))}
                       </g>
-                      <circle className="confidence-gauge-track" cx="56" cy="56" r="47" />
-                      <circle className="confidence-gauge-threshold" cx="56" cy="56" r="47" />
-                      <circle className="confidence-gauge-inner" cx="56" cy="56" r="39" />
-                      <circle className="confidence-gauge-sweep" cx="56" cy="56" r="47" />
+                      <circle className="confidence-gauge-track" cx="56" cy="56" r="43" />
+                      <circle className="confidence-gauge-threshold" cx="56" cy="56" r="43" />
+                      <circle className="confidence-gauge-inner" cx="56" cy="56" r="35" />
+                      <circle className="confidence-gauge-sweep" cx="56" cy="56" r="43" />
                     </svg>
                     <div className="confidence-gauge-copy">
                       <Ltr className="confidence-gauge-value">C ≥ 0.88</Ltr>
@@ -1032,7 +1174,7 @@ export function AgentMissionControl({
                           <span>{stageStatus}</span>
                           {ms !== undefined ? (
                             <Ltr className="ms-auto font-mono text-[9px] tabular-nums">
-                              {formatNumber(ms, locale, 0)}ms
+                              {formatGateTiming(ms, locale)}
                             </Ltr>
                           ) : null}
                         </span>
@@ -1084,41 +1226,52 @@ export function AgentMissionControl({
                 <div className={`ledger-card print-card glass-panel hero-specular rounded-md bg-elevated border border-border overflow-hidden ${running ? 'is-scanning' : ''}`}>
                   {/* Document Sheet Header */}
                   <div className="px-4 py-3 border-b border-border flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-[13px] font-semibold text-fg break-words">
-                        <span className="text-[10px] font-normal text-fg-dim">
-                          {String(currentPreset.body.packId ?? '') === 'fmc541' ? dict.docCarrier : dict.docIssuer}:{' '}
-                        </span>
-                        {locale === 'ar' ? (
-                          <span dir="auto" className="notranslate break-words">{docIssuer}</span>
-                        ) : (
-                          <Ltr className="break-words">{docIssuer}</Ltr>
-                        )}
+                    {docIssuer || docBilled ? (
+                      <div className="min-w-0">
+                        {docIssuer ? (
+                          <div className="text-[13px] font-semibold text-fg break-words">
+                            <span className="text-[10px] font-normal text-fg-dim">
+                              {String(currentPreset.body.packId ?? '') === 'fmc541'
+                                ? dict.docCarrier
+                                : dict.docIssuer}
+                              :{' '}
+                            </span>
+                            {locale === 'ar' ? (
+                              <span dir="auto" className="notranslate break-words">{docIssuer}</span>
+                            ) : (
+                              <Ltr className="break-words">{docIssuer}</Ltr>
+                            )}
+                          </div>
+                        ) : null}
+                        {docBilled ? (
+                          <div className="text-[11px] text-fg-dim mt-0.5 break-words">
+                            {dict.docBilledParty}:{' '}
+                            {locale === 'ar' ? (
+                              <span dir="auto" className="notranslate text-fg-muted break-words">{docBilled}</span>
+                            ) : (
+                              <Ltr className="text-fg-muted break-words">{docBilled}</Ltr>
+                            )}
+                          </div>
+                        ) : null}
                       </div>
-                      <div className="text-[11px] text-fg-dim mt-0.5 break-words">
-                        {dict.docBilledParty}:{' '}
-                        {locale === 'ar' ? (
-                          <span dir="auto" className="notranslate text-fg-muted break-words">{docBilled}</span>
-                        ) : (
-                          <Ltr className="text-fg-muted break-words">{docBilled}</Ltr>
-                        )}
-                      </div>
-                    </div>
+                    ) : null}
                     <Badge tone={currentPreset.tone === 'block' ? 'block' : currentPreset.tone === 'hold' ? 'hold' : 'info'} mono>
                       <span>{locale === 'ar' ? currentPreset.ar.tag : currentPreset.tag}</span>
                     </Badge>
                   </div>
 
                   {/* Metadata Grid */}
-                  <div className="ledger-meta-grid grid grid-cols-2 divide-x rtl:divide-x-reverse divide-border border-b border-border text-[11px]">
+                  <div className="ledger-meta-grid grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] divide-x rtl:divide-x-reverse divide-border border-b border-border text-[11px]">
                     <div className="ledger-field-tile px-4 py-2.5 space-y-1">
                       <div className="text-fg-dim">{dict.docInvoiceNumber}</div>
                       <Ltr className="font-mono text-fg font-medium block break-all">{docInvoiceNumber}</Ltr>
                     </div>
-                    <div className="ledger-field-tile px-4 py-2.5 space-y-1">
-                      <div className="text-fg-dim">{dict.docPort}</div>
-                      <Ltr className="font-mono text-fg font-medium block break-all">{docPort}</Ltr>
-                    </div>
+                    {docPort ? (
+                      <div className="ledger-field-tile px-4 py-2.5 space-y-1">
+                        <div className="text-fg-dim">{dict.docPort}</div>
+                        <Ltr className="font-mono text-fg font-medium block break-all">{docPort}</Ltr>
+                      </div>
+                    ) : null}
                     {docRef !== docInvoiceNumber ? (
                       <div className="ledger-field-tile px-4 py-2.5 space-y-1">
                         <div className="text-fg-dim">{dict.docReference}</div>
@@ -1483,6 +1636,40 @@ export function AgentMissionControl({
                       </div>
 
                       {merkleRoot ? <HashChip label="merkle" value={merkleRoot} /> : null}
+                    </div>
+
+                    <div className="proof-action-bar">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-fg-dim">
+                          {dict.proofActionsTitle}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            variant={copiedMerkleRoot ? 'pass' : 'secondary'}
+                            size="xs"
+                            onClick={() => void copyMerkleRoot()}
+                            disabled={!merkleRoot}
+                          >
+                            {copiedMerkleRoot ? (
+                              <Check className="w-3 h-3" strokeWidth={1.8} />
+                            ) : (
+                              <Copy className="w-3 h-3" strokeWidth={1.6} />
+                            )}
+                            {copiedMerkleRoot ? `${dict.copied} ✓` : dict.copyMerkleRoot}
+                          </Button>
+                          <Button variant="secondary" size="xs" onClick={verifyProofOrReceipt}>
+                            <ExternalLink className="w-3 h-3" strokeWidth={1.6} />
+                            {dict.verifyProofReceipt}
+                          </Button>
+                          <Button variant="secondary" size="xs" onClick={exportAuditPacket}>
+                            <Download className="w-3 h-3" strokeWidth={1.6} />
+                            {dict.exportAuditJson}
+                          </Button>
+                        </div>
+                      </div>
+                      {proofActionError ? (
+                        <p className="proof-action-error" role="alert">{proofActionError}</p>
+                      ) : null}
                     </div>
 
                     {/* Sleek Action Strip */}

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { APP_VERSION } from '../config/version';
 import { postJson, resolveApiUrl, safeHref } from '../lib/api';
+import { writeTextToClipboard } from '../lib/clipboard';
 import {
   PACK_PRESETS,
   SYNTHETIC_FMC541_PASS,
@@ -28,7 +29,7 @@ import {
   SYNTHETIC_PINT_AE_VALID,
   type PackId,
 } from '../lib/presets';
-import { I18N, Ltr, formatAed, formatMoney, formatNumber, formatUsd, type Locale } from '../i18n/index';
+import { DICTIONARY, I18N, Ltr, formatAed, formatMoney, formatNumber, formatUsd, type Locale } from '../i18n/index';
 import {
   Badge,
   Button,
@@ -88,6 +89,7 @@ export function ClearingDesk({
   const [hoverRuleId, setHoverRuleId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
+  const [shareCopyError, setShareCopyError] = useState(false);
 
   const [rebuttalOpen, setRebuttalOpen] = useState(false);
   const [checkoutInfo, setCheckoutInfo] = useState<Record<string, unknown> | null>(null);
@@ -198,15 +200,21 @@ export function ClearingDesk({
     else setLeadResult(res.data);
   };
 
-  const copyShareLink = () => {
+  const copyShareLink = async () => {
     const sharePath = typeof result?.share_url === 'string' ? result.share_url : null;
     const valid = safeHref(sharePath);
     if (!valid) return;
     const abs = resolveApiUrl(valid);
     const finalUrl = abs.startsWith('http') ? abs : `${window.location.origin}${abs}`;
-    navigator.clipboard?.writeText(finalUrl).catch(() => {});
-    setCopiedShare(true);
-    setTimeout(() => setCopiedShare(false), 1800);
+    try {
+      await writeTextToClipboard(finalUrl);
+      setShareCopyError(false);
+      setCopiedShare(true);
+      window.setTimeout(() => setCopiedShare(false), 1800);
+    } catch {
+      setCopiedShare(false);
+      setShareCopyError(true);
+    }
   };
 
   const findings: Finding[] = Array.isArray(result?.findings)
@@ -435,14 +443,21 @@ export function ClearingDesk({
                     {dict.printPacket}
                   </Button>
                   {typeof result.share_url === 'string' && safeHref(result.share_url) ? (
-                    <Button size="sm" variant="secondary" onClick={copyShareLink}>
-                      {copiedShare ? (
-                        <Check className="w-3.5 h-3.5 text-pass-ink" strokeWidth={1.75} />
-                      ) : (
-                        <Share2 className="w-3.5 h-3.5" strokeWidth={1.6} />
-                      )}
-                      {copiedShare ? dict.linkCopied : dict.shareLinkBtn}
-                    </Button>
+                    <>
+                      <Button size="sm" variant="secondary" onClick={copyShareLink}>
+                        {copiedShare ? (
+                          <Check className="w-3.5 h-3.5 text-pass-ink" strokeWidth={1.75} />
+                        ) : (
+                          <Share2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                        )}
+                        {copiedShare ? dict.linkCopied : dict.shareLinkBtn}
+                      </Button>
+                      {shareCopyError ? (
+                        <span className="text-[10px] text-block-ink" role="alert">
+                          {DICTIONARY[locale].copyActionFailed}
+                        </span>
+                      ) : null}
+                    </>
                   ) : null}
                 </>
               ) : (

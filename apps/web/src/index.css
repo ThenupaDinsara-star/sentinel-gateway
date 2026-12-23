@@ -78,6 +78,13 @@
   padding: 0.2rem;
 }
 
+.nav-group-divider {
+  width: 16px;
+  height: 1px;
+  margin: 0.25rem auto 0.5rem;
+  background: rgba(255, 255, 255, 0.12);
+}
+
 /* Layer 2: Obsidian Dark (Default — neutral, glare-resistant, zero muddy blue-gray) */
 :root,
 [data-theme='dark'],
@@ -351,9 +358,9 @@ body {
 }
 
 .locale-option.is-active {
-  color: #f8fafc;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.055));
-  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #000000;
+  background: linear-gradient(180deg, #FFFFFF, #CBD5E1);
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
 .hero-specular {
@@ -491,14 +498,14 @@ body {
 
 .confidence-gauge-threshold {
   stroke: #00F0A0;
-  stroke-dasharray: 260 295;
+  stroke-dasharray: 238 270;
   stroke-linecap: round;
   filter: drop-shadow(0 0 4px rgba(0, 240, 160, 0.55));
 }
 
 .confidence-gauge-sweep {
   stroke: #00D1FF;
-  stroke-dasharray: 12 283;
+  stroke-dasharray: 12 258;
   stroke-linecap: round;
   opacity: 0;
   transform-origin: 56px 56px;
@@ -992,6 +999,20 @@ body {
   color: #A1A1AA;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.proof-action-bar {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border-block: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.035), rgba(14, 16, 20, 0.55));
+}
+
+.proof-action-error {
+  color: #FF2E54;
+  font-size: 10px;
 }
 
 .ledger-card {

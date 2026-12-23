@@ -310,14 +310,14 @@ export function VisionExtractor({ locale }: { locale: Locale }) {
                     const [ymin, xmin, ymax, xmax] = tp.bbox;
                     const low = tp.confidence < 0.88;
                     const selected = activeIdx === idx;
-                    const stroke = low ? '#F59E0B' : '#10B981';
+                    const stroke = low ? '#FFB800' : '#00F0A0';
                     const fill = low
                       ? selected
-                        ? 'rgba(245, 158, 11, 0.25)'
-                        : 'rgba(245, 158, 11, 0.1)'
+                        ? 'rgba(255, 184, 0, 0.25)'
+                        : 'rgba(255, 184, 0, 0.1)'
                       : selected
-                        ? 'rgba(16, 185, 129, 0.22)'
-                        : 'rgba(16, 185, 129, 0.07)';
+                        ? 'rgba(0, 240, 160, 0.22)'
+                        : 'rgba(0, 240, 160, 0.07)';
                     return (
                       <g
                         key={idx}

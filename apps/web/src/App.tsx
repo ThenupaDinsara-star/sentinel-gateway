@@ -239,12 +239,14 @@ function WorkbenchShell() {
 
   const renderNavGroups = (isCollapsed: boolean) => (
     <div className="py-3 space-y-4">
-      {NAV_GROUPS.map((group) => (
+      {NAV_GROUPS.map((group, groupIndex) => (
         <div key={group.groupKey} className="space-y-0.5">
           {!isCollapsed ? (
             <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-fg-dim">
               {t.groups[group.groupKey]}
             </div>
+          ) : groupIndex > 0 ? (
+            <div className="nav-group-divider" aria-hidden="true" />
           ) : null}
           <div className={`space-y-0.5 ${isCollapsed ? 'px-1.5' : 'px-2'}`}>
             {group.items.map(({ id, icon: Icon, shortcut }) => {
@@ -474,7 +476,7 @@ function WorkbenchShell() {
                 type="button"
                 onClick={() => setLocale('en')}
                 aria-pressed={locale === 'en'}
-                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-mono font-medium transition-colors ${
+                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-sans font-medium transition-colors ${
                   locale === 'en' ? 'is-active' : ''
                 }`}
               >
@@ -484,7 +486,7 @@ function WorkbenchShell() {
                 type="button"
                 onClick={() => setLocale('ar')}
                 aria-pressed={locale === 'ar'}
-                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-mono font-medium transition-colors ${
+                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-sans font-medium transition-colors ${
                   locale === 'ar' ? 'is-active' : ''
                 }`}
               >

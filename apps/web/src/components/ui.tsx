@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Copy, X } from 'lucide-react';
-import { Ltr } from '../i18n/index';
+import { AlertCircle, Check, ChevronDown, ChevronRight, Copy, X } from 'lucide-react';
+import { writeTextToClipboard } from '../lib/clipboard';
+import { DICTIONARY, Ltr } from '../i18n/index';
 
 export { Ltr };
 
@@ -139,7 +140,7 @@ export function Button({
 }) {
   const v = {
     primary: 'bg-fg text-bg border border-transparent hover:opacity-90',
-    emerald: 'bg-pass text-[#02140D] border border-transparent font-semibold hover:brightness-105',
+    emerald: 'bg-pass text-black border border-transparent font-semibold hover:brightness-105',
     secondary: 'bg-elevated text-fg border border-border-strong hover:bg-subtle',
     danger: 'bg-block/15 text-block-ink border border-block/30 hover:bg-block/20',
     pass: 'bg-pass/15 text-pass-ink border border-pass/30 hover:bg-pass/20',
@@ -171,23 +172,35 @@ export function HashChip({
   truncate?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const locale = typeof document !== 'undefined' && document.documentElement.lang === 'ar' ? 'ar' : 'en';
+  const dict = DICTIONARY[locale];
   if (!value) return <span className="text-[11px] font-mono text-fg-dim">--</span>;
   const shown = truncate && value.length > 22 ? `${value.slice(0, 10)}...${value.slice(-8)}` : value;
-  const onCopy = () => {
-    navigator.clipboard?.writeText(value).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+  const onCopy = async () => {
+    setCopyFailed(false);
+    try {
+      await writeTextToClipboard(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+      setCopyFailed(true);
+    }
   };
   return (
     <button
       type="button"
       onClick={onCopy}
-      title={value}
+      title={copyFailed ? dict.copyActionFailed : value}
+      aria-label={copyFailed ? dict.copyActionFailed : dict.copy}
       className="proof-chip ltr-pin ease-sentinel inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-elevated hover:bg-subtle text-[11px] font-mono text-fg-muted hover:text-fg transition-colors max-w-full"
     >
       {label ? <Ltr className="text-fg-dim">{label}:</Ltr> : null}
       <Ltr className="truncate">{shown}</Ltr>
-      {copied ? (
+      {copyFailed ? (
+        <AlertCircle className="w-3 h-3 text-block-ink shrink-0" strokeWidth={1.75} />
+      ) : copied ? (
         <Check className="w-3 h-3 text-pass-ink shrink-0" strokeWidth={1.75} />
       ) : (
         <Copy className="w-3 h-3 text-fg-dim shrink-0" strokeWidth={1.5} />
@@ -206,10 +219,19 @@ export function CodeBlock({
   label?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard?.writeText(code).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1400);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const locale = typeof document !== 'undefined' && document.documentElement.lang === 'ar' ? 'ar' : 'en';
+  const dict = DICTIONARY[locale];
+  const copy = async () => {
+    setCopyFailed(false);
+    try {
+      await writeTextToClipboard(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch {
+      setCopied(false);
+      setCopyFailed(true);
+    }
   };
   return (
     <div className="print-proof glass-panel rounded-xl overflow-hidden bg-bg border border-border">
@@ -219,14 +241,17 @@ export function CodeBlock({
           <button
             type="button"
             onClick={copy}
+            title={copyFailed ? dict.copyActionFailed : undefined}
             className="no-print ease-sentinel inline-flex items-center gap-1 text-[11px] text-fg-muted hover:text-fg shrink-0"
           >
-            {copied ? (
+            {copyFailed ? (
+              <AlertCircle className="w-3 h-3 text-block-ink" strokeWidth={1.75} />
+            ) : copied ? (
               <Check className="w-3 h-3 text-pass-ink" strokeWidth={1.75} />
             ) : (
               <Copy className="w-3 h-3" strokeWidth={1.5} />
             )}
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? dict.copied : copyFailed ? dict.copyActionFailed : dict.copy}
           </button>
         </div>
       ) : null}
