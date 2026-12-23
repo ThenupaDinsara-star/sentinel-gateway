@@ -34,7 +34,6 @@ import {
   formatMoney,
   formatNumber,
   type Locale,
-  type TranslationKey,
   type WorkspaceId,
 } from '../i18n/index';
 import { agentReducer, INITIAL_AGENT_STATE } from '../state/agentMachine';
@@ -66,14 +65,27 @@ const GATE_STAGES: readonly GateStage[] = [
   { id: 'seal', index: 5, labelKey: 'gateSeal' },
 ];
 
-const EVENT_LABELS: Record<string, { label: string; tone: 'info' | 'pass' | 'hold' | 'block' | 'neutral' }> = {
-  'agent.plan': { label: 'Plan', tone: 'info' },
-  'agent.tool_call': { label: 'Rule Gate', tone: 'neutral' },
-  'agent.tool_result': { label: 'Observation', tone: 'pass' },
-  'agent.self_correction': { label: 'Counter-Verify', tone: 'hold' },
-  'agent.guardrail': { label: 'Guardrail', tone: 'block' },
-  'agent.input_required': { label: 'Input Required', tone: 'hold' },
-  'agent.complete': { label: 'Merkle Seal', tone: 'pass' },
+const EVENT_LABELS: Record<
+  string,
+  {
+    labelKey:
+      | 'eventPlan'
+      | 'eventRuleGate'
+      | 'eventObservation'
+      | 'eventCounterVerify'
+      | 'eventGuardrail'
+      | 'eventInputRequired'
+      | 'eventMerkleSeal';
+    tone: 'info' | 'pass' | 'hold' | 'block' | 'neutral';
+  }
+> = {
+  'agent.plan': { labelKey: 'eventPlan', tone: 'info' },
+  'agent.tool_call': { labelKey: 'eventRuleGate', tone: 'neutral' },
+  'agent.tool_result': { labelKey: 'eventObservation', tone: 'pass' },
+  'agent.self_correction': { labelKey: 'eventCounterVerify', tone: 'hold' },
+  'agent.guardrail': { labelKey: 'eventGuardrail', tone: 'block' },
+  'agent.input_required': { labelKey: 'eventInputRequired', tone: 'hold' },
+  'agent.complete': { labelKey: 'eventMerkleSeal', tone: 'pass' },
 };
 
 function presetCategory(p: AgentPreset): FilterCategory {
@@ -83,7 +95,8 @@ function presetCategory(p: AgentPreset): FilterCategory {
   return 'einv';
 }
 
-function presetShortTitle(p: AgentPreset): string {
+function presetShortTitle(p: AgentPreset, locale: Locale): string {
+  if (locale === 'ar') return p.ar.title;
   switch (p.id) {
     case 'dnd-24k':
       return 'Ocean D&D Detention';
@@ -155,31 +168,37 @@ function daysBetween(startIso?: string, endIso?: string): number | null {
   return Math.max(0, Math.round((b - a) / 86_400_000));
 }
 
-function buildChecklistForPreset(p: AgentPreset): Array<{ code: string; title: string; note?: string }> {
+export interface ChecklistItem {
+  code: string;
+  title: string;
+  arTitle: string;
+}
+
+export function buildChecklistForPreset(p: AgentPreset): ChecklistItem[] {
   const pack = String(p.body.packId ?? '');
   if (pack === 'fmc541') {
     return [
-      { code: '§ 541.7', title: '30-day VOCC invoice issuance deadline' },
-      { code: '§ 541.6(e)', title: 'Mandatory compliance certification text' },
-      { code: '§ 541.6(c)', title: 'Daily rate & container arithmetic match' },
-      { code: 'RFC 6962', title: 'JCS canonical leaf & Merkle proof' },
+      { code: '§ 541.7', title: '30-day VOCC invoice issuance deadline', arTitle: 'المهلة النظامية لإصدار الفاتورة خلال 30 يوماً' },
+      { code: '§ 541.6(e)', title: 'Mandatory compliance certification text', arTitle: 'نص شهادة الامتثال الإلزامية' },
+      { code: '§ 541.6(c)', title: 'Daily rate & container arithmetic match', arTitle: 'مطابقة السعر اليومي وحسابات الحاويات' },
+      { code: 'RFC 6962', title: 'JCS canonical leaf & Merkle proof', arTitle: 'ورقة معيارية وفق JCS وإثبات ميركل' },
     ];
   }
   if (pack === 'ucp600') {
     return [
-      { code: 'MT700', title: 'Credit terms & tolerance present' },
-      { code: 'Art. 14(c)', title: '21-day presentation window' },
-      { code: 'Art. 28', title: 'CIF insurance >= 110% coverage' },
-      { code: 'Art. 20', title: 'BoL port & on-board date match' },
-      { code: 'RFC 6962', title: 'JCS canonical leaf & Merkle proof' },
+      { code: 'MT700', title: 'Credit terms & tolerance present', arTitle: 'شروط الاعتماد وحدود السماح' },
+      { code: 'Art. 14(c)', title: '21-day presentation window', arTitle: 'مهلة تقديم المستندات خلال 21 يوماً' },
+      { code: 'Art. 28', title: 'CIF insurance >= 110% coverage', arTitle: 'تغطية التأمين بنسبة لا تقل عن 110٪' },
+      { code: 'Art. 20', title: 'BoL port & on-board date match', arTitle: 'مطابقة ميناء بوليصة الشحن وتاريخ الشحن على متن السفينة' },
+      { code: 'RFC 6962', title: 'JCS canonical leaf & Merkle proof', arTitle: 'ورقة معيارية وفق JCS وإثبات ميركل' },
     ];
   }
   return [
-    { code: 'MOD_04', title: '15-digit UAE TRN validation' },
-    { code: 'MOD_07', title: 'UAE +04:00 issueTime (ibr-190-ae)' },
-    { code: 'MD 197', title: 'VAT tax-group & line arithmetic' },
-    { code: 'C >= 0.88', title: 'Fail-closed extraction confidence gate' },
-    { code: 'UBL 2.1', title: 'XML compilation & Merkle seal' },
+    { code: 'MOD_04', title: '15-digit UAE TRN validation', arTitle: 'التحقق من الرقم الضريبي الإماراتي المكوّن من 15 خانة' },
+    { code: 'MOD_07', title: 'UAE +04:00 issueTime (ibr-190-ae)', arTitle: 'وقت الإصدار بتوقيت الإمارات +04:00' },
+    { code: 'MD 197', title: 'VAT tax-group & line arithmetic', arTitle: 'مطابقة مجموعة ضريبة القيمة المضافة وحسابات البنود' },
+    { code: 'C >= 0.88', title: 'Fail-closed extraction confidence gate', arTitle: 'بوابة ثقة الاستخراج والإغلاق الآمن' },
+    { code: 'UBL 2.1', title: 'XML compilation & Merkle seal', arTitle: 'تجميع XML وختم ميركل' },
   ];
 }
 
@@ -207,6 +226,35 @@ function MoneyDisplay({
       <span className="opacity-65">{match[1]}</span>
       <span>{match[2]}</span>
     </Ltr>
+  );
+}
+
+const FACT_TOKEN_PATTERN =
+  /(§\s*\d+(?:\.\d+)?(?:\([a-z]\))?|RFC\s+\d+|U\+[A-Z0-9]+|\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?(?:[+-]\d{2}:\d{2})?)?|[A-Z]{2,}[A-Z0-9]*(?:[-_/][A-Z0-9]+)*|\d[\d,]*(?:\.\d+)?(?:%|٪)?)/g;
+
+function FactValue({
+  value,
+  locale,
+  className = '',
+}: {
+  value: string;
+  locale: Locale;
+  className?: string;
+}) {
+  if (locale === 'en') {
+    return <Ltr className={className}>{value}</Ltr>;
+  }
+  return (
+    <span
+      dir="auto"
+      translate="no"
+      className={`notranslate tabular-nums ${className}`}
+      style={{ unicodeBidi: 'isolate' }}
+    >
+      {value.split(FACT_TOKEN_PATTERN).map((part, index) =>
+        index % 2 === 1 ? <Ltr key={`${part}-${index}`}>{part}</Ltr> : part
+      )}
+    </span>
   );
 }
 
@@ -272,6 +320,10 @@ export function AgentMissionControl({
   );
 
   const selectedAmount = useMemo(() => presetNumericAmount(currentPreset), [currentPreset]);
+  const displayFacts = useMemo(
+    () => (locale === 'ar' ? currentPreset.ar.briefFacts : currentPreset.briefFacts),
+    [currentPreset, locale]
+  );
 
   const loadPreset = useCallback((preset: AgentPreset) => {
     abortRef.current?.abort();
@@ -457,6 +509,26 @@ export function AgentMissionControl({
   const totalExposure = Number(taskRecord?.totalExposure ?? 0);
   const currency = String(taskRecord?.currency ?? selectedAmount.currency);
   const killSwitch = fsm.status === 'held' || taskRecord?.killSwitchTriggered === true;
+  const heroAmount = taskRecord ? totalExposure : selectedAmount.amount;
+  const heroCurrency = taskRecord ? currency : selectedAmount.currency;
+  const heroStatusLabel = running
+    ? dict.auditingLive
+    : killSwitch || resumeState
+      ? dict.verdictEscalated
+      : taskRecord
+        ? verdictVal === 'PASS'
+          ? dict.verdictCleared
+          : dict.verdictBlocked
+        : dict.readyForAudit;
+  const heroStatusTone = running
+    ? 'info'
+    : killSwitch || resumeState
+      ? 'hold'
+      : taskRecord
+        ? verdictVal === 'PASS'
+          ? 'pass'
+          : 'block'
+        : 'neutral';
   const persistedFlag = taskRecord?.persisted;
   const dbDegraded = persistedFlag === false;
 
@@ -531,12 +603,20 @@ export function AgentMissionControl({
   const pktObj = (currentPreset.body.packet ?? null) as Record<string, Record<string, unknown>> | null;
   const docObj = (currentPreset.body.document ?? null) as Record<string, unknown> | null;
 
-  const docIssuer = String(
-    invObj?.issuer_name ?? docObj?.sellerName ?? pktObj?.commercial_invoice?.issuer ?? 'Synthetic Trade Counterparty'
+  const docIssuerSource = String(
+    invObj?.issuer_name ?? docObj?.sellerName ?? pktObj?.commercial_invoice?.issuer ?? dict.notProvided
   );
-  const docBilled = String(
-    invObj?.billed_party_name ?? docObj?.buyerName ?? 'Consignee / Applicant'
+  const docBilledSource = String(
+    invObj?.billed_party_name ?? docObj?.buyerName ?? dict.notProvided
   );
+  const docIssuerArabic =
+    currentPreset.ar.briefFacts.find((fact) => ['الناقل', 'البائع'].includes(fact.label))?.value ??
+    dict.notProvided;
+  const docBilledArabic =
+    currentPreset.ar.briefFacts.find((fact) => ['الطرف المفوتر', 'المشتري'].includes(fact.label))
+      ?.value ?? dict.notProvided;
+  const docIssuer = locale === 'ar' ? docIssuerArabic : docIssuerSource;
+  const docBilled = locale === 'ar' ? docBilledArabic : docBilledSource;
   const docRef = String(
     invObj?.bol_number ??
       invObj?.invoice_number ??
@@ -552,7 +632,7 @@ export function AgentMissionControl({
       docRef
   );
   const docPort = String(
-    invObj?.port_of_discharge ?? pktObj?.bill_of_lading?.port_of_discharge ?? 'UAE / US'
+    invObj?.port_of_discharge ?? pktObj?.bill_of_lading?.port_of_discharge ?? dict.notProvided
   );
   const docInvDate = String(
     invObj?.invoice_date ?? docObj?.issueDate ?? pktObj?.commercial_invoice?.issue_date ?? ''
@@ -592,65 +672,13 @@ export function AgentMissionControl({
     onRunningChange?.(running);
   }, [onRunningChange, running]);
 
-  const ruleTitleKeys: Partial<Record<string, TranslationKey>> = {
-    '§ 541.7': 'rule5417',
-    '§ 541.6(e)': 'rule5416e',
-    '§ 541.6(c)': 'rule5416c',
-    'RFC 6962': 'ruleRfc6962',
-  };
-
   return (
-    <div className="flex-1 min-h-0 flex flex-col lg:overflow-hidden bg-bg">
-      {/* Executive verdict strip */}
-      <div className="min-h-[52px] lg:h-[52px] bg-surface border-b border-border grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x rtl:lg:divide-x-reverse divide-border shrink-0">
-        <div className="px-4 py-2 flex flex-col justify-center min-w-0">
-          <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-fg-dim">
-            <span className="truncate">{dict.exposureAtRisk}</span>
-          </div>
-          <div className="mt-0.5">
-            <MoneyDisplay
-              amount={selectedAmount.amount}
-              currency={selectedAmount.currency}
-              locale={locale}
-              className="text-[13.5px] font-semibold text-fg"
-            />
-          </div>
-        </div>
-
-        <div className="px-4 py-2 flex flex-col justify-center min-w-0">
-          <div className="text-[10.5px] font-medium text-fg-dim truncate">{dict.statutoryRegime}</div>
-          <div className="mt-0.5 text-[12px] font-semibold text-fg truncate">
-            <Ltr>{statutoryRegime}</Ltr>
-          </div>
-        </div>
-
-        <div className="px-4 py-2 flex flex-col justify-center min-w-0">
-          <div className="text-[10.5px] font-medium text-fg-dim truncate">
-            {dict.guardrailLabel}
-          </div>
-          <div className="flex items-center gap-1.5 mt-0.5 text-[12.5px] font-medium text-pass-ink">
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} />
-            <Ltr className="font-mono text-[12px] truncate">{dict.guardrailValue}</Ltr>
-          </div>
-        </div>
-
-        <div className="px-4 py-2 flex flex-col justify-center min-w-0">
-          <div className="text-[10.5px] font-medium text-fg-dim truncate">
-            {dict.privacyLabel}
-          </div>
-          <div className="flex items-center gap-1.5 mt-0.5 text-[12px] text-fg-muted">
-            <Lock className="w-3.5 h-3.5 shrink-0 text-fg-dim" strokeWidth={1.5} />
-            <Ltr className="font-mono text-[11.5px] truncate">{dict.privacyValue}</Ltr>
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Full-Height 2-Column Split Workbench */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row lg:divide-x rtl:lg:divide-x-reverse divide-border">
-        {/* Inline-Start: Ramp-Style Work Queue (308px desktop) */}
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-bg">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+        {/* Case dock */}
         <section
           aria-label={dict.activeQueue}
-          className="no-print w-full lg:w-[308px] shrink-0 bg-surface flex flex-col lg:min-h-0 border-b lg:border-b-0 border-border contain-pane"
+          className="no-print w-full max-w-full lg:w-[280px] lg:max-w-[280px] shrink-0 bg-surface flex flex-col lg:min-h-0 border-b lg:border-b-0 border-border contain-pane"
         >
           <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2 shrink-0">
             <span className="text-[11px] font-medium text-fg-muted">{dict.activeQueue}</span>
@@ -741,15 +769,15 @@ export function AgentMissionControl({
                     role="option"
                     aria-selected={active}
                     onClick={() => loadPreset(p)}
-                    className={`ease-sentinel relative w-full text-start px-3.5 py-3 transition-colors block ${
+                    className={`case-card ease-sentinel relative w-full text-start px-3.5 py-3 transition-colors block ${
                       active
                         ? 'bg-subtle border-s-2 border-pass'
                         : 'bg-surface border-s-2 border-transparent hover:bg-subtle'
                     }`}
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className="text-[12.5px] font-medium text-fg truncate">
-                        {presetShortTitle(p)}
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[12.5px] leading-5 font-medium text-fg break-words">
+                        {presetShortTitle(p, locale)}
                       </span>
                       <MoneyDisplay
                         amount={amt.amount}
@@ -759,12 +787,12 @@ export function AgentMissionControl({
                       />
                     </div>
                     <div className="flex items-center justify-between gap-2 mt-1">
-                      <Ltr className="text-[10.5px] text-fg-dim truncate">
-                        {p.corridor}
-                      </Ltr>
-                      <span className="inline-flex items-center gap-1.5 text-[10.5px] font-mono text-fg-muted shrink-0">
+                      <span className="text-[10.5px] text-fg-muted whitespace-normal break-words">
+                        {locale === 'ar' ? p.ar.subtitle : p.corridor}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[10.5px] text-fg-muted text-end">
                         <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
-                        <Ltr>{p.tag}</Ltr>
+                        <span>{locale === 'ar' ? p.ar.tag : p.tag}</span>
                       </span>
                     </div>
                   </button>
@@ -797,37 +825,65 @@ export function AgentMissionControl({
           </div>
         </section>
 
-        {/* Inline-End: Glass-Box Neuro-Symbolic Dossier */}
-        <section className="flex-1 min-w-0 flex flex-col lg:min-h-0 contain-pane">
-          {/* Case Header (56px) */}
-          <div className="min-h-[56px] lg:h-[56px] px-4 py-2 lg:py-0 border-b border-border bg-bg flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="min-w-0 flex items-center gap-2.5">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-[14px] font-semibold tracking-[-0.02em] text-fg truncate">
-                    {presetShortTitle(currentPreset)}
-                  </h2>
-                  <Badge tone="neutral" mono>
-                    <Ltr>{currentPreset.statutoryPack}</Ltr>
-                  </Badge>
+        {/* Sovereign command stage */}
+        <section className="flex-1 min-w-0 flex flex-col lg:min-h-0 overflow-y-auto contain-pane">
+          <div className="p-3 sm:p-4 lg:p-5 space-y-4">
+            <header className="hero-verdict rounded-lg p-4 sm:p-5 lg:p-6">
+              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                    <Badge tone={heroStatusTone}>{heroStatusLabel}</Badge>
+                    <Badge tone="neutral" mono>
+                      <Ltr>{statutoryRegime}</Ltr>
+                    </Badge>
+                  </div>
+                  <div className="text-[11px] font-medium text-fg-muted">{dict.exposureAtRisk}</div>
+                  <div className="mt-1">
+                    <MoneyDisplay
+                      amount={heroAmount}
+                      currency={heroCurrency}
+                      locale={locale}
+                      className="text-[clamp(1.8rem,4vw,3rem)] font-semibold tracking-tight text-fg"
+                    />
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 text-pass-ink">
+                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Ltr>{dict.guardrailValue}</Ltr>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-fg-muted">
+                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Ltr>{dict.privacyValue}</Ltr>
+                    </span>
+                  </div>
                 </div>
-                <Ltr className="text-[11px] text-fg-dim truncate block mt-0.5">
-                  {currentPreset.corridor}
-                </Ltr>
               </div>
-            </div>
+            </header>
 
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-[14px] font-semibold text-fg">
+                  {presetShortTitle(currentPreset, locale)}
+                </h2>
+                <p className="mt-1 text-[11px] text-fg-muted break-words">
+                  {locale === 'ar' ? currentPreset.ar.subtitle : currentPreset.description}
+                </p>
+              </div>
+              <span className="text-[10px] text-fg-dim">
+                {locale === 'ar' ? currentPreset.ar.description : currentPreset.description}
+              </span>
+            </div>
           </div>
 
-          {/* 5-Gate Live Rail (36px, aria-live polite) */}
+          {/* Connected 5-gate telemetry conduit */}
           <div
             role="status"
             aria-live="polite"
-            className="min-h-[36px] lg:h-[36px] border-b border-border bg-surface flex flex-col shrink-0"
+            className="mx-3 sm:mx-4 lg:mx-5 mb-4 rounded-lg border border-border bg-surface flex flex-col shrink-0"
           >
             {running ? <div className="progress-beam" aria-hidden="true" /> : null}
-            <div className="flex-1 px-3 flex items-center gap-1.5 overflow-x-auto">
-              {GATE_STAGES.map((stage, idx) => {
+            <div className="flex-1 p-3 grid grid-cols-1 sm:grid-cols-5 gap-2">
+              {GATE_STAGES.map((stage) => {
                 const done = gateSeen.has(stage.id);
                 const active = activeStage === stage.id;
                 const held = killSwitch && stage.id === 'extract';
@@ -842,7 +898,7 @@ export function AgentMissionControl({
                 return (
                   <React.Fragment key={stage.id}>
                     <div
-                      className={`ease-sentinel inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm text-[11px] whitespace-nowrap shrink-0 transition-colors ${
+                      className={`ease-sentinel relative inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 py-2 rounded-md text-[11px] min-w-0 transition-colors ${
                         held
                           ? 'bg-hold/15 text-hold-ink font-medium'
                           : active
@@ -853,23 +909,16 @@ export function AgentMissionControl({
                       }`}
                     >
                       <Ltr className="font-mono text-[10px] opacity-75">{stage.index}.</Ltr>
-                      <span>{dict[stage.labelKey]}</span>
-                      <span className="text-[9px] opacity-75">{stageStatus}</span>
+                      <span className="break-words">{dict[stage.labelKey]}</span>
+                      <span className="ms-auto text-[9px] opacity-75">{stageStatus}</span>
                       {ms !== undefined ? (
                         <Ltr className="font-mono text-[10px] opacity-80 tabular-nums">
                           {formatNumber(ms, locale, 0)}ms
                         </Ltr>
                       ) : held ? (
-                        <Ltr className="font-mono text-[10px]">HOLD</Ltr>
+                        <span className="text-[10px]">{dict.gateEscalated}</span>
                       ) : null}
                     </div>
-                    {idx < GATE_STAGES.length - 1 ? (
-                      <ArrowRight
-                        aria-hidden="true"
-                        className="w-3 h-3 text-fg-dim shrink-0 rtl:rotate-180"
-                        strokeWidth={1.5}
-                      />
-                    ) : null}
                   </React.Fragment>
                 );
               })}
@@ -877,9 +926,9 @@ export function AgentMissionControl({
           </div>
 
           {/* Lower Split (6 / 6 grid, internal scroll only) */}
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 lg:divide-x rtl:lg:divide-x-reverse divide-border lg:overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:divide-x rtl:lg:divide-x-reverse divide-border">
             {/* Left 6 Cols: Tangible Financial Document Sheet */}
-            <div className="lg:col-span-6 flex flex-col min-h-0 lg:overflow-y-auto p-4 space-y-3 border-b lg:border-b-0 border-border">
+            <div className="flex flex-col min-w-0 p-4 space-y-3 border-b lg:border-b-0 border-border">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-fg-dim">
                   {dict.tabDocument} · <Ltr>{docRef}</Ltr>
@@ -917,16 +966,27 @@ export function AgentMissionControl({
                   {/* Document Sheet Header */}
                   <div className="px-4 py-3 border-b border-border flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-[13px] font-semibold text-fg truncate">
-                        <span className="text-[10px] font-normal text-fg-dim">{dict.docCarrier}: </span>
-                        <Ltr>{docIssuer}</Ltr>
+                      <div className="text-[13px] font-semibold text-fg break-words">
+                        <span className="text-[10px] font-normal text-fg-dim">
+                          {String(currentPreset.body.packId ?? '') === 'fmc541' ? dict.docCarrier : dict.docIssuer}:{' '}
+                        </span>
+                        {locale === 'ar' ? (
+                          <span dir="auto" className="notranslate break-words">{docIssuer}</span>
+                        ) : (
+                          <Ltr className="break-words">{docIssuer}</Ltr>
+                        )}
                       </div>
-                      <div className="text-[11px] text-fg-dim mt-0.5 truncate">
-                        {dict.docBilledParty}: <Ltr className="text-fg-muted">{docBilled}</Ltr>
+                      <div className="text-[11px] text-fg-dim mt-0.5 break-words">
+                        {dict.docBilledParty}:{' '}
+                        {locale === 'ar' ? (
+                          <span dir="auto" className="notranslate text-fg-muted break-words">{docBilled}</span>
+                        ) : (
+                          <Ltr className="text-fg-muted break-words">{docBilled}</Ltr>
+                        )}
                       </div>
                     </div>
                     <Badge tone={currentPreset.tone === 'block' ? 'block' : currentPreset.tone === 'hold' ? 'hold' : 'info'} mono>
-                      <Ltr>{currentPreset.tag}</Ltr>
+                      <span>{locale === 'ar' ? currentPreset.ar.tag : currentPreset.tag}</span>
                     </Badge>
                   </div>
 
@@ -934,16 +994,18 @@ export function AgentMissionControl({
                   <div className="grid grid-cols-2 divide-x rtl:divide-x-reverse divide-border border-b border-border text-[11px]">
                     <div className="px-4 py-2 space-y-0.5">
                       <div className="text-fg-dim">{dict.docInvoiceNumber}</div>
-                      <Ltr className="font-mono text-fg font-medium block truncate">{docInvoiceNumber}</Ltr>
+                      <Ltr className="font-mono text-fg font-medium block break-all">{docInvoiceNumber}</Ltr>
                     </div>
                     <div className="px-4 py-2 space-y-0.5">
                       <div className="text-fg-dim">{dict.docPort}</div>
-                      <Ltr className="font-mono text-fg font-medium block truncate">{docPort}</Ltr>
+                      <Ltr className="font-mono text-fg font-medium block break-all">{docPort}</Ltr>
                     </div>
-                    <div className="px-4 py-2 space-y-0.5">
-                      <div className="text-fg-dim">{dict.docReference}</div>
-                      <Ltr className="font-mono text-fg font-medium block truncate">{docRef}</Ltr>
-                    </div>
+                    {docRef !== docInvoiceNumber ? (
+                      <div className="px-4 py-2 space-y-0.5">
+                        <div className="text-fg-dim">{dict.docReference}</div>
+                        <Ltr className="font-mono text-fg font-medium block break-all">{docRef}</Ltr>
+                      </div>
+                    ) : null}
                   </div>
                   <div className="px-4 py-2.5 border-b border-border flex items-center justify-between gap-3">
                     <span className="text-[11px] text-fg-dim">{dict.docAmountDue}</span>
@@ -987,7 +1049,9 @@ export function AgentMissionControl({
 
                   {/* Brief Facts Table */}
                   <div className="divide-y divide-border text-[11.5px]">
-                    {currentPreset.briefFacts.map((fact) => {
+                    {displayFacts
+                      .filter((fact) => !/^(amount due|invoice amount|gross total|invoice|الرسوم المستحقة|قيمة الفاتورة|الإجمالي المستحق|رقم الفاتورة)$/i.test(fact.label))
+                      .map((fact) => {
                       const flagged =
                         fact.value.toLowerCase().includes('absent') ||
                         fact.value.toLowerCase().includes('0.72') ||
@@ -995,18 +1059,18 @@ export function AgentMissionControl({
                       return (
                         <div
                           key={fact.label}
-                          className={`px-4 py-2 flex items-baseline justify-between gap-3 ${
+                          className={`px-4 py-2 grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start gap-3 ${
                             flagged ? 'bg-block/5' : ''
                           }`}
                         >
-                          <span className="text-fg-dim shrink-0">{fact.label}</span>
-                          <Ltr
-                            className={`text-end font-mono text-[11px] ${
+                          <span className="text-fg-muted break-words">{fact.label}</span>
+                          <FactValue
+                            locale={locale}
+                            value={fact.value.replace(/\((\d+)\s+days\)/i, '($1d)')}
+                            className={`text-start font-mono text-[11px] whitespace-normal break-words ${
                               flagged ? 'text-block-ink font-semibold' : 'text-fg'
                             }`}
-                          >
-                            {fact.value.replace(/\((\d+)\s+days\)/i, '($1d)')}
-                          </Ltr>
+                          />
                         </div>
                       );
                     })}
@@ -1020,15 +1084,15 @@ export function AgentMissionControl({
                       </div>
                       <div className="divide-y divide-border text-[11px]">
                         {rateRows.map((row, idx) => {
-                          const label = String(row.tier ?? row.description ?? `Line ${idx + 1}`);
+                          const label = String(row.tier ?? row.description ?? `${dict.lineItem} ${idx + 1}`);
                           const sub = row.start_date
                             ? `${String(row.start_date)}..${String(row.end_date ?? '')}`
-                            : `Qty ${String(row.quantity ?? 1)}`;
+                            : `${dict.quantityShort} ${String(row.quantity ?? 1)}`;
                           const total = Number(row.line_total ?? row.lineTotal ?? 0);
                           return (
                             <div key={idx} className="px-4 py-2 flex items-center justify-between gap-2">
                               <div className="min-w-0">
-                                <div className="text-fg truncate">{label}</div>
+                                <div className="text-fg whitespace-normal break-words">{label}</div>
                                 <Ltr className="text-[10px] font-mono text-fg-dim">{sub}</Ltr>
                               </div>
                               <MoneyDisplay
@@ -1078,7 +1142,7 @@ export function AgentMissionControl({
             </div>
 
             {/* Right 6 Cols: Pre-Run Statutory Checklist / Live Verdict Banner & SSE Trace */}
-            <div className="lg:col-span-6 flex flex-col min-h-0 lg:overflow-y-auto p-4 space-y-3">
+            <div className="flex flex-col min-w-0 p-4 space-y-3">
               {/* Error banner */}
               {errorMsg ? (
                 <div className="px-3.5 py-2.5 rounded-md bg-block/10 text-block-ink text-xs flex items-start gap-2">
@@ -1128,8 +1192,7 @@ export function AgentMissionControl({
                           ? 'pass'
                           : 'neutral'
                       : 'neutral';
-                  const titleKey = ruleTitleKeys[item.code];
-                  const title = locale === 'ar' && titleKey ? dict[titleKey] : item.title;
+                  const title = locale === 'ar' ? item.arTitle : item.title;
                   return (
                     <div
                       key={item.code}
@@ -1139,7 +1202,7 @@ export function AgentMissionControl({
                         <span className="w-1.5 h-1.5 rounded-full bg-fg-dim/60 shrink-0" />
                         <div className="min-w-0">
                           <Ltr className="text-[11px] font-mono text-fg-muted">{item.code}</Ltr>
-                          <div className="text-[12px] text-fg truncate">{title}</div>
+                          <div className="text-[12px] text-fg whitespace-normal break-words">{title}</div>
                         </div>
                       </div>
                       <Badge tone={statusTone}>{statusLabel}</Badge>
@@ -1157,12 +1220,12 @@ export function AgentMissionControl({
                       <Ltr>§ 541.4</Ltr> · {dict.historicalVacatedDescription}
                     </p>
                   </div>
-                  <Badge tone="neutral">ADVISORY</Badge>
+                  <Badge tone="neutral">{dict.advisoryLabel}</Badge>
                   </div>
                 ) : null}
                 {fsm.status === 'idle' ? (
                   <p className="text-[11px] text-fg-dim leading-relaxed">
-                  {currentPreset.description}
+                  {locale === 'ar' ? currentPreset.ar.description : currentPreset.description}
                   </p>
                 ) : null}
               </div>
@@ -1199,7 +1262,7 @@ export function AgentMissionControl({
                     onChange={(e) => setResumeJson(e.target.value)}
                     rows={5}
                     spellCheck={false}
-                    aria-label="Evidence patch JSON"
+                    aria-label={dict.evidencePatchJson}
                     className="ltr-pin w-full px-2.5 py-2 text-[11px] font-mono rounded-sm bg-bg border border-border-strong text-fg focus:border-hold"
                   />
                   {resumeError ? (
@@ -1329,9 +1392,9 @@ export function AgentMissionControl({
                         <div key={i} className="px-3.5 py-2 space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
-                              <Badge tone={meta.tone}>{meta.label}</Badge>
+                              <Badge tone={meta.tone}>{dict[meta.labelKey]}</Badge>
                               <Ltr className="text-[11px] font-mono text-fg truncate">
-                                step {ev.step}
+                                {dict.eventStep} {ev.step}
                                 {typeof ev.data.tool === 'string' ? ` · ${ev.data.tool}` : ''}
                               </Ltr>
                             </div>

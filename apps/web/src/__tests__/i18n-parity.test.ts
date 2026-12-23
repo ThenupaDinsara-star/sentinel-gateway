@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ar, en, type TranslationKey } from '../i18n/index';
+import { AGENT_PRESETS } from '../lib/presets';
+import { buildChecklistForPreset } from '../workspaces/AgentMissionControl';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_SRC_DIR = path.resolve(__dirname, '..');
@@ -48,6 +50,32 @@ describe('i18n EN/AR parity and hygiene', () => {
       (key) => ar[key] === en[key] && !LATIN_ACRONYM_ALLOWLIST.has(key)
     );
     expect(leakedEnglish).toEqual([]);
+  });
+
+  it('provides Arabic titles, subtitles, tags, descriptions, facts, and rule titles for every preset', () => {
+    for (const preset of AGENT_PRESETS) {
+      for (const [field, value] of Object.entries({
+        title: preset.ar.title,
+        subtitle: preset.ar.subtitle,
+        tag: preset.ar.tag,
+        description: preset.ar.description,
+      })) {
+        expect(value.trim(), `${preset.id} has an empty Arabic ${field}`).not.toBe('');
+        expect(ARABIC_GLYPH_RE.test(value), `${preset.id} ${field} has no Arabic glyph`).toBe(true);
+      }
+
+      for (const fact of preset.ar.briefFacts) {
+        expect(fact.label.trim()).not.toBe('');
+        expect(fact.value.trim()).not.toBe('');
+        expect(ARABIC_GLYPH_RE.test(fact.label)).toBe(true);
+        expect(ARABIC_GLYPH_RE.test(fact.value)).toBe(true);
+      }
+
+      for (const rule of buildChecklistForPreset(preset)) {
+        expect(rule.arTitle.trim(), `${preset.id} ${rule.code} has an empty Arabic rule title`).not.toBe('');
+        expect(ARABIC_GLYPH_RE.test(rule.arTitle), `${preset.id} ${rule.code} has no Arabic glyph`).toBe(true);
+      }
+    }
   });
 
   it('contains zero stale version or node runtime strings in apps/web/src', () => {

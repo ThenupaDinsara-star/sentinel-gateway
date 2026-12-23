@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import {
   Radar,
   Scale,
@@ -141,7 +141,8 @@ export function App() {
 
 function WorkbenchShell() {
   const [workspace, setWorkspace] = useState<WorkspaceId>('mission');
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
+  const [railHovered, setRailHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(readInitialTheme);
   const [locale, setLocale] = useState<Locale>(readInitialLocale);
@@ -167,7 +168,7 @@ function WorkbenchShell() {
     safeStorage.setItem(STORAGE_KEYS.theme, theme);
   }, [theme]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.dir = locale === 'ar' ? 'rtl' : 'ltr';
     root.lang = locale;
@@ -209,6 +210,7 @@ function WorkbenchShell() {
   }, []);
 
   const isTerminalView = workspace === 'mission';
+  const railExpanded = !collapsed || railHovered;
 
   const renderNavGroups = (isCollapsed: boolean) => (
     <div className="py-3 space-y-4">
@@ -229,7 +231,9 @@ function WorkbenchShell() {
                   onClick={() => selectWorkspace(id)}
                   title={t.nav[id].label}
                   aria-current={active ? 'page' : undefined}
-                  className={`ease-sentinel relative w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] font-medium transition-colors ${
+                  className={`ease-sentinel relative w-full flex items-center gap-2 rounded-md text-[12.5px] font-medium transition-colors ${
+                    isCollapsed ? 'justify-center px-0 py-2' : 'px-2 py-1.5'
+                  } ${
                     active
                       ? 'bg-subtle text-fg'
                       : 'bg-transparent text-fg-muted hover:bg-subtle/60 hover:text-fg'
@@ -263,17 +267,19 @@ function WorkbenchShell() {
   );
 
   return (
-    <div className="min-h-screen lg:h-[100dvh] lg:overflow-hidden bg-bg text-fg flex">
-      {/* Desktop Left Rail (216px, collapsible to 56px) */}
+    <div className="relative min-h-screen overflow-x-hidden lg:h-[100dvh] lg:overflow-hidden bg-bg text-fg flex">
+      {/* Desktop icon dock expands over the workspace instead of squeezing it. */}
       <aside
-        className={`no-print hidden lg:flex flex-col border-e border-border bg-surface shrink-0 transition-[width] duration-150 ${
-          collapsed ? 'w-[56px]' : 'w-[216px]'
+        onMouseEnter={() => collapsed && setRailHovered(true)}
+        onMouseLeave={() => setRailHovered(false)}
+        className={`no-print hidden lg:flex flex-col border-e border-border bg-surface shadow-popover transition-[width] duration-150 absolute start-0 top-0 bottom-0 z-40 ${
+          railExpanded ? 'w-[244px]' : 'w-16'
         }`}
       >
-        <div className="h-[44px] px-3 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
+        <div className="h-[52px] px-2 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <SentinelLogo className="w-4 h-4 shrink-0 text-fg" />
-            {!collapsed ? (
+            {railExpanded ? (
               <div className="flex items-center gap-1.5 min-w-0">
                 <span translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
                   Sentinel Gateway
@@ -284,44 +290,42 @@ function WorkbenchShell() {
               </div>
             ) : null}
           </div>
-          {!collapsed ? (
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              className="ease-sentinel p-1 rounded-sm hover:bg-elevated text-fg-dim hover:text-fg"
-              aria-label={dict.collapseSidebar}
-            >
+          <button
+            type="button"
+            onClick={() => {
+              setCollapsed((value) => !value);
+              setRailHovered(false);
+            }}
+            className="ease-sentinel p-1 rounded-sm hover:bg-elevated text-fg-dim hover:text-fg shrink-0"
+            aria-label={railExpanded ? dict.collapseSidebar : dict.expandSidebar}
+            title={railExpanded ? dict.collapseSidebar : dict.expandSidebar}
+          >
+            {railExpanded ? (
               <PanelLeftClose className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.5} />
-            </button>
-          ) : null}
+            ) : (
+              <PanelLeftOpen className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.5} />
+            )}
+          </button>
         </div>
 
-        {collapsed ? (
-          <div className="flex justify-center pt-2">
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              className="ease-sentinel p-1.5 rounded-sm hover:bg-elevated text-fg-dim hover:text-fg"
-              aria-label={dict.expandSidebar}
-            >
-              <PanelLeftOpen className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.5} />
-            </button>
-          </div>
-        ) : null}
-
         <nav className="flex-1 overflow-y-auto" aria-label={dict.groupClearing}>
-          {renderNavGroups(collapsed)}
+          {renderNavGroups(railExpanded)}
         </nav>
 
-        {!collapsed ? (
-          <div className="px-3 py-2.5 border-t border-border space-y-1 shrink-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-pass-ink">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
-              <Ltr>C &gt;= 0.88</Ltr>
-            </div>
-            <p className="text-[10.5px] text-fg-dim leading-snug">{dict.disclaimerShort}</p>
+        <div
+          className={`border-t border-border shrink-0 ${
+            railExpanded ? 'px-3 py-2.5 space-y-1' : 'py-2.5 flex justify-center'
+          }`}
+          title={dict.guardrailValue}
+        >
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-pass-ink">
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+            {railExpanded ? <Ltr>{dict.guardrailValue}</Ltr> : null}
           </div>
-        ) : null}
+          {railExpanded ? (
+            <p className="text-[10.5px] text-fg-dim leading-snug">{dict.disclaimerShort}</p>
+          ) : null}
+        </div>
       </aside>
 
       {/* Mobile Slide-Over Navigation Drawer from inline-start */}
@@ -359,7 +363,7 @@ function WorkbenchShell() {
       ) : null}
 
       {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:ms-16">
         {/* Top Bar (52px desktop, wraps only on narrow mobile viewports) */}
         <header className="no-print app-header min-h-[52px] lg:h-[52px] px-3 md:px-4 py-1.5 lg:py-0 border-b border-border bg-surface flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -389,7 +393,7 @@ function WorkbenchShell() {
                 className={`ease-sentinel inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                   auditRunning
                     ? 'bg-block text-white hover:bg-red-400'
-                    : 'bg-pass text-[#04130f] hover:bg-[#34d399]'
+                    : 'bg-pass text-[#04130f] hover:bg-[#34d399] command-primary'
                 }`}
               >
                 {auditRunning ? (
@@ -444,7 +448,7 @@ function WorkbenchShell() {
                   locale === 'ar' ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
                 }`}
               >
-                AR
+                عربي
               </button>
             </div>
 

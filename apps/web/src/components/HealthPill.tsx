@@ -82,7 +82,11 @@ export function HealthPill({
         title={health.status === 'offline' ? dict.retry : undefined}
         className="ease-sentinel inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-elevated hover:bg-subtle text-[11px] font-medium transition-colors"
       >
-        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+        <span
+          className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor} ${
+            health.status === 'ok' ? 'live-pulse' : ''
+          }`}
+        />
         <span className="text-fg-muted whitespace-nowrap">{statusText}</span>
         {health.meta && health.status !== 'ok' ? (
           <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim tabular-nums">

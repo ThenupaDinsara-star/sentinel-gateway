@@ -249,6 +249,13 @@ export interface AgentPreset {
   tone: 'pass' | 'hold' | 'block' | 'info' | 'neutral';
   description: string;
   briefFacts: Array<{ label: string; value: string }>;
+  ar: {
+    title: string;
+    subtitle: string;
+    tag: string;
+    description: string;
+    briefFacts: Array<{ label: string; value: string }>;
+  };
   body: Record<string, unknown>;
 }
 
@@ -263,6 +270,21 @@ export const AGENT_PRESETS: AgentPreset[] = [
     tone: 'block',
     description:
       'Audits a late ocean detention invoice missing mandatory § 541.6(e) certification, runs counter-verification, and drafts a factual dispute packet.',
+    ar: {
+      title: 'تدقيق رسوم احتجاز بحري',
+      subtitle: 'مسار استيراد بحري · تدقيق الناقل',
+      tag: 'مخالفة نظامية',
+      description:
+        'يراجع فاتورة احتجاز بحري متأخرة تفتقر إلى شهادة الامتثال الإلزامية، وينفذ التحقق المضاد ويعد مسودة نزاع واقعية.',
+      briefFacts: [
+        { label: 'رقم الفاتورة', value: 'DND-2026-88412 · عينة اصطناعية' },
+        { label: 'الناقل', value: 'شركة باسيفيك هورايزن لاين' },
+        { label: 'الطرف المفوتر', value: 'شركة أبيكس فريت للاستيراد' },
+        { label: 'الرسوم المستحقة', value: '24,200 دولار أمريكي · 4 حاويات' },
+        { label: 'الإصدار مقابل آخر رسم', value: '2026-12-10 مقابل 2026-10-20 · 51 يوماً' },
+        { label: 'شهادة الامتثال النظامي', value: 'غير مرفقة بالفاتورة' },
+      ],
+    },
     briefFacts: [
       { label: 'Invoice', value: 'DND-2026-88412 (Synthetic)' },
       { label: 'Carrier', value: 'Pacific Horizon Line' },
@@ -290,6 +312,20 @@ export const AGENT_PRESETS: AgentPreset[] = [
     tone: 'hold',
     description:
       'Demonstrates structured pause when core MT700 documentary credit terms are absent; supply evidence inline to resume and seal the audit.',
+    ar: {
+      title: 'استكمال مستندات الاعتماد المستندي',
+      subtitle: 'مسار الصين إلى الإمارات · تمويل تجاري',
+      tag: 'استكمال الأدلة',
+      description:
+        'يوضح الإيقاف المنظم عند غياب شروط الاعتماد المستندي الأساسية؛ أرفق الأدلة المطلوبة لاستئناف التدقيق وختمه.',
+      briefFacts: [
+        { label: 'رقم الفاتورة', value: 'CI-2026-509 · عينة اصطناعية' },
+        { label: 'بوليصة الشحن', value: 'COSU-SYN-66201 · CNSHA إلى AEAUH' },
+        { label: 'قيمة الفاتورة', value: '180,000 دولار أمريكي' },
+        { label: 'الأدلة الناقصة', value: 'شروط الاعتماد المستندي MT700' },
+        { label: 'مرحلة المعالجة', value: 'إيقاف لاستكمال الأدلة قبل إصدار القرار' },
+      ],
+    },
     briefFacts: [
       { label: 'Invoice', value: 'CI-2026-509 (Synthetic)' },
       { label: 'Bill of Lading', value: 'COSU-SYN-66201 (CNSHA → AEAUH)' },
@@ -317,6 +353,21 @@ export const AGENT_PRESETS: AgentPreset[] = [
     tone: 'info',
     description:
       'Automatically routes a cross-border UAE Peppol invoice, validates MOD_01–MOD_13 rules, compiles UBL 2.1 XML, and anchors a Merkle proof.',
+    ar: {
+      title: 'تخليص فاتورة عبر مسار مزدوج',
+      subtitle: 'مسار الولايات المتحدة إلى الإمارات · فاتورة إلكترونية',
+      tag: 'توجيه آلي',
+      description:
+        'يوجه فاتورة بيبول إماراتية عابرة للحدود، ويتحقق من قواعد MOD_01–MOD_13، ويجمع ملف UBL 2.1 ويربط إثبات ميركل.',
+      briefFacts: [
+        { label: 'رقم الفاتورة', value: 'INV-AE-2026-00419 · عينة اصطناعية' },
+        { label: 'البائع', value: 'شركة النور للتوريدات الصناعية' },
+        { label: 'المشتري', value: 'شركة مركز الإمارات للخدمات اللوجستية' },
+        { label: 'الإجمالي المستحق', value: '15,750 درهماً · ضريبة القيمة المضافة 750 درهماً' },
+        { label: 'وقت إصدار الفاتورة', value: '2026-12-15 · 14:30 بتوقيت الإمارات' },
+        { label: 'النطاق التنظيمي', value: 'MD 197/2026 · منطقة تجارة حرة' },
+      ],
+    },
     briefFacts: [
       { label: 'Invoice', value: 'INV-AE-2026-00419 (Synthetic)' },
       { label: 'Seller', value: 'Al Noor Industrial Supplies LLC' },
@@ -343,6 +394,21 @@ export const AGENT_PRESETS: AgentPreset[] = [
     tone: 'hold',
     description:
       'Tests zero-width obfuscated prompt-injection stripping and UAE IBAN/TRN redaction while keeping the underlying invoice intact for deterministic audit.',
+    ar: {
+      title: 'دفاع جدار حماية الحافة',
+      subtitle: 'استقبال غير موثوق · حماية أمنية',
+      tag: 'حماية الإدخال',
+      description:
+        'يختبر إزالة تعليمات الحقن المموهة والمحارف عديمة العرض وتنقيح أرقام الحسابات والرقم الضريبي مع إبقاء الفاتورة الأصلية سليمة.',
+      briefFacts: [
+        { label: 'رقم الفاتورة', value: 'DND-2026-88412 · عينة اصطناعية' },
+        { label: 'الناقل', value: 'شركة باسيفيك هورايزن لاين' },
+        { label: 'الطرف المفوتر', value: 'شركة أبيكس فريت للاستيراد' },
+        { label: 'أسلوب الهجوم', value: 'محرف عديم العرض U+200B لتجاوز التعليمات' },
+        { label: 'البيانات الشخصية المضمنة', value: 'رقم حساب إماراتي ورقم ضريبي من 15 خانة' },
+        { label: 'سياسة الجدار الناري', value: 'تطبيع المدخلات وحجبها وتنقيحها قبل المعالجة' },
+      ],
+    },
     briefFacts: [
       { label: 'Invoice', value: 'DND-2026-88412 (Synthetic)' },
       { label: 'Attack Vector', value: 'Zero-width U+200B override in raw text' },
@@ -367,6 +433,19 @@ export const AGENT_PRESETS: AgentPreset[] = [
     tone: 'hold',
     description:
       'Minimum extraction confidence of 0.72 forces the fail-closed human kill-switch, blocking XML output and queuing the item for human review.',
+    ar: {
+      title: 'إيقاف تلقائي لانخفاض الثقة',
+      subtitle: 'مستند ممسوح ضوئياً · مفتاح الإيقاف الوقائي',
+      tag: 'تصعيد للمراجعة',
+      description:
+        'انخفاض ثقة الاستخراج إلى 0.72 يفعّل الإيقاف الوقائي، ويحجب إنشاء XML ويوجه الحالة إلى المراجعة البشرية.',
+      briefFacts: [
+        { label: 'رقم الفاتورة', value: 'INV-AE-2026-00419 · عينة اصطناعية' },
+        { label: 'أدنى ثقة للمربع', value: '0.72 · دون حد الضابط 0.88' },
+        { label: 'تجميع XML', value: 'محجوب وفق مبدأ الإغلاق الآمن' },
+        { label: 'النتيجة', value: 'إحالة إلى قائمة المراجعة البشرية' },
+      ],
+    },
     briefFacts: [
       { label: 'Invoice', value: 'INV-AE-2026-00419 (Synthetic)' },
       { label: 'Lowest Box Confidence', value: 'C = 0.72 (below 0.88 guardrail)' },
