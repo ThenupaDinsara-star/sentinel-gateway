@@ -246,7 +246,7 @@ function WorkbenchShell() {
               {t.groups[group.groupKey]}
             </div>
           ) : null}
-          <div className="space-y-0.5 px-2">
+          <div className={`space-y-0.5 ${isCollapsed ? 'px-1.5' : 'px-2'}`}>
             {group.items.map(({ id, icon: Icon, shortcut }) => {
               const active = workspace === id;
               return (
@@ -257,7 +257,7 @@ function WorkbenchShell() {
                   title={t.nav[id].label}
                   aria-current={active ? 'page' : undefined}
                   className={`nav-route ease-sentinel relative flex items-center gap-2 rounded-xl text-[12.5px] font-medium transition-colors ${
-                    isCollapsed ? 'w-10 h-10 mx-auto justify-center p-0' : 'w-full px-2 py-1.5'
+                    isCollapsed ? 'w-9 h-9 mx-auto justify-center p-0' : 'w-full px-2 py-1.5'
                   } ${
                     active
                       ? 'bg-subtle text-fg'
@@ -272,7 +272,7 @@ function WorkbenchShell() {
                   ) : null}
                   <span className={`nav-icon-tile ${active ? 'nav-icon-tile-active' : ''}`}>
                     <Icon
-                      className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-pass-ink' : 'text-fg-dim'}`}
+                      className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-pass-ink' : 'text-fg-dim'}`}
                       strokeWidth={1.6}
                     />
                   </span>
@@ -302,10 +302,10 @@ function WorkbenchShell() {
         className={`nav-dock no-print hidden lg:flex flex-col border-e border-border bg-surface shadow-popover transition-[width] duration-200 absolute start-0 top-0 bottom-0 z-40 ${
           railExpanded ? 'is-expanded' : ''
         } ${
-          railExpanded ? 'w-[248px]' : 'w-[60px]'
+          railExpanded ? 'w-[248px]' : 'w-[52px]'
         }`}
       >
-        <div className="h-14 px-2 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
+        <div className="h-12 px-2 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <span className="brand-core shrink-0">
               <SentinelHexCore className="w-[22px] h-[22px] text-pass-ink" />
@@ -394,9 +394,9 @@ function WorkbenchShell() {
       ) : null}
 
       {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:ms-[60px]">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:ms-[52px]">
         {/* Floating glass command bar */}
-        <header className="no-print app-header min-h-14 lg:h-14 px-3 md:px-5 py-1.5 lg:py-0 border-b border-border flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
+        <header className="no-print app-header h-12 min-h-12 px-3 md:px-4 border-b border-border flex flex-nowrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
@@ -410,10 +410,10 @@ function WorkbenchShell() {
               <span className="brand-core">
                 <SentinelHexCore className="w-[22px] h-[22px] text-pass-ink" />
               </span>
-              <span dir="ltr" translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.025em] text-fg whitespace-nowrap">
+              <span dir="ltr" translate="no" className="notranslate text-[12px] font-semibold tracking-[0.08em] uppercase text-fg whitespace-nowrap">
                 Sentinel Gateway
               </span>
-              <Ltr className="brand-version">{APP_VERSION}</Ltr>
+              <Ltr className="brand-version">{APP_VERSION} // NEURO-SYMBOLIC</Ltr>
             </div>
             <span className="hidden sm:block command-divider" />
             <div className="min-w-0 hidden sm:block">
@@ -431,7 +431,7 @@ function WorkbenchShell() {
               <button
                 type="button"
                 onClick={() => runAuditRef.current?.()}
-                className={`ease-sentinel inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                className={`ease-sentinel inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.045em] transition-colors whitespace-nowrap ${
                   auditRunning ? 'command-stop' : 'command-primary'
                 }`}
               >

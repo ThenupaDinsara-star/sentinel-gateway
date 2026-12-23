@@ -351,7 +351,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className={`glass-panel w-full ${maxWidthClass} bg-surface border border-border-strong rounded-2xl shadow-popover overflow-hidden`}
+        className={`glass-panel w-full ${maxWidthClass} bg-surface border border-border-strong rounded-md shadow-popover overflow-hidden`}
       >
         <div className="px-5 py-3.5 border-b border-border flex items-start justify-between gap-3">
           <div>

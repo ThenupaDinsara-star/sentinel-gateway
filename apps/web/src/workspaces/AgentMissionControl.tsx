@@ -307,6 +307,9 @@ export function AgentMissionControl({
 
   const [filter, setFilter] = useState<FilterCategory>('all');
   const [selectedPreset, setSelectedPreset] = useState<string>(AGENT_PRESETS[0].id);
+  const [displayExposure, setDisplayExposure] = useState(
+    () => presetNumericAmount(AGENT_PRESETS[0]).amount
+  );
   const [docMode, setDocMode] = useState<DocViewMode>('document');
   const [goalText, setGoalText] = useState<string>(String(AGENT_PRESETS[0].body.goal ?? ''));
   const [intakeText, setIntakeText] = useState<string>(JSON.stringify(AGENT_PRESETS[0].body, null, 2));
@@ -317,6 +320,8 @@ export function AgentMissionControl({
   const [fsm, dispatch] = useReducer(agentReducer, INITIAL_AGENT_STATE);
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const displayExposureRef = useRef(displayExposure);
+  const displayCurrencyRef = useRef(presetNumericAmount(AGENT_PRESETS[0]).currency);
 
   const [resumeJson, setResumeJson] = useState<string>(
     JSON.stringify({ packet: { mt700: SYNTHETIC_UCP600_DISCREPANT.mt700 } }, null, 2)
@@ -554,6 +559,40 @@ export function AgentMissionControl({
           ? 'pass'
           : 'block'
         : 'neutral';
+
+  useEffect(() => {
+    const frameId = { current: 0 };
+    const previousAmount = displayExposureRef.current;
+    const currencyChanged = displayCurrencyRef.current !== heroCurrency;
+    displayCurrencyRef.current = heroCurrency;
+
+    if (
+      currencyChanged ||
+      (typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
+      typeof window.requestAnimationFrame !== 'function' ||
+      previousAmount === heroAmount
+    ) {
+      displayExposureRef.current = heroAmount;
+      setDisplayExposure(heroAmount);
+      return;
+    }
+
+    const startedAt = performance.now();
+    const duration = 240;
+    const animate = (now: number) => {
+      const progress = Math.min(1, (now - startedAt) / duration);
+      const eased = 1 - (1 - progress) ** 3;
+      const nextAmount = Math.round(previousAmount + (heroAmount - previousAmount) * eased);
+      displayExposureRef.current = nextAmount;
+      setDisplayExposure(nextAmount);
+      if (progress < 1) frameId.current = requestAnimationFrame(animate);
+    };
+
+    frameId.current = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frameId.current);
+  }, [heroAmount, heroCurrency]);
+
   const persistedFlag = taskRecord?.persisted;
   const dbDegraded = persistedFlag === false;
 
@@ -703,7 +742,7 @@ export function AgentMissionControl({
         {/* Case dock */}
         <section
           aria-label={dict.activeQueue}
-          className="no-print w-full max-w-full lg:w-[280px] lg:max-w-[280px] shrink-0 bg-surface flex flex-col lg:min-h-0 border-b lg:border-b-0 border-border contain-pane"
+          className="no-print w-full max-w-full lg:w-[268px] lg:max-w-[268px] shrink-0 bg-surface flex flex-col lg:min-h-0 border-b lg:border-b-0 border-border contain-pane"
         >
           <div className="queue-heading px-3.5 py-3 border-b border-border flex items-center justify-between gap-2 shrink-0">
             <span className="text-[11px] font-semibold tracking-[0.08em] uppercase text-fg-muted">{dict.activeQueue}</span>
@@ -793,11 +832,16 @@ export function AgentMissionControl({
                     role="option"
                     aria-selected={active}
                     onClick={() => loadPreset(p)}
-                    className={`case-card ease-sentinel relative w-full text-start px-3.5 py-3 transition-colors block ${
+                    className={`case-card ease-sentinel relative w-full text-start px-3 py-2.5 transition-colors block ${
                       active
                         ? 'bg-subtle border-s-2 border-pass'
                         : 'bg-surface border-s-2 border-transparent hover:bg-subtle'
                     }`}
+                    onPointerMove={(event) => {
+                      const bounds = event.currentTarget.getBoundingClientRect();
+                      event.currentTarget.style.setProperty('--mx', `${event.clientX - bounds.left}px`);
+                      event.currentTarget.style.setProperty('--my', `${event.clientY - bounds.top}px`);
+                    }}
                   >
                     <div className="flex items-start gap-2.5">
                       <span className={`case-icon case-icon-${p.tone}`}>
@@ -858,13 +902,13 @@ export function AgentMissionControl({
 
         {/* Sovereign command stage */}
         <section className="flex-1 min-w-0 flex flex-col lg:min-h-0 overflow-y-auto contain-pane">
-          <div className="p-3 sm:p-4 lg:p-5">
-            <header className="hero-verdict glass-panel rounded-2xl p-4 sm:p-5 lg:p-6">
+          <div className="px-3 py-2.5 sm:px-4 lg:px-5">
+            <header className={`hero-verdict glass-panel hero-verdict-${heroStatusTone} rounded-md p-4 lg:px-5 lg:py-3.5`}>
               <div className="hero-core-layout">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-3">
+                  <div className="flex flex-wrap items-center gap-2 mb-2">
                     <span className="regime-chip">
-                      <span className="status-beacon status-beacon-pass" />
+                      <span className={`status-beacon status-beacon-${heroStatusTone}`} />
                       <Ltr>{statutoryRegime.toUpperCase()}</Ltr>
                     </span>
                     <Badge tone={heroStatusTone}>{heroStatusLabel}</Badge>
@@ -872,30 +916,43 @@ export function AgentMissionControl({
                   <h2 className="text-[16px] sm:text-[18px] font-semibold tracking-[-0.025em] text-fg">
                     {presetShortTitle(currentPreset, locale)}
                   </h2>
-                  <p className="hero-summary mt-1.5 max-w-2xl text-[11px] sm:text-xs leading-relaxed text-fg-muted">
-                    {locale === 'ar' ? currentPreset.ar.subtitle : currentPreset.description}
+                  <p className="hero-summary mt-1 text-[10px] sm:text-[11px] leading-snug text-fg-muted">
+                    {locale === 'ar' ? currentPreset.ar.subtitle : currentPreset.corridor}
                   </p>
-                  <div className="mt-5">
+                  <div className="mt-3">
                     <div className="hero-eyebrow mb-1">{dict.exposureAtRisk}</div>
                     <MoneyDisplay
-                      amount={heroAmount}
+                      amount={displayExposure}
                       currency={heroCurrency}
                       locale={locale}
-                      className="exposure-value text-[clamp(2.5rem,4vw,3.25rem)] font-semibold tracking-[-0.045em] leading-none text-fg"
+                      className="exposure-value text-[clamp(2.75rem,3.5vw,3rem)] font-semibold tracking-[-0.045em] leading-none text-fg"
                     />
                   </div>
                 </div>
 
                 <div className="hero-telemetry">
-                  <div className={`confidence-gauge ${running ? 'is-running' : ''}`} role="img" aria-label={dict.guardrailValue}>
+                  <div className={`confidence-gauge confidence-gauge-${heroStatusTone} ${running ? 'is-running' : ''}`} role="img" aria-label={dict.guardrailValue}>
                     <svg viewBox="0 0 112 112" className="confidence-gauge-svg" aria-hidden="true">
+                      <g className="confidence-gauge-ticks">
+                        {Array.from({ length: 36 }, (_, index) => (
+                          <line
+                            key={index}
+                            x1="56"
+                            y1={index % 3 === 0 ? '2' : '4'}
+                            x2="56"
+                            y2={index % 3 === 0 ? '8' : '6'}
+                            transform={`rotate(${index * 10} 56 56)`}
+                          />
+                        ))}
+                      </g>
                       <circle className="confidence-gauge-track" cx="56" cy="56" r="47" />
                       <circle className="confidence-gauge-threshold" cx="56" cy="56" r="47" />
+                      <circle className="confidence-gauge-inner" cx="56" cy="56" r="39" />
                       <circle className="confidence-gauge-sweep" cx="56" cy="56" r="47" />
                     </svg>
                     <div className="confidence-gauge-copy">
                       <Ltr className="confidence-gauge-value">C ≥ 0.88</Ltr>
-                      <span>{dict.guardrailLabel}</span>
+                      <span>{locale === 'ar' ? dict.guardrailLabel : 'FAIL-CLOSED'}</span>
                     </div>
                   </div>
                   <div className="hero-telemetry-stack">
@@ -906,9 +963,15 @@ export function AgentMissionControl({
                       <span className="min-w-0">
                         <span className="telemetry-label">{dict.privacyLabel}</span>
                         <Ltr className="telemetry-value">{dict.privacyValue}</Ltr>
-                        <Ltr className="telemetry-fingerprint">
-                          {merkleRoot ? merkleRoot.slice(0, 16) : 'SHA-256 · —'}
-                        </Ltr>
+                        <span className="telemetry-fingerprint">
+                          {merkleRoot ? (
+                            <Ltr>{merkleRoot.slice(0, 16)}</Ltr>
+                          ) : (
+                            <>
+                              <Ltr>SHA-256 //</Ltr> {dict.gateIdle}
+                            </>
+                          )}
+                        </span>
                       </span>
                     </div>
                     <div className="telemetry-capsule">
@@ -937,9 +1000,9 @@ export function AgentMissionControl({
           <div
             role="status"
             aria-live="polite"
-            className="gate-panel glass-panel mx-3 sm:mx-4 lg:mx-5 mb-4 rounded-2xl border border-border flex flex-col shrink-0"
+            className="gate-panel glass-panel mx-3 sm:mx-4 lg:mx-5 mb-2 rounded-md border border-border flex flex-col shrink-0"
           >
-            <div className={`gate-conduit p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-5 gap-2 ${running ? 'is-running' : ''}`}>
+            <div className={`gate-conduit p-2 sm:p-2.5 grid grid-cols-1 sm:grid-cols-5 gap-1.5 ${running ? 'is-running' : ''}`}>
               {GATE_STAGES.map((stage) => {
                 const done = gateSeen.has(stage.id);
                 const active = activeStage === stage.id;
@@ -982,9 +1045,9 @@ export function AgentMissionControl({
           </div>
 
           {/* Lower Split (6 / 6 grid, internal scroll only) */}
-          <div className="bento-deck grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:divide-x rtl:lg:divide-x-reverse divide-border">
+          <div className="bento-deck grid grid-cols-1 lg:grid-cols-2 lg:divide-x rtl:lg:divide-x-reverse divide-border">
             {/* Left 6 Cols: Tangible Financial Document Sheet */}
-          <div className="intelligence-panel flex flex-col min-w-0 p-4 space-y-3 border-b lg:border-b-0 border-border">
+          <div className="intelligence-panel flex flex-col min-w-0 p-3 lg:p-3 space-y-2 border-b lg:border-b-0 border-border">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-fg-dim">
                   {dict.tabDocument} · <Ltr>{docRef}</Ltr>
@@ -1018,7 +1081,7 @@ export function AgentMissionControl({
               </div>
 
               {docMode === 'document' ? (
-                <div className="ledger-card print-card glass-panel hero-specular rounded-xl bg-elevated border border-border overflow-hidden">
+                <div className={`ledger-card print-card glass-panel hero-specular rounded-md bg-elevated border border-border overflow-hidden ${running ? 'is-scanning' : ''}`}>
                   {/* Document Sheet Header */}
                   <div className="px-4 py-3 border-b border-border flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -1165,7 +1228,7 @@ export function AgentMissionControl({
                   ) : null}
                 </div>
               ) : docMode === 'edit' ? (
-                <div className="space-y-3">
+                <div className="space-y-2">
                   <div className="space-y-1">
                     <label htmlFor="audit-goal-input" className="text-[11px] font-medium text-fg-muted">
                       {dict.investigationGoal}
@@ -1265,6 +1328,29 @@ export function AgentMissionControl({
                     </div>
                   );
                   })}
+                </div>
+                <div className="trace-ticker" aria-live="polite" aria-label={dict.statutoryChecklist}>
+                  {events.slice(-2).length > 0
+                    ? events.slice(-2).map((event, index) => {
+                        const stage = GATE_STAGES.find((item) => item.id === classifyEventStage(event));
+                        const eventLabel = EVENT_LABELS[event.type] ?? EVENT_LABELS['agent.plan'];
+                        return (
+                          <div className="trace-ticker-row" key={`${event.step}-${event.type}-${index}`}>
+                            <Ltr className="trace-ticker-time">
+                              {formatNumber(event.receivedAtMs, locale, 0)}ms
+                            </Ltr>
+                            <span>{stage ? dict[stage.labelKey] : dict.gateIdle}</span>
+                            <span className="trace-ticker-event">{dict[eventLabel.labelKey]}</span>
+                          </div>
+                        );
+                      })
+                    : GATE_STAGES.slice(0, 2).map((stage) => (
+                        <div className="trace-ticker-row" key={stage.id}>
+                          <Ltr className="trace-ticker-time">{String(stage.index).padStart(2, '0')}</Ltr>
+                          <span>{dict[stage.labelKey]}</span>
+                          <span className="trace-ticker-event">{dict.gateIdle}</span>
+                        </div>
+                      ))}
                 </div>
                 {String(currentPreset.body.packId ?? '') === 'fmc541' ? (
                   <div className="historical-rule px-3.5 py-2.5 flex items-start justify-between gap-3">

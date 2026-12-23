@@ -20,8 +20,17 @@ export function HealthPill({
 }) {
   const [open, setOpen] = useState(false);
   const [baseUrlInput, setBaseUrlInput] = useState(getApiBaseUrl());
+  const [latencySamples, setLatencySamples] = useState<number[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   const dict = DICTIONARY[locale];
+
+  useEffect(() => {
+    const elapsedMs = health.meta?.elapsedMs;
+    if (health.status !== 'ok' || typeof elapsedMs !== 'number' || !Number.isFinite(elapsedMs)) {
+      return;
+    }
+    setLatencySamples((samples) => [...samples.slice(-7), elapsedMs]);
+  }, [health]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -88,6 +97,24 @@ export function HealthPill({
           }`}
         />
         <span className="text-fg-muted whitespace-nowrap">{statusText}</span>
+        <svg className="health-sparkline" viewBox="0 0 28 16" aria-hidden="true">
+          {Array.from({ length: 8 }, (_, index) => {
+            const offset = 8 - latencySamples.length;
+            const sample = latencySamples[index - offset];
+            const barHeight = sample === undefined ? 2 : 3 + (sample / Math.max(1, ...latencySamples)) * 11;
+            return (
+              <rect
+                key={index}
+                x={index * 3.5 + 0.5}
+                y={15 - barHeight}
+                width="2.2"
+                height={barHeight}
+                rx="0.5"
+                className={sample === undefined ? 'health-sparkline-empty' : 'health-sparkline-bar'}
+              />
+            );
+          })}
+        </svg>
         {health.meta && health.status !== 'ok' ? (
           <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim tabular-nums">
             {formatNumber(health.meta.elapsedMs, locale, 0)}ms
@@ -97,7 +124,7 @@ export function HealthPill({
 
       {open ? (
         <div className="absolute end-0 pt-1.5 w-80 max-w-[calc(100vw-2rem)] z-50">
-          <div className="glass-panel bg-surface border border-border-strong rounded-2xl shadow-popover overflow-hidden">
+          <div className="glass-panel bg-surface border border-border-strong rounded-md shadow-popover overflow-hidden">
             <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {health.status === 'ok' ? (
