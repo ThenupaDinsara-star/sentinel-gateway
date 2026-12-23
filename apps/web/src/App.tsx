@@ -21,7 +21,6 @@ import { APP_VERSION } from './config/version';
 import { useHealth } from './lib/health';
 import { safeStorage, STORAGE_KEYS } from './lib/storage';
 import { DICTIONARY, I18N, Ltr, type Locale, type WorkspaceId } from './i18n/index';
-import { SentinelLogo } from './components/Icons';
 import { HealthPill } from './components/HealthPill';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -90,6 +89,32 @@ const SHORTCUT_MAP: Record<string, WorkspaceId> = {
   '6': 'lab',
   '7': 'audit',
 };
+
+function SentinelHexCore({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M12 2.5 20.25 7.25v9.5L12 21.5l-8.25-4.75v-9.5L12 2.5Z"
+        stroke="currentColor"
+        strokeWidth="1.35"
+        strokeLinejoin="round"
+      />
+      <path
+        d="m12 7.1 4.25 2.45v4.9L12 16.9l-4.25-2.45v-4.9L12 7.1Z"
+        stroke="currentColor"
+        strokeWidth="1.15"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="1.25" fill="currentColor" />
+    </svg>
+  );
+}
 
 function readInitialTheme(): 'dark' | 'light' {
   const saved = safeStorage.getItem(STORAGE_KEYS.theme);
@@ -231,8 +256,8 @@ function WorkbenchShell() {
                   onClick={() => selectWorkspace(id)}
                   title={t.nav[id].label}
                   aria-current={active ? 'page' : undefined}
-                  className={`ease-sentinel relative w-full flex items-center gap-2 rounded-md text-[12.5px] font-medium transition-colors ${
-                    isCollapsed ? 'justify-center px-0 py-2' : 'px-2 py-1.5'
+                  className={`nav-route ease-sentinel relative flex items-center gap-2 rounded-xl text-[12.5px] font-medium transition-colors ${
+                    isCollapsed ? 'w-10 h-10 mx-auto justify-center p-0' : 'w-full px-2 py-1.5'
                   } ${
                     active
                       ? 'bg-subtle text-fg'
@@ -245,10 +270,12 @@ function WorkbenchShell() {
                       className="absolute start-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-pass"
                     />
                   ) : null}
-                  <Icon
-                    className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-pass-ink' : 'text-fg-dim'}`}
-                    strokeWidth={1.6}
-                  />
+                  <span className={`nav-icon-tile ${active ? 'nav-icon-tile-active' : ''}`}>
+                    <Icon
+                      className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-pass-ink' : 'text-fg-dim'}`}
+                      strokeWidth={1.6}
+                    />
+                  </span>
                   {!isCollapsed ? (
                     <>
                       <span className="text-start flex-1 leading-tight truncate">
@@ -267,18 +294,22 @@ function WorkbenchShell() {
   );
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden lg:h-[100dvh] lg:overflow-hidden bg-bg text-fg flex">
+    <div className="app-shell relative min-h-screen overflow-x-hidden lg:h-[100dvh] lg:overflow-hidden bg-bg text-fg flex">
       {/* Desktop icon dock expands over the workspace instead of squeezing it. */}
       <aside
         onMouseEnter={() => collapsed && setRailHovered(true)}
         onMouseLeave={() => setRailHovered(false)}
-        className={`no-print hidden lg:flex flex-col border-e border-border bg-surface shadow-popover transition-[width] duration-150 absolute start-0 top-0 bottom-0 z-40 ${
-          railExpanded ? 'w-[244px]' : 'w-16'
+        className={`nav-dock no-print hidden lg:flex flex-col border-e border-border bg-surface shadow-popover transition-[width] duration-200 absolute start-0 top-0 bottom-0 z-40 ${
+          railExpanded ? 'is-expanded' : ''
+        } ${
+          railExpanded ? 'w-[248px]' : 'w-[60px]'
         }`}
       >
-        <div className="h-[52px] px-2 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
+        <div className="h-14 px-2 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <SentinelLogo className="w-4 h-4 shrink-0 text-fg" />
+            <span className="brand-core shrink-0">
+              <SentinelHexCore className="w-[22px] h-[22px] text-pass-ink" />
+            </span>
             {railExpanded ? (
               <div className="flex items-center gap-1.5 min-w-0">
                 <span translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
@@ -296,7 +327,7 @@ function WorkbenchShell() {
               setCollapsed((value) => !value);
               setRailHovered(false);
             }}
-            className="ease-sentinel p-1 rounded-sm hover:bg-elevated text-fg-dim hover:text-fg shrink-0"
+            className="ease-sentinel p-1.5 rounded-lg hover:bg-elevated text-fg-dim hover:text-fg shrink-0"
             aria-label={railExpanded ? dict.collapseSidebar : dict.expandSidebar}
             title={railExpanded ? dict.collapseSidebar : dict.expandSidebar}
           >
@@ -334,7 +365,7 @@ function WorkbenchShell() {
           <div className="w-[248px] max-w-[84vw] bg-surface border-e border-border-strong flex flex-col h-full shadow-popover">
             <div className="h-[44px] px-3 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <SentinelLogo className="w-4 h-4 text-fg" />
+                <SentinelHexCore className="w-5 h-5 text-pass-ink" />
                 <span translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.02em] text-fg">
                   Sentinel Gateway
                 </span>
@@ -363,37 +394,45 @@ function WorkbenchShell() {
       ) : null}
 
       {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:ms-16">
-        {/* Top Bar (52px desktop, wraps only on narrow mobile viewports) */}
-        <header className="no-print app-header min-h-[52px] lg:h-[52px] px-3 md:px-4 py-1.5 lg:py-0 border-b border-border bg-surface flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:ms-[60px]">
+        {/* Floating glass command bar */}
+        <header className="no-print app-header min-h-14 lg:h-14 px-3 md:px-5 py-1.5 lg:py-0 border-b border-border flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="lg:hidden p-1.5 rounded-md bg-elevated text-fg-muted hover:text-fg"
+              className="nav-icon-tile lg:hidden"
               aria-label={dict.openNav}
             >
               <Menu className="w-4 h-4" strokeWidth={1.5} />
             </button>
-            <div className="min-w-0">
-              <h1 className="text-[13.5px] font-semibold tracking-[-0.02em] text-fg leading-none truncate">
+            <div className="brand-lockup" dir="ltr">
+              <span className="brand-core">
+                <SentinelHexCore className="w-[22px] h-[22px] text-pass-ink" />
+              </span>
+              <span dir="ltr" translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.025em] text-fg whitespace-nowrap">
+                Sentinel Gateway
+              </span>
+              <Ltr className="brand-version">{APP_VERSION}</Ltr>
+            </div>
+            <span className="hidden sm:block command-divider" />
+            <div className="min-w-0 hidden sm:block">
+              <h1 className="text-[13px] font-semibold tracking-[-0.02em] text-fg leading-tight truncate">
                 {t.nav[workspace].label}
               </h1>
-              <span className="hidden lg:block text-[10.5px] text-fg-dim truncate mt-1">
+              <span className="hidden lg:block text-[10px] text-fg-dim truncate mt-0.5">
                 {dict.appSubtitle}
               </span>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {workspace === 'mission' ? (
               <button
                 type="button"
                 onClick={() => runAuditRef.current?.()}
-                className={`ease-sentinel inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                  auditRunning
-                    ? 'bg-block text-white hover:bg-red-400'
-                    : 'bg-pass text-[#04130f] hover:bg-[#34d399] command-primary'
+                className={`ease-sentinel inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  auditRunning ? 'command-stop' : 'command-primary'
                 }`}
               >
                 {auditRunning ? (
@@ -426,7 +465,8 @@ function WorkbenchShell() {
             </button>
 
             <div
-              className="inline-flex items-center p-0.5 rounded-md bg-elevated"
+              dir="ltr"
+              className="locale-switch inline-flex items-center p-0.5 rounded-full"
               role="group"
               aria-label={locale === 'ar' ? 'اللغة' : 'Language'}
             >
@@ -434,8 +474,8 @@ function WorkbenchShell() {
                 type="button"
                 onClick={() => setLocale('en')}
                 aria-pressed={locale === 'en'}
-                className={`ease-sentinel px-1.5 py-0.5 rounded-sm text-[10.5px] font-mono font-medium transition-colors ${
-                  locale === 'en' ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
+                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-mono font-medium transition-colors ${
+                  locale === 'en' ? 'is-active' : ''
                 }`}
               >
                 EN
@@ -444,8 +484,8 @@ function WorkbenchShell() {
                 type="button"
                 onClick={() => setLocale('ar')}
                 aria-pressed={locale === 'ar'}
-                className={`ease-sentinel px-1.5 py-0.5 rounded-sm text-[10.5px] font-mono font-medium transition-colors ${
-                  locale === 'ar' ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
+                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-mono font-medium transition-colors ${
+                  locale === 'ar' ? 'is-active' : ''
                 }`}
               >
                 عربي

@@ -6,6 +6,7 @@ import {
   ShieldAlert,
   AlertTriangle,
   CheckCircle2,
+  Activity,
   ArrowRight,
   Download,
   Share2,
@@ -16,6 +17,14 @@ import {
   CornerDownRight,
   History,
   Plus,
+  Cpu,
+  FileCode2,
+  GitCompareArrows,
+  Landmark,
+  ScanSearch,
+  Scale,
+  Ship,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   apiRequest,
@@ -64,6 +73,22 @@ const GATE_STAGES: readonly GateStage[] = [
   { id: 'verify', index: 4, labelKey: 'gateVerify' },
   { id: 'seal', index: 5, labelKey: 'gateSeal' },
 ];
+
+const GATE_ICONS: Record<GateId, LucideIcon> = {
+  sanitize: ShieldCheck,
+  extract: Cpu,
+  law: Scale,
+  verify: GitCompareArrows,
+  seal: Lock,
+};
+
+const CASE_ICONS: Record<string, LucideIcon> = {
+  'dnd-24k': Ship,
+  'missing-bol': Landmark,
+  'dual-corridor': FileCode2,
+  'prompt-injection': ShieldAlert,
+  'blurry-scan': ScanSearch,
+};
 
 const EVENT_LABELS: Record<
   string,
@@ -680,9 +705,9 @@ export function AgentMissionControl({
           aria-label={dict.activeQueue}
           className="no-print w-full max-w-full lg:w-[280px] lg:max-w-[280px] shrink-0 bg-surface flex flex-col lg:min-h-0 border-b lg:border-b-0 border-border contain-pane"
         >
-          <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2 shrink-0">
-            <span className="text-[11px] font-medium text-fg-muted">{dict.activeQueue}</span>
-            <span className="text-[10px] text-fg-dim">
+          <div className="queue-heading px-3.5 py-3 border-b border-border flex items-center justify-between gap-2 shrink-0">
+            <span className="text-[11px] font-semibold tracking-[0.08em] uppercase text-fg-muted">{dict.activeQueue}</span>
+            <span className="text-[10px] text-fg-dim tabular-nums">
               {dict.queueTotalExposure}:{' '}
               <MoneyDisplay
                 amount={queueTotalUsdApprox}
@@ -693,8 +718,8 @@ export function AgentMissionControl({
             </span>
           </div>
           {/* Compact Filter Pills */}
-          <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-1" role="tablist" aria-label={dict.activeQueue}>
+          <div className="px-3 py-2.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
+            <div className="filter-rail flex items-center gap-0.5 p-0.5 rounded-full" role="tablist" aria-label={dict.activeQueue}>
               {(
                 [
                   { id: 'all', label: dict.filterAll },
@@ -711,10 +736,8 @@ export function AgentMissionControl({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setFilter(pill.id)}
-                    className={`ease-sentinel px-2 py-1 rounded-sm text-[11px] font-medium transition-colors ${
-                      active
-                        ? 'bg-elevated text-fg'
-                        : 'text-fg-dim hover:text-fg hover:bg-elevated/50'
+                    className={`filter-option ease-sentinel px-2 py-1 rounded-full text-[10px] font-medium transition-colors ${
+                      active ? 'is-active' : ''
                     }`}
                   >
                     {pill.label}
@@ -754,6 +777,7 @@ export function AgentMissionControl({
               filteredPresets.map((p) => {
                 const active = p.id === selectedPreset;
                 const amt = presetNumericAmount(p);
+                const CaseIcon = CASE_ICONS[p.id] ?? FileCode2;
                 const dotClass =
                   p.tone === 'block'
                     ? 'bg-block'
@@ -775,24 +799,31 @@ export function AgentMissionControl({
                         : 'bg-surface border-s-2 border-transparent hover:bg-subtle'
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-[12.5px] leading-5 font-medium text-fg break-words">
-                        {presetShortTitle(p, locale)}
+                    <div className="flex items-start gap-2.5">
+                      <span className={`case-icon case-icon-${p.tone}`}>
+                        <CaseIcon className="w-4 h-4" strokeWidth={1.7} />
                       </span>
-                      <MoneyDisplay
-                        amount={amt.amount}
-                        currency={amt.currency}
-                        locale={locale}
-                        className="text-[12px] font-semibold text-fg shrink-0"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between gap-2 mt-1">
-                      <span className="text-[10.5px] text-fg-muted whitespace-normal break-words">
-                        {locale === 'ar' ? p.ar.subtitle : p.corridor}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5 text-[10.5px] text-fg-muted text-end">
-                        <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
-                        <span>{locale === 'ar' ? p.ar.tag : p.tag}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="text-[12px] leading-4 font-semibold text-fg break-words">
+                            {presetShortTitle(p, locale)}
+                          </span>
+                          <MoneyDisplay
+                            amount={amt.amount}
+                            currency={amt.currency}
+                            locale={locale}
+                            className="text-[11px] font-semibold text-fg shrink-0"
+                          />
+                        </span>
+                        <span className="flex items-start justify-between gap-2 mt-1.5">
+                          <span className="text-[10px] leading-4 text-fg-muted whitespace-normal break-words">
+                            {locale === 'ar' ? p.ar.subtitle : p.corridor}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-[9px] leading-4 text-fg-muted text-end shrink-0">
+                            <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                            <span>{locale === 'ar' ? p.ar.tag : p.tag}</span>
+                          </span>
+                        </span>
                       </span>
                     </div>
                   </button>
@@ -827,67 +858,94 @@ export function AgentMissionControl({
 
         {/* Sovereign command stage */}
         <section className="flex-1 min-w-0 flex flex-col lg:min-h-0 overflow-y-auto contain-pane">
-          <div className="p-3 sm:p-4 lg:p-5 space-y-4">
-            <header className="hero-verdict rounded-lg p-4 sm:p-5 lg:p-6">
-              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-5">
+          <div className="p-3 sm:p-4 lg:p-5">
+            <header className="hero-verdict glass-panel rounded-2xl p-4 sm:p-5 lg:p-6">
+              <div className="hero-core-layout">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 mb-2">
+                  <div className="flex flex-wrap items-center gap-2 mb-3">
+                    <span className="regime-chip">
+                      <span className="status-beacon status-beacon-pass" />
+                      <Ltr>{statutoryRegime.toUpperCase()}</Ltr>
+                    </span>
                     <Badge tone={heroStatusTone}>{heroStatusLabel}</Badge>
-                    <Badge tone="neutral" mono>
-                      <Ltr>{statutoryRegime}</Ltr>
-                    </Badge>
                   </div>
-                  <div className="text-[11px] font-medium text-fg-muted">{dict.exposureAtRisk}</div>
-                  <div className="mt-1">
+                  <h2 className="text-[16px] sm:text-[18px] font-semibold tracking-[-0.025em] text-fg">
+                    {presetShortTitle(currentPreset, locale)}
+                  </h2>
+                  <p className="hero-summary mt-1.5 max-w-2xl text-[11px] sm:text-xs leading-relaxed text-fg-muted">
+                    {locale === 'ar' ? currentPreset.ar.subtitle : currentPreset.description}
+                  </p>
+                  <div className="mt-5">
+                    <div className="hero-eyebrow mb-1">{dict.exposureAtRisk}</div>
                     <MoneyDisplay
                       amount={heroAmount}
                       currency={heroCurrency}
                       locale={locale}
-                      className="text-[clamp(1.8rem,4vw,3rem)] font-semibold tracking-tight text-fg"
+                      className="exposure-value text-[clamp(2.5rem,4vw,3.25rem)] font-semibold tracking-[-0.045em] leading-none text-fg"
                     />
                   </div>
-                  <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-[11px]">
-                    <span className="inline-flex items-center gap-1.5 text-pass-ink">
-                      <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                      <Ltr>{dict.guardrailValue}</Ltr>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 text-fg-muted">
-                      <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                      <Ltr>{dict.privacyValue}</Ltr>
-                    </span>
+                </div>
+
+                <div className="hero-telemetry">
+                  <div className={`confidence-gauge ${running ? 'is-running' : ''}`} role="img" aria-label={dict.guardrailValue}>
+                    <svg viewBox="0 0 112 112" className="confidence-gauge-svg" aria-hidden="true">
+                      <circle className="confidence-gauge-track" cx="56" cy="56" r="47" />
+                      <circle className="confidence-gauge-threshold" cx="56" cy="56" r="47" />
+                      <circle className="confidence-gauge-sweep" cx="56" cy="56" r="47" />
+                    </svg>
+                    <div className="confidence-gauge-copy">
+                      <Ltr className="confidence-gauge-value">C ≥ 0.88</Ltr>
+                      <span>{dict.guardrailLabel}</span>
+                    </div>
+                  </div>
+                  <div className="hero-telemetry-stack">
+                    <div className="telemetry-capsule">
+                      <span className="telemetry-icon telemetry-icon-pass">
+                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="telemetry-label">{dict.privacyLabel}</span>
+                        <Ltr className="telemetry-value">{dict.privacyValue}</Ltr>
+                        <Ltr className="telemetry-fingerprint">
+                          {merkleRoot ? merkleRoot.slice(0, 16) : 'SHA-256 · —'}
+                        </Ltr>
+                      </span>
+                    </div>
+                    <div className="telemetry-capsule">
+                      <span className={`telemetry-icon telemetry-icon-${heroStatusTone}`}>
+                        {running ? (
+                          <Activity className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="telemetry-label">{dict.statusCol}</span>
+                        <span className={`telemetry-value telemetry-state-${heroStatusTone}`}>
+                          {heroStatusLabel}
+                        </span>
+                      </span>
+                      <span className={`status-beacon status-beacon-${heroStatusTone}`} />
+                    </div>
                   </div>
                 </div>
               </div>
             </header>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="text-[14px] font-semibold text-fg">
-                  {presetShortTitle(currentPreset, locale)}
-                </h2>
-                <p className="mt-1 text-[11px] text-fg-muted break-words">
-                  {locale === 'ar' ? currentPreset.ar.subtitle : currentPreset.description}
-                </p>
-              </div>
-              <span className="text-[10px] text-fg-dim">
-                {locale === 'ar' ? currentPreset.ar.description : currentPreset.description}
-              </span>
-            </div>
           </div>
 
           {/* Connected 5-gate telemetry conduit */}
           <div
             role="status"
             aria-live="polite"
-            className="mx-3 sm:mx-4 lg:mx-5 mb-4 rounded-lg border border-border bg-surface flex flex-col shrink-0"
+            className="gate-panel glass-panel mx-3 sm:mx-4 lg:mx-5 mb-4 rounded-2xl border border-border flex flex-col shrink-0"
           >
-            {running ? <div className="progress-beam" aria-hidden="true" /> : null}
-            <div className="flex-1 p-3 grid grid-cols-1 sm:grid-cols-5 gap-2">
+            <div className={`gate-conduit p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-5 gap-2 ${running ? 'is-running' : ''}`}>
               {GATE_STAGES.map((stage) => {
                 const done = gateSeen.has(stage.id);
                 const active = activeStage === stage.id;
                 const held = killSwitch && stage.id === 'extract';
                 const ms = gateTimings[stage.id];
+                const GateIcon = GATE_ICONS[stage.id];
                 const stageStatus = held
                   ? dict.gateEscalated
                   : active
@@ -897,27 +955,25 @@ export function AgentMissionControl({
                       : dict.gateIdle;
                 return (
                   <React.Fragment key={stage.id}>
-                    <div
-                      className={`ease-sentinel relative inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 px-2.5 py-2 rounded-md text-[11px] min-w-0 transition-colors ${
-                        held
-                          ? 'bg-hold/15 text-hold-ink font-medium'
-                          : active
-                            ? 'bg-info/15 text-info-ink font-medium'
-                            : done
-                              ? 'bg-pass/10 text-pass-ink font-medium'
-                              : 'text-fg-dim'
-                      }`}
-                    >
-                      <Ltr className="font-mono text-[10px] opacity-75">{stage.index}.</Ltr>
-                      <span className="break-words">{dict[stage.labelKey]}</span>
-                      <span className="ms-auto text-[9px] opacity-75">{stageStatus}</span>
-                      {ms !== undefined ? (
-                        <Ltr className="font-mono text-[10px] opacity-80 tabular-nums">
-                          {formatNumber(ms, locale, 0)}ms
-                        </Ltr>
-                      ) : held ? (
-                        <span className="text-[10px]">{dict.gateEscalated}</span>
-                      ) : null}
+                    <div className={`gate-module ${held ? 'is-escalated' : active ? 'is-running' : done ? 'is-passed' : ''}`}>
+                      <span className={`gate-icon-frame ${held ? 'is-escalated' : active ? 'is-running' : done ? 'is-passed' : ''}`}>
+                        <GateIcon className="w-4 h-4" strokeWidth={1.7} />
+                      </span>
+                      <span className="gate-module-copy">
+                        <span className="gate-module-heading">
+                          <Ltr className="gate-index">{String(stage.index).padStart(2, '0')}</Ltr>
+                          <span className="gate-title">{dict[stage.labelKey]}</span>
+                        </span>
+                        <span className="gate-module-status">
+                          <span className={`status-beacon status-beacon-${held ? 'hold' : active ? 'info' : done ? 'pass' : 'idle'}`} />
+                          <span>{stageStatus}</span>
+                          {ms !== undefined ? (
+                            <Ltr className="ms-auto font-mono text-[9px] tabular-nums">
+                              {formatNumber(ms, locale, 0)}ms
+                            </Ltr>
+                          ) : null}
+                        </span>
+                      </span>
                     </div>
                   </React.Fragment>
                 );
@@ -926,15 +982,15 @@ export function AgentMissionControl({
           </div>
 
           {/* Lower Split (6 / 6 grid, internal scroll only) */}
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:divide-x rtl:lg:divide-x-reverse divide-border">
+          <div className="bento-deck grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] lg:divide-x rtl:lg:divide-x-reverse divide-border">
             {/* Left 6 Cols: Tangible Financial Document Sheet */}
-            <div className="flex flex-col min-w-0 p-4 space-y-3 border-b lg:border-b-0 border-border">
+          <div className="intelligence-panel flex flex-col min-w-0 p-4 space-y-3 border-b lg:border-b-0 border-border">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-fg-dim">
                   {dict.tabDocument} · <Ltr>{docRef}</Ltr>
                 </span>
                 <div
-                  className="inline-flex items-center p-0.5 rounded-sm bg-elevated"
+                  className="frosted-tabs inline-flex items-center p-0.5 rounded-full"
                   role="tablist"
                   aria-label={dict.tabDocument}
                 >
@@ -951,8 +1007,8 @@ export function AgentMissionControl({
                       role="tab"
                       aria-selected={docMode === m.id}
                       onClick={() => setDocMode(m.id)}
-                      className={`ease-sentinel px-2 py-0.5 rounded-sm text-[10.5px] font-medium transition-colors ${
-                        docMode === m.id ? 'bg-surface text-fg' : 'text-fg-dim hover:text-fg'
+                      className={`frosted-tab ease-sentinel px-2.5 py-1 rounded-full text-[10px] font-medium transition-colors ${
+                        docMode === m.id ? 'is-active' : ''
                       }`}
                     >
                       {m.label}
@@ -962,7 +1018,7 @@ export function AgentMissionControl({
               </div>
 
               {docMode === 'document' ? (
-                <div className="print-card hero-specular rounded-md bg-elevated border border-border overflow-hidden">
+                <div className="ledger-card print-card glass-panel hero-specular rounded-xl bg-elevated border border-border overflow-hidden">
                   {/* Document Sheet Header */}
                   <div className="px-4 py-3 border-b border-border flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -991,17 +1047,17 @@ export function AgentMissionControl({
                   </div>
 
                   {/* Metadata Grid */}
-                  <div className="grid grid-cols-2 divide-x rtl:divide-x-reverse divide-border border-b border-border text-[11px]">
-                    <div className="px-4 py-2 space-y-0.5">
+                  <div className="ledger-meta-grid grid grid-cols-2 divide-x rtl:divide-x-reverse divide-border border-b border-border text-[11px]">
+                    <div className="ledger-field-tile px-4 py-2.5 space-y-1">
                       <div className="text-fg-dim">{dict.docInvoiceNumber}</div>
                       <Ltr className="font-mono text-fg font-medium block break-all">{docInvoiceNumber}</Ltr>
                     </div>
-                    <div className="px-4 py-2 space-y-0.5">
+                    <div className="ledger-field-tile px-4 py-2.5 space-y-1">
                       <div className="text-fg-dim">{dict.docPort}</div>
                       <Ltr className="font-mono text-fg font-medium block break-all">{docPort}</Ltr>
                     </div>
                     {docRef !== docInvoiceNumber ? (
-                      <div className="px-4 py-2 space-y-0.5">
+                      <div className="ledger-field-tile px-4 py-2.5 space-y-1">
                         <div className="text-fg-dim">{dict.docReference}</div>
                         <Ltr className="font-mono text-fg font-medium block break-all">{docRef}</Ltr>
                       </div>
@@ -1059,7 +1115,7 @@ export function AgentMissionControl({
                       return (
                         <div
                           key={fact.label}
-                          className={`px-4 py-2 grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start gap-3 ${
+                          className={`fact-row px-4 py-2.5 grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] items-start gap-3 ${
                             flagged ? 'bg-block/5' : ''
                           }`}
                         >
@@ -1169,7 +1225,7 @@ export function AgentMissionControl({
                   {running ? dict.auditingLive : taskRecord ? dict.auditComplete : dict.readyForAudit}
                   </Badge>
                 </div>
-                <div className="rounded-md bg-surface border border-border divide-y divide-border">
+                <div className="rule-matrix glass-panel rounded-xl bg-surface border border-border divide-y divide-border">
                   {checklist.map((item) => {
                   const matchingFinding = findingsList.find((finding) =>
                     JSON.stringify(finding).includes(item.code)
@@ -1196,12 +1252,12 @@ export function AgentMissionControl({
                   return (
                     <div
                       key={item.code}
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-3"
+                      className="rule-row px-3.5 py-2.5 flex items-center justify-between gap-3"
                     >
                       <div className="min-w-0 flex items-center gap-2.5">
                         <span className="w-1.5 h-1.5 rounded-full bg-fg-dim/60 shrink-0" />
                         <div className="min-w-0">
-                          <Ltr className="text-[11px] font-mono text-fg-muted">{item.code}</Ltr>
+                          <Ltr className="rule-citation text-[10px] font-mono font-semibold text-fg-muted">{item.code}</Ltr>
                           <div className="text-[12px] text-fg whitespace-normal break-words">{title}</div>
                         </div>
                       </div>
@@ -1211,7 +1267,7 @@ export function AgentMissionControl({
                   })}
                 </div>
                 {String(currentPreset.body.packId ?? '') === 'fmc541' ? (
-                  <div className="rounded-md border border-border bg-elevated/40 px-3.5 py-2.5 flex items-start justify-between gap-3">
+                  <div className="historical-rule px-3.5 py-2.5 flex items-start justify-between gap-3">
                   <div>
                     <div className="text-[11px] font-medium text-fg-muted">
                       {dict.historicalVacatedTitle}

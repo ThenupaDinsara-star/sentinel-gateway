@@ -80,10 +80,10 @@ export function HealthPill({
         aria-expanded={open}
         aria-label={health.status === 'offline' ? dict.retry : statusText}
         title={health.status === 'offline' ? dict.retry : undefined}
-        className="ease-sentinel inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-elevated hover:bg-subtle text-[11px] font-medium transition-colors"
+        className={`health-capsule health-${health.status} ease-sentinel inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors`}
       >
         <span
-          className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor} ${
+          className={`health-beacon w-1.5 h-1.5 rounded-full shrink-0 ${dotColor} ${
             health.status === 'ok' ? 'live-pulse' : ''
           }`}
         />
@@ -97,7 +97,7 @@ export function HealthPill({
 
       {open ? (
         <div className="absolute end-0 pt-1.5 w-80 max-w-[calc(100vw-2rem)] z-50">
-          <div className="bg-surface border border-border-strong rounded-lg shadow-popover overflow-hidden">
+          <div className="glass-panel bg-surface border border-border-strong rounded-2xl shadow-popover overflow-hidden">
             <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {health.status === 'ok' ? (

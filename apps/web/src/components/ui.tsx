@@ -15,7 +15,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`print-card bg-surface border border-border rounded-lg ${
+      className={`print-card glass-panel bg-surface border border-border rounded-xl ${
         hero ? 'hero-specular' : ''
       } ${className}`}
     >
@@ -36,7 +36,7 @@ export function CardHeader({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="px-4 py-3 border-b border-border flex flex-wrap items-start justify-between gap-2.5">
+    <div className="glass-header px-4 py-3 border-b border-border flex flex-wrap items-start justify-between gap-2.5">
       <div className="flex items-start gap-2.5 min-w-0 flex-1">
         {icon ? <div className="mt-0.5 text-fg-muted shrink-0">{icon}</div> : null}
         <div className="min-w-0">
@@ -76,7 +76,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-sm whitespace-nowrap ${
+      className={`status-badge inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold tracking-[0.015em] rounded-full whitespace-nowrap ${
         mono ? 'font-mono tracking-normal tabular-nums' : ''
       } ${TONE_CLASSES[tone]} ${className}`}
     >
@@ -139,7 +139,7 @@ export function Button({
 }) {
   const v = {
     primary: 'bg-fg text-bg border border-transparent hover:opacity-90',
-    emerald: 'bg-pass text-[#04140e] border border-transparent font-semibold hover:brightness-105',
+    emerald: 'bg-pass text-[#02140D] border border-transparent font-semibold hover:brightness-105',
     secondary: 'bg-elevated text-fg border border-border-strong hover:bg-subtle',
     danger: 'bg-block/15 text-block-ink border border-block/30 hover:bg-block/20',
     pass: 'bg-pass/15 text-pass-ink border border-pass/30 hover:bg-pass/20',
@@ -154,7 +154,7 @@ export function Button({
     <button
       type="button"
       {...props}
-      className={`ease-sentinel inline-flex items-center justify-center font-medium rounded-md transition-[background-color,color,opacity,border-color,filter] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${v} ${s} ${className}`}
+      className={`ui-button ease-sentinel inline-flex items-center justify-center font-medium rounded-lg transition-[background-color,color,opacity,border-color,filter] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${v} ${s} ${className}`}
     >
       {children}
     </button>
@@ -183,7 +183,7 @@ export function HashChip({
       type="button"
       onClick={onCopy}
       title={value}
-      className="ltr-pin ease-sentinel inline-flex items-center gap-1.5 px-2 py-1 rounded-sm bg-elevated hover:bg-subtle text-[11px] font-mono text-fg-muted hover:text-fg transition-colors max-w-full"
+      className="proof-chip ltr-pin ease-sentinel inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-elevated hover:bg-subtle text-[11px] font-mono text-fg-muted hover:text-fg transition-colors max-w-full"
     >
       {label ? <Ltr className="text-fg-dim">{label}:</Ltr> : null}
       <Ltr className="truncate">{shown}</Ltr>
@@ -212,7 +212,7 @@ export function CodeBlock({
     setTimeout(() => setCopied(false), 1400);
   };
   return (
-    <div className="print-proof rounded-md overflow-hidden bg-bg border border-border">
+    <div className="print-proof glass-panel rounded-xl overflow-hidden bg-bg border border-border">
       {label ? (
         <div className="px-3 py-1.5 border-b border-border bg-elevated flex items-center justify-between gap-2">
           <Ltr className="text-[11px] font-mono text-fg-muted truncate">{label}</Ltr>
@@ -307,7 +307,7 @@ export function Drawer({
     <div className="no-print fixed inset-0 z-50 flex justify-end bg-black/65">
       <div className="flex-1" onClick={onClose} />
       <div
-        className={`relative w-full ${widthClass} h-full bg-surface border-s border-border-strong flex flex-col shadow-popover`}
+        className={`glass-panel relative w-full ${widthClass} h-full bg-surface border-s border-border-strong flex flex-col shadow-popover`}
         role="dialog"
         aria-modal="true"
       >
@@ -351,7 +351,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${maxWidthClass} bg-surface border border-border-strong rounded-xl shadow-popover overflow-hidden`}
+        className={`glass-panel w-full ${maxWidthClass} bg-surface border border-border-strong rounded-2xl shadow-popover overflow-hidden`}
       >
         <div className="px-5 py-3.5 border-b border-border flex items-start justify-between gap-3">
           <div>
