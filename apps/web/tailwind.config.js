@@ -24,14 +24,8 @@ export default {
         'info-ink': 'var(--color-info-ink)',
       },
       fontFamily: {
-        sans: [
-          '-apple-system',
-          'BlinkMacSystemFont',
-          '"Inter"',
-          '"Segoe UI"',
-          'system-ui',
-          'sans-serif',
-        ],
+        sans: ['"Inter"', '"IBM Plex Sans Arabic"', 'system-ui', 'sans-serif'],
+        arabic: ['"IBM Plex Sans Arabic"', '"Inter"', 'system-ui', 'sans-serif'],
         mono: [
           'ui-monospace',
           'SFMono-Regular',

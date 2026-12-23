@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import {
   Radar,
   Scale,
@@ -7,6 +7,7 @@ import {
   GitBranch,
   ShieldCheck,
   FileText,
+  Play,
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
@@ -17,11 +18,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { APP_VERSION } from './config/version';
-import { apiRequest } from './lib/api';
+import { useHealth } from './lib/health';
 import { safeStorage, STORAGE_KEYS } from './lib/storage';
 import { DICTIONARY, I18N, Ltr, type Locale, type WorkspaceId } from './i18n/index';
 import { SentinelLogo } from './components/Icons';
-import { HealthPill, type HealthState } from './components/HealthPill';
+import { HealthPill } from './components/HealthPill';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Skeleton } from './components/ui';
@@ -152,43 +153,12 @@ function WorkbenchShell() {
     checkpoint?: unknown;
     packId?: string;
   } | null>(null);
-  const [health, setHealth] = useState<HealthState>({
-    status: 'loading',
-    meta: null,
-  });
+  const { health, pingHealth } = useHealth();
+  const runAuditRef = useRef<(() => void) | null>(null);
+  const [auditRunning, setAuditRunning] = useState(false);
 
   const t = I18N[locale];
   const dict = DICTIONARY[locale];
-
-  const pingHealth = useCallback(async () => {
-    setHealth((h) => ({ ...h, status: 'loading' }));
-    const res = await apiRequest<{ status?: string; spec?: string; engine?: string; timestamp?: string }>('/health');
-    if (res.meta.ok && res.data?.status === 'ok') {
-      setHealth({
-        status: 'ok',
-        spec: res.data.spec,
-        engine: res.data.engine,
-        timestamp: res.data.timestamp,
-        meta: res.meta,
-      });
-    } else if (res.meta.status > 0) {
-      setHealth({
-        status: 'degraded',
-        meta: res.meta,
-        error: res.error || `HTTP ${res.meta.status}`,
-      });
-    } else {
-      setHealth({
-        status: 'offline',
-        meta: res.meta,
-        error: res.error || dict.offline,
-      });
-    }
-  }, [dict.offline]);
-
-  useEffect(() => {
-    void pingHealth();
-  }, [pingHealth]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -261,8 +231,8 @@ function WorkbenchShell() {
                   aria-current={active ? 'page' : undefined}
                   className={`ease-sentinel relative w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] font-medium transition-colors ${
                     active
-                      ? 'bg-elevated text-fg'
-                      : 'bg-transparent text-fg-muted hover:bg-elevated/60 hover:text-fg'
+                      ? 'bg-subtle text-fg'
+                      : 'bg-transparent text-fg-muted hover:bg-subtle/60 hover:text-fg'
                   }`}
                 >
                   {active ? (
@@ -305,8 +275,8 @@ function WorkbenchShell() {
             <SentinelLogo className="w-4 h-4 shrink-0 text-fg" />
             {!collapsed ? (
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[13px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
-                  {dict.appName}
+                <span translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
+                  Sentinel Gateway
                 </span>
                 <Ltr className="px-1.5 py-0.5 rounded-sm bg-elevated text-[10px] font-mono text-fg-dim shrink-0 leading-none">
                   {APP_VERSION}
@@ -361,8 +331,8 @@ function WorkbenchShell() {
             <div className="h-[44px] px-3 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <SentinelLogo className="w-4 h-4 text-fg" />
-                <span className="text-[13px] font-semibold tracking-[-0.02em] text-fg">
-                  {dict.appName}
+                <span translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.02em] text-fg">
+                  Sentinel Gateway
                 </span>
                 <Ltr className="px-1.5 py-0.5 rounded-sm bg-elevated text-[10px] font-mono text-fg-dim leading-none">
                   {APP_VERSION}
@@ -390,9 +360,9 @@ function WorkbenchShell() {
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
-        {/* Top Bar (44px desktop, flex-wrap safe on mobile) */}
-        <header className="no-print app-header min-h-[44px] lg:h-[44px] px-3 md:px-4 py-1.5 lg:py-0 border-b border-border bg-surface flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Top Bar (52px desktop, wraps only on narrow mobile viewports) */}
+        <header className="no-print app-header min-h-[52px] lg:h-[52px] px-3 md:px-4 py-1.5 lg:py-0 border-b border-border bg-surface flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
@@ -401,15 +371,36 @@ function WorkbenchShell() {
             >
               <Menu className="w-4 h-4" strokeWidth={1.5} />
             </button>
-            <h1 className="text-[13.5px] font-semibold tracking-[-0.02em] text-fg leading-none truncate">
-              {t.nav[workspace].label}
-            </h1>
-            <span className="hidden xl:inline text-[11px] text-fg-dim truncate">
-              {t.nav[workspace].desc}
-            </span>
+            <div className="min-w-0">
+              <h1 className="text-[13.5px] font-semibold tracking-[-0.02em] text-fg leading-none truncate">
+                {t.nav[workspace].label}
+              </h1>
+              <span className="hidden lg:block text-[10.5px] text-fg-dim truncate mt-1">
+                {dict.appSubtitle}
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {workspace === 'mission' ? (
+              <button
+                type="button"
+                onClick={() => runAuditRef.current?.()}
+                className={`ease-sentinel inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  auditRunning
+                    ? 'bg-block text-white hover:bg-red-400'
+                    : 'bg-pass text-[#04130f] hover:bg-[#34d399]'
+                }`}
+              >
+                {auditRunning ? (
+                  <X className="w-3 h-3" strokeWidth={1.9} />
+                ) : (
+                  <Play className="w-3 h-3" strokeWidth={1.9} />
+                )}
+                {auditRunning ? dict.stopAudit : dict.runAgent}
+              </button>
+            ) : null}
+
             <HealthPill
               health={health}
               onRefresh={pingHealth}
@@ -421,7 +412,7 @@ function WorkbenchShell() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="ease-sentinel hidden md:inline-flex items-center gap-2 px-2 py-1 rounded-md bg-elevated hover:bg-subtle text-[11px] text-fg-muted hover:text-fg transition-colors"
+              className="ease-sentinel hidden 2xl:inline-flex items-center gap-2 px-2 py-1 rounded-md bg-elevated hover:bg-subtle text-[11px] text-fg-muted hover:text-fg transition-colors"
             >
               <Search className="w-3 h-3 text-fg-dim" strokeWidth={1.6} />
               <span>{dict.commandHint}</span>
@@ -433,7 +424,7 @@ function WorkbenchShell() {
             <div
               className="inline-flex items-center p-0.5 rounded-md bg-elevated"
               role="group"
-              aria-label="Language"
+              aria-label={locale === 'ar' ? 'اللغة' : 'Language'}
             >
               <button
                 type="button"
@@ -502,6 +493,8 @@ function WorkbenchShell() {
                 locale={locale}
                 onNavigate={selectWorkspace}
                 onRunCreated={setLatestRun}
+                runActionRef={runAuditRef}
+                onRunningChange={setAuditRunning}
               />
             </ErrorBoundary>
           ) : null}
@@ -555,8 +548,8 @@ function WorkbenchShell() {
         </main>
 
         {/* Slim Grounded Footer (26px desktop) */}
-        <footer className="app-footer min-h-[26px] lg:h-[26px] border-t border-border bg-surface px-3 md:px-4 py-1 lg:py-0 text-[10.5px] text-fg-dim flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="flex-1 min-w-0 truncate">{dict.disclaimerBanner}</span>
+        <footer className="app-footer min-h-[26px] lg:h-[26px] border-t border-border bg-surface px-3 md:px-4 py-1 lg:py-0 text-[10px] text-fg-dim flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <span className="flex-1 min-w-0 truncate">{dict.disclaimerFooter}</span>
           <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim whitespace-nowrap">
             {dict.kbdHints}
           </Ltr>

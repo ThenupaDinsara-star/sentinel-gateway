@@ -43,6 +43,13 @@ describe('i18n EN/AR parity and hygiene', () => {
     expect(missingArabic, `Keys missing Arabic glyphs: ${missingArabic.join(', ')}`).toEqual([]);
   });
 
+  it('has no exact English fallback values in Arabic outside the acronym allowlist', () => {
+    const leakedEnglish = (Object.keys(en) as TranslationKey[]).filter(
+      (key) => ar[key] === en[key] && !LATIN_ACRONYM_ALLOWLIST.has(key)
+    );
+    expect(leakedEnglish).toEqual([]);
+  });
+
   it('contains zero stale version or node runtime strings in apps/web/src', () => {
     const files = walkFiles(WEB_SRC_DIR);
     expect(files.length).toBeGreaterThan(10);

@@ -11,12 +11,12 @@
 
 :root {
   /* Layer 1: Neutral Obsidian primitives */
-  --p-obsidian-950: #09090b;
-  --p-obsidian-900: #111113;
-  --p-obsidian-850: #18181b;
-  --p-obsidian-800: #222226;
-  --p-obsidian-700: #27272a;
-  --p-obsidian-600: #3f3f46;
+  --p-obsidian-950: #05070b;
+  --p-obsidian-900: #0a0d14;
+  --p-obsidian-850: #10141e;
+  --p-obsidian-800: #161c2a;
+  --p-obsidian-700: rgba(255, 255, 255, 0.07);
+  --p-obsidian-600: rgba(255, 255, 255, 0.18);
 
   /* Layer 1: Paper Light primitives */
   --p-paper-50: #fafafa;
@@ -26,9 +26,9 @@
   --p-paper-300: #d4d4d8;
 
   /* Layer 1: Neutral Inks */
-  --p-ink-light-primary: #fafafa;
-  --p-ink-light-secondary: #b4b4bc;
-  --p-ink-light-tertiary: #8f8f98;
+  --p-ink-light-primary: #f8fafc;
+  --p-ink-light-secondary: #cbd5e1;
+  --p-ink-light-tertiary: #94a3b8;
   --p-ink-dark-primary: #09090b;
   --p-ink-dark-secondary: #52525b;
   --p-ink-dark-tertiary: #63636b;
@@ -50,7 +50,7 @@
   /* Layer 3: Shell layout tokens */
   --rail-width: 216px;
   --rail-width-collapsed: 56px;
-  --topbar-height: 44px;
+  --topbar-height: 52px;
   --footer-height: 26px;
   --ticker-height: 52px;
   --gate-rail-height: 36px;
@@ -69,7 +69,7 @@
   --border-strong: var(--p-obsidian-600);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
-  --color-specular: rgba(255, 255, 255, 0.08);
+  --color-specular: rgba(255, 255, 255, 0.18);
 
   --color-fg: var(--p-ink-light-primary);
   --color-fg-muted: var(--p-ink-light-secondary);
@@ -125,9 +125,14 @@ body {
   min-height: 100%;
   background-color: var(--color-bg);
   color: var(--color-fg);
+  font-family: Inter, 'IBM Plex Sans Arabic', system-ui, sans-serif;
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+[lang='ar'] body {
+  font-family: 'IBM Plex Sans Arabic', Inter, system-ui, sans-serif;
 }
 
 .executive-canvas {
@@ -170,7 +175,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 [tabindex]:focus-visible {
-  outline: 2px solid #38bdf8;
+  outline: 2px solid var(--border-strong);
   outline-offset: 2px;
 }
 

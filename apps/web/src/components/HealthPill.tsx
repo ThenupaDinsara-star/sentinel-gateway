@@ -1,17 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Activity, CheckCircle2, Globe, RefreshCw, AlertTriangle, XCircle } from 'lucide-react';
-import { getApiBaseUrl, setApiBaseUrl, type ApiMeta } from '../lib/api';
+import { getApiBaseUrl, setApiBaseUrl } from '../lib/api';
 import { DICTIONARY, Ltr, formatNumber, type Locale } from '../i18n/index';
+import type { HealthState } from '../lib/health';
 import { Button } from './ui';
-
-export interface HealthState {
-  status: 'ok' | 'degraded' | 'offline' | 'loading';
-  spec?: string;
-  engine?: string;
-  timestamp?: string;
-  meta: ApiMeta | null;
-  error?: string;
-}
 
 export function HealthPill({
   health,
@@ -50,7 +42,7 @@ export function HealthPill({
 
   const statusText =
     health.status === 'ok'
-      ? onlineLabel
+      ? `${onlineLabel} · ${formatNumber(health.meta?.elapsedMs ?? 0, locale, 0)}ms`
       : health.status === 'loading'
         ? dict.connecting
         : health.status === 'degraded'
@@ -78,13 +70,21 @@ export function HealthPill({
     >
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (health.status === 'offline') {
+            onRefresh();
+            return;
+          }
+          setOpen((o) => !o);
+        }}
         aria-expanded={open}
+        aria-label={health.status === 'offline' ? dict.retry : statusText}
+        title={health.status === 'offline' ? dict.retry : undefined}
         className="ease-sentinel inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-elevated hover:bg-subtle text-[11px] font-medium transition-colors"
       >
         <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
-        <span className="hidden sm:inline text-fg-muted">{statusText}</span>
-        {health.meta ? (
+        <span className="text-fg-muted whitespace-nowrap">{statusText}</span>
+        {health.meta && health.status !== 'ok' ? (
           <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim tabular-nums">
             {formatNumber(health.meta.elapsedMs, locale, 0)}ms
           </Ltr>

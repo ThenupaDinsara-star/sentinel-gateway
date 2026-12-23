@@ -185,8 +185,8 @@ export function HashChip({
       title={value}
       className="ltr-pin ease-sentinel inline-flex items-center gap-1.5 px-2 py-1 rounded-sm bg-elevated hover:bg-subtle text-[11px] font-mono text-fg-muted hover:text-fg transition-colors max-w-full"
     >
-      {label ? <span className="text-fg-dim">{label}:</span> : null}
-      <span className="truncate">{shown}</span>
+      {label ? <Ltr className="text-fg-dim">{label}:</Ltr> : null}
+      <Ltr className="truncate">{shown}</Ltr>
       {copied ? (
         <Check className="w-3 h-3 text-pass-ink shrink-0" strokeWidth={1.75} />
       ) : (

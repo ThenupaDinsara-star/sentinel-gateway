@@ -19,10 +19,12 @@ export const en = {
   // Brand & Positioning
   appName: 'Sentinel',
   appFullName: 'Sentinel Gateway',
-  appSubtitle: 'Deterministic Trade Compliance Clearinghouse',
+  appSubtitle: '5-Gate Neuro-Symbolic Clearinghouse',
   disclaimerBanner:
     'Automated Invoice Verification, Cryptographic Archiving & Factual Draft Generation — NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.',
   disclaimerShort: 'Factual verification & archiving only — not legal advice.',
+  disclaimerFooter:
+    'Not legal advice · Not a bank · Not a customs broker · Not an FTA-accredited ASP',
   notLegalAdvice: 'Factual Draft — Not Legal Advice',
   guardrailLabel: 'Guardrail',
   guardrailValue: 'C >= 0.88 · Fail-Closed',
@@ -43,10 +45,11 @@ export const en = {
   commandPlaceholder: 'Jump to workspace, switch theme, or toggle EN / AR...',
   noCommands: 'No matching commands.',
   preferences: 'Preferences',
-  online: 'Edge Live',
+  online: 'Live',
   connecting: 'Connecting...',
   degraded: 'Degraded',
-  offline: 'Offline',
+  offline: 'Offline · Retry',
+  retry: 'Retry health check',
   refresh: 'Refresh',
   close: 'Close',
   copy: 'Copy',
@@ -138,6 +141,15 @@ export const en = {
   // Tab 1: Clearing Terminal (AgentMissionControl)
   activeQueue: 'Active Queue',
   selectedExposure: 'Selected Exposure',
+  exposureAtRisk: 'Exposure At Risk',
+  statutoryRegime: 'Statutory Regime',
+  queueTotalExposure: 'Queue Total Exposure',
+  gateIdle: 'Idle',
+  gateRunning: 'Running',
+  gatePassed: 'Passed',
+  gateEscalated: 'Escalated',
+  historicalVacatedTitle: 'Historical / Vacated Regulatory Context (Non-Enforced)',
+  historicalVacatedDescription: 'Post-vacatur billed-party privity — advisory only; not enforced.',
   filterAll: 'All',
   filterDnd: 'D&D',
   filterLc: 'LC',
@@ -165,13 +177,23 @@ export const en = {
   docFlaggedAdvisory: 'Advisory Only',
   docLineItems: 'Line Items',
   docIssuer: 'Issuer',
+  docCarrier: 'Carrier',
   docBilledParty: 'Billed Party',
   docReference: 'Ref / BoL',
+  docInvoiceNumber: 'Invoice #',
+  docAmountDue: 'Amount Due',
   docPort: 'Port',
   docInvoiceDate: 'Invoice Date',
   docLastCharge: 'Last Charge',
   statutoryChecklist: 'Statutory Rule Checklist',
   checklistPending: 'Pending',
+  checklistRunning: 'Running',
+  checklistPassed: 'Passed',
+  checklistViolation: 'Violation',
+  rule5417: '30-day VOCC invoice issuance deadline',
+  rule5416e: 'Mandatory compliance certification text',
+  rule5416c: 'Daily rate and container arithmetic match',
+  ruleRfc6962: 'JCS canonical leaf and Merkle proof',
   verdictRecoverable: 'Recoverable Exposure',
   verdictZeroDefects: 'Zero deterministic defects across evaluated statutory rules.',
   verdictFindingsPrefix: 'factual finding(s) documented',
@@ -311,10 +333,12 @@ export const ar: Record<TranslationKey, string> = {
   // Brand & Positioning
   appName: 'سنتينل',
   appFullName: 'بوابة سنتينل',
-  appSubtitle: 'غرفة المقاصة الحتمية للامتثال التجاري',
+  appSubtitle: 'غرفة مقاصة تجارية عصبية رمزية بخمس بوابات',
   disclaimerBanner:
     'التحقق الآلي من الفواتير والأرشفة التشفيرية وإعداد المسودات الواقعية فقط — ليست استشارة قانونية، وليست مصرفاً، وليست وسيطاً جمركياً، وليست مزود خدمة معتمداً لدى الهيئة الاتحادية للضرائب.',
   disclaimerShort: 'تحقق وأرشفة واقعية فقط — ليست استشارة قانونية.',
+  disclaimerFooter:
+    'ليست استشارة قانونية · ليست مصرفاً · ليست وسيطاً جمركياً · ليست مزود خدمة معتمداً لدى الهيئة الاتحادية للضرائب',
   notLegalAdvice: 'مسودة واقعية — ليست استشارة قانونية',
   guardrailLabel: 'الضابط الآمن',
   guardrailValue: 'C >= 0.88 · إغلاق آمن',
@@ -335,10 +359,11 @@ export const ar: Record<TranslationKey, string> = {
   commandPlaceholder: 'انتقل إلى مساحة عمل، بدّل السمة، أو غيّر اللغة...',
   noCommands: 'لا توجد أوامر مطابقة.',
   preferences: 'التفضيلات',
-  online: 'الشبكة متصلة',
+  online: 'متصل',
   connecting: 'جارٍ الاتصال...',
   degraded: 'أداء منخفض',
-  offline: 'غير متصل',
+  offline: 'غير متصل · إعادة المحاولة',
+  retry: 'إعادة فحص الاتصال',
   refresh: 'تحديث',
   close: 'إغلاق',
   copy: 'نسخ',
@@ -429,6 +454,15 @@ export const ar: Record<TranslationKey, string> = {
   // Tab 1: Clearing Terminal
   activeQueue: 'قائمة العمل النشطة',
   selectedExposure: 'التعرض المحدد',
+  exposureAtRisk: 'التعرض المعرّض للمخاطر',
+  statutoryRegime: 'النظام النظامي',
+  queueTotalExposure: 'إجمالي تعرض القائمة',
+  gateIdle: 'خامل',
+  gateRunning: 'قيد التنفيذ',
+  gatePassed: 'اجتاز',
+  gateEscalated: 'مصعّد',
+  historicalVacatedTitle: 'السياق التنظيمي التاريخي / الملغى (غير مطبّق)',
+  historicalVacatedDescription: 'علاقة الطرف المفوتر بعد الإلغاء القضائي — استرشادي فقط؛ غير مطبّق.',
   filterAll: 'الكل',
   filterDnd: 'غرامة حاويات',
   filterLc: 'اعتماد مستندي',
@@ -456,13 +490,23 @@ export const ar: Record<TranslationKey, string> = {
   docFlaggedAdvisory: 'استشاري فقط',
   docLineItems: 'بنود الفاتورة',
   docIssuer: 'المُصدِر',
+  docCarrier: 'الناقل',
   docBilledParty: 'الطرف المفوتر',
   docReference: 'المرجع / بوليصة الشحن',
+  docInvoiceNumber: 'رقم الفاتورة',
+  docAmountDue: 'المبلغ المستحق',
   docPort: 'الميناء',
   docInvoiceDate: 'تاريخ الفاتورة',
   docLastCharge: 'آخر تاريخ رسم',
   statutoryChecklist: 'قائمة التحقق النظامية',
   checklistPending: 'قيد الانتظار',
+  checklistRunning: 'قيد التنفيذ',
+  checklistPassed: 'اجتاز',
+  checklistViolation: 'مخالفة',
+  rule5417: 'المهلة النظامية لإصدار فاتورة الناقل خلال 30 يوماً',
+  rule5416e: 'نص شهادة الامتثال الإلزامية',
+  rule5416c: 'تطابق السعر اليومي والحسابات الخاصة بالحاويات',
+  ruleRfc6962: 'ورقة معيارية وفق JCS وإثبات ميركل',
   verdictRecoverable: 'التعرض القابل للاسترداد',
   verdictZeroDefects: 'لا توجد مخالفات حتمية ضمن القواعد النظامية المفحوصة.',
   verdictFindingsPrefix: 'نتائج واقعية موثقة',
@@ -610,10 +654,11 @@ export function Ltr({
   className?: string;
 }) {
   return React.createElement(
-    'bdi',
+    'span',
     {
       dir: 'ltr',
-      className: `ltr-pin ${className}`.trim(),
+      translate: 'no',
+      className: `ltr-pin notranslate tabular-nums ${className}`.trim(),
       style: { unicodeBidi: 'isolate' as const },
     },
     children
@@ -641,19 +686,10 @@ export function formatMoney(
   locale: Locale = 'en',
   fractionDigits = 0
 ): string {
-  if (!Number.isFinite(amount)) return `${currency} 0`;
   const code = (currency || 'USD').toUpperCase();
-  try {
-    return new Intl.NumberFormat(localeTag(locale), {
-      style: 'currency',
-      currency: code,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-      numberingSystem: 'latn',
-    } as Intl.NumberFormatOptions).format(amount);
-  } catch {
-    return `${code} ${formatNumber(amount, locale, fractionDigits)}`;
-  }
+  const label = code === 'USD' ? 'US$' : code;
+  const value = Number.isFinite(amount) ? amount : 0;
+  return `${label} ${formatNumber(value, locale, fractionDigits)}`;
 }
 
 export function formatUsd(amount: number, locale: Locale = 'en', fractionDigits = 0): string {
