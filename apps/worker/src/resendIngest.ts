@@ -258,6 +258,27 @@ async function processResendEmail(
   const subject = event.subject ?? detail.subject ?? 'Sentinel Forward-to-Void Audit';
   const emailBody = detail.text?.trim() || (detail.html ? stripHtml(detail.html) : '');
   const combinedText = [emailBody, attachmentText].filter(Boolean).join('\n\n').trim();
+const topReplyLine = String(emailBody || "").split(/\r?\nOn .+ wrote:/i)[0].split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0 && !l.startsWith(">")) ?? "";
+if (/^[\x22\x27]?(stop|unsubscribe|opt[\s-]?out)[\x22\x27]?[.!]*$/i.test(topReplyLine)) return c.json({ ok: true, action: "opted_out", sender });
+if (/^(?:please\s+)?[\x22\x27]?activate[\x22\x27]?[.!]*$/i.test(topReplyLine)) {
+  const actKey = env.RESEND_API_KEY?.trim();
+  const actFrom = env.RESEND_FROM_EMAIL?.trim();
+  const actHasDomain = Boolean(actFrom && actFrom.includes("@") && !actFrom.toLowerCase().includes("@resend.dev"));
+  const actTo = actHasDomain ? sender : env.FOUNDER_FALLBACK_EMAIL?.trim();
+  const actFounder = env.FOUNDER_FALLBACK_EMAIL?.trim();
+  const actMsgId = event.message_id ?? detail.message_id;
+  const actSubj = subject.toLowerCase().startsWith("re:") ? subject : `Re: ${subject}`;
+  const actHdrs: Record<string, string> = {};
+  if (actMsgId) { actHdrs["In-Reply-To"] = actMsgId; actHdrs["References"] = actMsgId; }
+  const actBareFrom = actFrom?.match(/<([^>]+)>/)?.[1] ?? actFrom;
+  if (actHasDomain && actBareFrom) actHdrs["List-Unsubscribe"] = `<mailto:${actBareFrom}?subject=STOP>`;
+  const actText = ["Confirmed - your activation request is logged.", "", "If not already attached, reply with the original carrier PDF, bill of lading, or remittance notice. We will finalize the 46 CFR Part 541 dispute packet on our $0-upfront / 80-20 terms (you keep 80% of confirmed savings; $0 owed if nothing is reduced or voided).", "", "Sentinel Gateway", "Factual statutory pre-check - not legal advice; review before sending."].join("\n");
+  if (actKey && actTo) {
+    const actRes = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${actKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: actHasDomain && actFrom ? actFrom : "Sentinel Gateway <onboarding@resend.dev>", to: [actTo], ...(actHasDomain && actFounder && actFounder !== actTo ? { bcc: [actFounder] } : {}), subject: actHasDomain ? actSubj : `[ACTIVATE: ${sender}] ${actSubj}`, text: actText, ...(Object.keys(actHdrs).length ? { headers: actHdrs } : {}) }) });
+    if (!actRes.ok) return c.json({ ok: false, error: "Resend activate reply failed", status: actRes.status }, 502);
+  }
+  return c.json({ ok: true, action: "activate_confirmed", sender });
+}
   if (!combinedText) return;
 
   const internalPayload = JSON.stringify({
@@ -297,11 +318,16 @@ async function processResendEmail(
   const headers: Record<string, string> = {};
   const msgId = event.message_id ?? detail.message_id;
   if (msgId) {
-    headers['In-Reply-To'] = msgId;
+    if (msgId) { headers["In-Reply-To"] = msgId; headers["References"] = msgId; }
     headers['References'] = msgId;
   }
 
-  const sendRes = await fetch('https://api.resend.com/emails', {
+  const bareFrom = fromEmail?.match(/<([^>]+)>/)?.[1] ?? fromEmail;
+if (hasVerifiedDomain && bareFrom) headers["List-Unsubscribe"] = `<mailto:${bareFrom}?subject=STOP>`;
+const replyText = buildTrojanReplyBody(result, baseUrl, sender);
+const escHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const replyHtml = replyText.split(/\n{2,}/).map((p) => `<p style="margin:0 0 12px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#111827;">${escHtml(p).replace(/(https:\/\/[^\s<]+)/g, `<a href="$1" style="color:#111827;text-decoration:underline;">$1</a>`).replace(/\n/g, `<br>`)}</p>`).join(``);
+const sendRes = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -312,7 +338,7 @@ async function processResendEmail(
       from: hasVerifiedDomain ? fromEmail : 'Sentinel Gateway <onboarding@resend.dev>',
       to: [toRecipient],
       subject: replySubject,
-      text: buildTrojanReplyBody(result, baseUrl, sender),
+      text: replyText, html: replyHtml,
       headers,
     }),
   });
