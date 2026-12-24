@@ -192,11 +192,11 @@ async function fetchAttachmentTextInMemory(emailId: string, apiKey: string): Pro
   return decoded.slice(0, 200_000);
 }
 
-function buildTrojanReplyBody(result: InternalIngestResult, baseUrl: string, sender: string): string {
+function buildTrojanReplyBody(result: InternalIngestResult, baseUrl: string, sender: string, rawText = ""): string {
   const runId = result.run_id ?? 'unknown';
   const proofUrl = `${baseUrl}/v1/runs/${runId}/certificate.html`;
   const activateUrl = `${baseUrl}/void?activate=80_20&ref=${runId}`;
-  const exposure = Number(result.total_exposure ?? 0);
+  const parseUsdFallback=(t:string)=>{const m=t.match(/total(?:\s+due|\s+amount)?\s*[:=-]?\s*(?:usd|\$)\s*([\d,]+(?:\.\d{1,2})?)/i);if(m)return Number(m[1].replace(/,/g,""));let sum=0;for(const x of t.matchAll(/(?:detention|demurrage|per\s*diem)(?:\s+charge)?\s*[:=-]?\s*(?:usd|\$)\s*([\d,]+(?:\.\d{1,2})?)/gi))sum+=Number(x[1].replace(/,/g,""));return sum;}; const exposure = Number(result.total_exposure ?? 0) > 0 ? Number(result.total_exposure ?? 0) : parseUsdFallback(rawText);
   const findings = Number(result.findings_count ?? 0);
 
   return [
@@ -324,7 +324,7 @@ if (/^(?:please\s+)?[\x22\x27]?activate[\x22\x27]?[.!]*$/i.test(topReplyLine)) {
 
   const bareFrom = fromEmail?.match(/<([^>]+)>/)?.[1] ?? fromEmail;
 if (hasVerifiedDomain && bareFrom) headers["List-Unsubscribe"] = `<mailto:${bareFrom}?subject=STOP>`;
-const replyText = buildTrojanReplyBody(result, baseUrl, sender);
+const replyText = buildTrojanReplyBody(result, baseUrl, sender, combinedText);
 const escHtml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const replyHtml = replyText.split(/\n{2,}/).map((p) => `<p style="margin:0 0 12px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#111827;">${escHtml(p).replace(/(https:\/\/[^\s<]+)/g, `<a href="$1" style="color:#111827;text-decoration:underline;">$1</a>`).replace(/\n/g, `<br>`)}</p>`).join(``);
 const sendRes = await fetch('https://api.resend.com/emails', {
