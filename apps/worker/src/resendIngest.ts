@@ -274,7 +274,7 @@ if (/^(?:please\s+)?[\x22\x27]?activate[\x22\x27]?[.!]*$/i.test(topReplyLine)) {
   if (actHasDomain && actBareFrom) actHdrs["List-Unsubscribe"] = `<mailto:${actBareFrom}?subject=STOP>`;
   const actText = ["Confirmed - your activation request is logged.", "", "If not already attached, reply with the original carrier PDF, bill of lading, or remittance notice. We will finalize the 46 CFR Part 541 dispute packet on our $0-upfront / 80-20 terms (you keep 80% of confirmed savings; $0 owed if nothing is reduced or voided).", "", "Sentinel Gateway", "Factual statutory pre-check - not legal advice; review before sending."].join("\n");
   if (actKey && actTo) {
-    const actRes = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${actKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: actHasDomain && actFrom ? actFrom : "Sentinel Gateway <onboarding@resend.dev>", to: [actTo], ...(actHasDomain && actFounder && actFounder !== actTo ? { bcc: [actFounder] } : {}), subject: actHasDomain ? actSubj : `[ACTIVATE: ${sender}] ${actSubj}`, text: actText, ...(Object.keys(actHdrs).length ? { headers: actHdrs } : {}) }) });
+    const actRes = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${actKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: actHasDomain && actFrom ? actFrom : "Sentinel Gateway <onboarding@resend.dev>", to: [actTo], ...(actHasDomain && actBareFrom ? { reply_to: actBareFrom } : actFounder ? { reply_to: actFounder } : {}), ...(actHasDomain && actFounder && actFounder !== actTo ? { bcc: [actFounder] } : {}), subject: actHasDomain ? actSubj : `[ACTIVATE: ${sender}] ${actSubj}`, text: actText, ...(Object.keys(actHdrs).length ? { headers: actHdrs } : {}) }) });
     if (!actRes.ok) return c.json({ ok: false, error: "Resend activate reply failed", status: actRes.status }, 502);
   }
   return c.json({ ok: true, action: "activate_confirmed", sender });
@@ -336,7 +336,7 @@ const sendRes = await fetch('https://api.resend.com/emails', {
     },
     body: JSON.stringify({
       from: hasVerifiedDomain ? fromEmail : 'Sentinel Gateway <onboarding@resend.dev>',
-      to: [toRecipient],
+      to: [toRecipient], ...(hasVerifiedDomain && bareFrom ? { reply_to: bareFrom } : env.FOUNDER_FALLBACK_EMAIL?.trim() ? { reply_to: env.FOUNDER_FALLBACK_EMAIL.trim() } : {}),
       subject: replySubject,
       text: replyText, html: replyHtml,
       headers,
