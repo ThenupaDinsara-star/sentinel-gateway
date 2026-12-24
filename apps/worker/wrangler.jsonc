@@ -20,6 +20,7 @@
       "/health",
       "/v1/*",
       "/api/v1/*",
+      "/api/ingest/email",
       "/mcp",
       "/verify/*",
       "/r/*"
