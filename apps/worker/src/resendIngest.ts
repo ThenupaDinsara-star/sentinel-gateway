@@ -200,13 +200,36 @@ function buildTrojanReplyBody(result: InternalIngestResult, baseUrl: string, sen
   const findings = Number(result.findings_count ?? 0);
 
   return [
-    `SENTINEL GATEWAY — AUTOMATED STATUTORY AUDIT (${result.verdict ?? 'COMPLETED'})`,
-    `Findings: ${findings} | Voidable Exposure: $${exposure.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`,
-    `Zero-PII Cryptographic Proof: ${proofUrl}`,
-    `1-Tap $0-Upfront 80/20 Activation: ${activateUrl}`,
-    result.auto_reply_draft?.body ? `\n--- DISPUTE / PRE-CHECK SUMMARY ---\n${result.auto_reply_draft.body}` : '',
-    `\n---`,
-    `Verified deterministically under 46 CFR Part 541 / UAE PINT AE v1.0.5 · Proof: ${proofUrl} · Forward any carrier bill free or drop at ${baseUrl}/void (Origin: ${sender})`,
+    ...(exposure > 0 ? [
+      `Hi,`,
+      "",
+      `I ran a deterministic 46 CFR Part 541 / UAE PINT AE v1.0.5 pre-check on your invoice and flagged ${findings} potential billing defect(s) representing $${exposure.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD in voidable exposure.`,
+      "",
+      `Under 46 CFR Part 541, detention and demurrage invoices missing mandatory statutory elements are generally non-enforceable as billed until corrected.`,
+      "",
+      `Verification record (zero-PII proof): ${proofUrl}`,
+      "",
+      `Terms if you want us to pursue recovery:`,
+      `- Upfront fee: $0`,
+      `- If the charge is not reduced or voided: $0 owed`,
+      `- If recovered or voided: you keep 80% of confirmed savings (20% applies only on confirmed recovery)`,
+      "",
+      `Reply "ACTIVATE" to proceed on this invoice, or "STOP" if you do not want follow-up.`,
+      "",
+      `Sentinel Gateway`,
+      `Factual statutory pre-check - not legal advice; review before sending.`
+    ] : [
+      `Hi,`,
+      "",
+      `I ran a deterministic 46 CFR Part 541 pre-check on your message and flagged ${findings} missing or incomplete statutory billing field(s). No itemized detention or demurrage dollar amount was included in the text provided, so exact recoverable exposure cannot be calculated yet.`,
+      "",
+      `Verification record (zero-PII proof): ${proofUrl}`,
+      "",
+      `Reply to this email with the original carrier PDF or itemized bill attached. We will calculate the exact voidable amount free - and if money is recoverable, our terms are $0 upfront (you keep 80% of confirmed savings and owe nothing unless recovered).`,
+      "",
+      `Sentinel Gateway`,
+      `Factual statutory pre-check - not legal advice; review before sending.`
+    ]),
   ]
     .filter(Boolean)
     .join('\n');
@@ -269,8 +292,7 @@ async function processResendEmail(
   if (!toRecipient) return;
 
   const replySubject =
-    result.auto_reply_draft?.subject ||
-    (subject.toLowerCase().startsWith('re:') ? subject : `Re: ${subject} — Sentinel Scan`);
+    (subject.toLowerCase().startsWith("re:") ? subject : `Re: ${subject} (46 CFR Part 541 review)`);
 
   const headers: Record<string, string> = {};
   const msgId = event.message_id ?? detail.message_id;
