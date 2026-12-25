@@ -39,7 +39,7 @@ import {
   generateEd25519KeyPairJwk,
   generateInclusionProof,
 } from '../../../../packages/core/src/transparencyLog';
-import { canonicalizeJcs, hexToBytes } from '../../../../packages/core/src/jcs';
+import { canonicalizeJcs, hexToBytes, sha256HexBytes } from '../../../../packages/core/src/jcs';
 import type { TradeDocument } from '../../../../packages/core/src/index';
 
 const TENANT_A = '11111111-1111-4111-8111-111111111111';
@@ -385,6 +385,64 @@ describe('Bounded Orchestrator — Guardrail Override, Loop Halt, SSE, Fallback 
     expect(task.eventChain.some((event) => event.stage === 'EVIDENCE_GRAPH_BUILT')).toBe(true);
   });
 
+  it('maps uploaded source metadata and extracted tuple provenance into task evidence', async () => {
+    const rawText = '{"invoiceNumber":"INV-UPLOAD-1","totalDue":1500}';
+    const task = await runAgentTask({
+      taskId: 'uploaded-evidence-1',
+      tenantId: TENANT_A,
+      packId: 'fmc541',
+      invoice: { currency: 'USD', total_due: 1500 },
+      rawText,
+      sourceDocument: {
+        filename: 'invoice-upload.json',
+        mediaType: 'application/json',
+      },
+      extraction: [
+        {
+          field_name: 'total_due',
+          value: 1500,
+          page: 1,
+          bbox: [12, 30, 48, 210],
+          confidence: 0.97,
+          source_quote: 'Total Due USD 1,500.00',
+        },
+      ],
+    });
+
+    expect(task.evidenceGraph.documents).toHaveLength(1);
+    const [source] = task.evidenceGraph.documents;
+    expect(source.sourceMetadata).toEqual({
+      fileName: 'invoice-upload.json',
+      mediaType: 'application/json',
+      byteLength: new TextEncoder().encode(rawText).byteLength,
+      sourceFileHash: await sha256HexBytes(new TextEncoder().encode(rawText)),
+    });
+    expect(source.documentHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(source.claims).toHaveLength(1);
+    expect(source.claims[0]).toMatchObject({
+      fieldPath: 'total_due',
+      originalValue: 1500,
+      normalizedValue: 1500,
+      page: 1,
+      bbox: [12, 30, 48, 210],
+      confidence: 0.97,
+      verificationStatus: 'UNVERIFIED',
+      processingProvenance: [
+        'agent-intake:invoice',
+        'extracted-tuple',
+        'source-file-sha256',
+      ],
+      semantics: {
+        kind: 'amount',
+        key: 'invoice.total_due',
+        currency: 'USD',
+        unit: 'currency',
+      },
+    });
+    expect(source.claims[0].sourceHash).toBe(source.documentHash);
+    expect(task.evidenceGraph.findings).toEqual([]);
+  });
+
   it('forces escalate_to_human_approval when C < 0.88 even if injected LLM tries to approve', async () => {
     const task = await runAgentTask(
       {
@@ -527,6 +585,11 @@ describe('Bounded Orchestrator — Guardrail Override, Loop Halt, SSE, Fallback 
     const runData = (await runRes.json()) as { taskId: string };
     const getRes = await router.request(`/v1/agent/runs/${runData.taskId}?tenantId=${TENANT_A}`);
     expect(getRes.status).toBe(200);
+    const getData = (await getRes.json()) as {
+      evidenceGraph: { documents: Array<{ claims: unknown[] }> };
+    };
+    expect(getData.evidenceGraph.documents.length).toBeGreaterThan(0);
+    expect(getData.evidenceGraph.documents.some((document) => document.claims.length > 0)).toBe(true);
     const badTenantGet = await router.request(`/v1/agent/runs/${runData.taskId}?tenantId=${TENANT_B}`);
     expect(badTenantGet.status).toBe(404);
 

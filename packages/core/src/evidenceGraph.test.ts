@@ -149,7 +149,7 @@ describe('transaction evidence graph', () => {
     expect(new Set(conflicts.flatMap((finding) => finding.evidenceClaimIds)).size).toBe(3);
   });
 
-  it('leaves currency and unit mismatches unresolved instead of comparing bare numbers', async () => {
+  it('skips amounts that cannot be compared across currencies, units, or missing metadata', async () => {
     const amountClaim = async (
       documentId: string,
       currency: string | null,
@@ -184,9 +184,7 @@ describe('transaction evidence graph', () => {
     );
     const findings = reconcileEvidenceGraph(graph).findings;
 
-    expect(findings).toHaveLength(6);
-    expect(findings.every((finding) => finding.kind === 'UNRESOLVED_COMPARISON')).toBe(true);
-    expect(findings.every((finding) => finding.resolution === 'UNRESOLVED')).toBe(true);
+    expect(findings).toEqual([]);
   });
 
   it('uses event semantics and document roles to avoid comparing unrelated dates', async () => {
@@ -222,7 +220,7 @@ describe('transaction evidence graph', () => {
     expect(reconcileEvidenceGraph(graph).findings).toEqual([]);
   });
 
-  it('reports same-event date conflicts and marks unknown semantics unresolved', async () => {
+  it('reports same-event date conflicts without reconciling fields that lack shared semantics', async () => {
     const dateSemantics: EvidenceFieldSemantics = {
       kind: 'date',
       key: 'invoice.issue_date',
@@ -253,11 +251,7 @@ describe('transaction evidence graph', () => {
     const findings = reconcileEvidenceGraph(graph).findings;
 
     expect(findings.some((finding) => finding.kind === 'DATE_CONFLICT')).toBe(true);
-    expect(
-      findings.some(
-        (finding) => finding.kind === 'UNRESOLVED_COMPARISON' && finding.fieldPath === 'reference'
-      )
-    ).toBe(true);
-    expect(findings.every((finding) => finding.resolution !== 'CONTRADICTION' || finding.kind !== 'UNRESOLVED_COMPARISON')).toBe(true);
+    expect(findings.some((finding) => finding.fieldPath === 'reference')).toBe(false);
+    expect(findings.every((finding) => finding.resolution === 'CONTRADICTION')).toBe(true);
   });
 });
