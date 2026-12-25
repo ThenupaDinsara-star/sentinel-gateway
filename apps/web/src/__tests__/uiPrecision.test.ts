@@ -3,6 +3,7 @@ import { ar, en, formatAed, formatMoney, formatUsd } from '../i18n/index';
 import { INITIAL_HEALTH_STATE, requestHealth } from '../lib/health';
 import { formatGateTiming } from '../workspaces/AgentMissionControl';
 import { syntheticTuples } from '../workspaces/VisionExtractor';
+import { AGENT_PRESETS } from '../lib/presets';
 import {
   CONFIDENCE_THRESHOLD,
   confidenceStatus,
@@ -50,6 +51,10 @@ describe('terminal display precision', () => {
     expect(usd.find((tuple) => tuple.field_name === 'grossTotal')?.source_quote).toBe('Total Due: USD 1,564.00');
     expect(aed.find((tuple) => tuple.field_name === 'grossTotal')?.value).toBe(15750);
     expect(aed.find((tuple) => tuple.field_name === 'grossTotal')?.source_quote).toBe('Total Due: AED 15,750.00');
+  });
+  it('assigns every queue scenario a unique synthetic ID and exposure label', () => {
+    expect(new Set(AGENT_PRESETS.map((preset) => preset.syntheticId)).size).toBe(AGENT_PRESETS.length);
+    expect(new Set(AGENT_PRESETS.map((preset) => preset.exposureLabel)).size).toBe(AGENT_PRESETS.length);
   });
   it('formats currencies once with stable code-first grouping in EN and AR', () => {
     expect(formatUsd(24_200)).toBe('US$ 24,200');

@@ -987,7 +987,6 @@ export function AgentMissionControl({
             ) : (
               filteredPresets.map((p) => {
                 const active = p.id === selectedPreset;
-                const amt = presetNumericAmount(p);
                 const CaseIcon = CASE_ICONS[p.id] ?? FileCode2;
                 const dotClass =
                   p.tone === 'block'
@@ -1024,13 +1023,13 @@ export function AgentMissionControl({
                           <span className="text-[12px] leading-4 font-semibold text-fg break-words">
                             {presetShortTitle(p, locale)}
                           </span>
-                          <MoneyDisplay
-                            amount={amt.amount}
-                            currency={amt.currency}
-                            locale={locale}
-                            className="text-[11px] font-semibold text-fg shrink-0"
-                          />
+                          <Ltr className="text-[11px] font-semibold text-fg shrink-0 tabular-nums">
+                            {p.exposureLabel}
+                          </Ltr>
                         </span>
+                        <Ltr className="block mt-1 font-mono text-[9px] text-fg-dim tabular-nums">
+                          {p.syntheticId}
+                        </Ltr>
                         <span className="flex items-start justify-between gap-2 mt-1.5">
                           <span className="text-[10px] leading-4 text-fg-muted whitespace-normal break-words">
                             {locale === 'ar' ? p.ar.subtitle : p.corridor}

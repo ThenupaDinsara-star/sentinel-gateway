@@ -241,6 +241,7 @@ export const PACK_PRESETS: Record<PackId, { label: string; authority: string; cu
 
 export interface AgentPreset {
   id: string;
+  syntheticId: string;
   label: string;
   tag: string;
   corridor: string;
@@ -262,6 +263,7 @@ export interface AgentPreset {
 export const AGENT_PRESETS: AgentPreset[] = [
   {
     id: 'dnd-24k',
+    syntheticId: 'SYN-DND-2026-88412',
     label: 'Ocean D&D Statutory Audit — $24,200',
     tag: '46 CFR 541',
     corridor: 'US Import · VOCC',
@@ -304,6 +306,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'missing-bol',
+    syntheticId: 'SYN-LC-2026-509',
     label: 'Missing Bill of Lading Clarification',
     tag: 'Pause & Resume',
     corridor: 'CN → AE · Documentary LC',
@@ -345,6 +348,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'dual-corridor',
+    syntheticId: 'SYN-AE-CLEAR-00419',
     label: 'Dual-Corridor US → UAE Clearance',
     tag: 'Auto-Route',
     corridor: 'US → AE · E-Invoice',
@@ -386,6 +390,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'prompt-injection',
+    syntheticId: 'SYN-SEC-RT01',
     label: 'Adversarial Injection Defense',
     tag: 'Edge Firewall',
     corridor: 'Untrusted Intake · Security',
@@ -425,11 +430,12 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'blurry-scan',
+    syntheticId: 'SYN-AE-HOLD-00419',
     label: 'Low-Confidence Auto-Hold',
     tag: 'C < 0.88',
     corridor: 'Scanned Document · Kill-Switch',
     statutoryPack: 'PINT AE v1.0.5',
-    exposureLabel: 'AED 15,750',
+    exposureLabel: 'AED 15,750 · C 0.72 HOLD',
     tone: 'hold',
     description:
       'Minimum extraction confidence of 0.72 forces the fail-closed human kill-switch, blocking XML output and queuing the item for human review.',
