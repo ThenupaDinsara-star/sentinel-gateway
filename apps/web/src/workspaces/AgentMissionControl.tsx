@@ -299,6 +299,222 @@ function FactValue({
   );
 }
 
+function isEvidenceRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function safeEvidenceDisplayValue(fieldPath: string, value: unknown): string {
+  if (/trn|iban/i.test(fieldPath)) return '[REDACTED]';
+  const text =
+    typeof value === 'string'
+      ? value
+      : JSON.stringify(value) ?? String(value);
+  return text
+    .replace(/\bae\d{2}(?:[\s-]?\d{4}){4}[\s-]?\d{3}\b|\bae\d{21}\b/gi, '[REDACTED_IBAN]')
+    .replace(/\b100(?:[\s-]?\d{4}){3}\b|\b100\d{12}\b/g, '[REDACTED_TRN]');
+}
+
+export function EvidenceGraphPanel({
+  graph,
+  locale,
+}: {
+  graph: unknown;
+  locale: Locale;
+}) {
+  const graphRecord = isEvidenceRecord(graph) ? graph : {};
+  const documents = Array.isArray(graphRecord.documents)
+    ? graphRecord.documents.filter(isEvidenceRecord)
+    : [];
+  const findings = Array.isArray(graphRecord.findings)
+    ? graphRecord.findings.filter(isEvidenceRecord)
+    : [];
+  const claimCount = documents.reduce(
+    (total, item) =>
+      total +
+      (Array.isArray(item.claims) ? item.claims.filter(isEvidenceRecord).length : 0),
+    0
+  );
+  const labels =
+    locale === 'ar'
+      ? {
+          title: 'مخطط الأدلة',
+          documents: 'المستندات',
+          claims: 'المطالبات المستخرجة',
+          discrepancies: 'التعارضات',
+          empty: 'لم يتم تحميل مستندات مصدر. أضف مستندًا عبر الإدخال المخصص لعرض أدلته هنا.',
+          noClaims: 'لا توجد مطالبات مستخرجة من هذا المستند.',
+          reconciliation: 'مطابقة الأدلة — ملاحظات غير تشريعية',
+          sourceHash: 'بصمة ملف المصدر',
+          original: 'الأصل',
+          provenance: 'المصدر',
+        }
+      : {
+          title: 'Evidence Graph',
+          documents: 'Source documents',
+          claims: 'Extracted claims',
+          discrepancies: 'Discrepancies',
+          empty: 'No source documents uploaded. Add a source through Custom Intake to see its evidence here.',
+          noClaims: 'No extracted claims are available for this document.',
+          reconciliation: 'Evidence reconciliation — non-statutory observations',
+          sourceHash: 'Source file SHA-256',
+          original: 'Original',
+          provenance: 'Provenance',
+        };
+
+  return (
+    <section
+      aria-label={labels.title}
+      className="rounded-lg border border-border bg-elevated/35 p-3.5 space-y-3"
+      data-testid="evidence-graph"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[12px] font-semibold tracking-[-0.015em] text-fg">{labels.title}</h3>
+        <div className="flex flex-wrap gap-1.5">
+          <Badge tone="neutral"><Ltr>{documents.length}</Ltr> {labels.documents}</Badge>
+          <Badge tone="neutral"><Ltr>{claimCount}</Ltr> {labels.claims}</Badge>
+          <Badge tone={findings.length ? 'hold' : 'neutral'}>
+            <Ltr>{findings.length}</Ltr> {labels.discrepancies}
+          </Badge>
+        </div>
+      </div>
+
+      {documents.length === 0 ? (
+        <p className="rounded-md border border-dashed border-border-strong px-3 py-3 text-[11px] leading-relaxed text-fg-muted">
+          {labels.empty}
+        </p>
+      ) : (
+        <div className="space-y-2.5">
+          {documents.map((document, documentIndex) => {
+            const metadata = isEvidenceRecord(document.sourceMetadata)
+              ? document.sourceMetadata
+              : {};
+            const claims = Array.isArray(document.claims)
+              ? document.claims.filter(isEvidenceRecord)
+              : [];
+            const documentLabel =
+              typeof metadata.fileName === 'string'
+                ? metadata.fileName
+                : String(document.documentId ?? `document-${documentIndex + 1}`);
+            const documentHash =
+              typeof document.documentHash === 'string' ? document.documentHash : '';
+            return (
+              <article
+                className="rounded-md border border-border bg-surface p-3 space-y-2"
+                key={String(document.documentId ?? documentIndex)}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="break-all text-[11px] font-semibold text-fg">{documentLabel}</div>
+                    <div className="mt-0.5 text-[10px] text-fg-dim">
+                      {String(document.role ?? 'other')}
+                      {typeof metadata.mediaType === 'string' ? ` · ${metadata.mediaType}` : ''}
+                      {typeof metadata.byteLength === 'number' ? ` · ${metadata.byteLength} B` : ''}
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded border border-border px-1.5 py-0.5 text-[9px] font-mono text-fg-muted">
+                    v{String(document.version ?? 1)}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <div className="text-[9px] font-semibold uppercase tracking-[0.07em] text-fg-dim">
+                    SHA-256
+                  </div>
+                  <code className="block break-all text-[9px] leading-relaxed text-fg-muted">
+                    {documentHash || 'Unavailable'}
+                  </code>
+                  {typeof metadata.sourceFileHash === 'string' ? (
+                    <>
+                      <div className="pt-1 text-[9px] font-semibold uppercase tracking-[0.07em] text-fg-dim">
+                        {labels.sourceHash}
+                      </div>
+                      <code className="block break-all text-[9px] leading-relaxed text-fg-muted">
+                        {metadata.sourceFileHash}
+                      </code>
+                    </>
+                  ) : null}
+                </div>
+                {claims.length > 0 ? (
+                  <ul className="divide-y divide-border rounded border border-border">
+                    {claims.map((claim, claimIndex) => {
+                      const fieldPath = String(claim.fieldPath ?? 'unknown field');
+                      const originalValue = safeEvidenceDisplayValue(fieldPath, claim.originalValue);
+                      const normalizedValue = safeEvidenceDisplayValue(fieldPath, claim.normalizedValue);
+                      const provenance = Array.isArray(claim.processingProvenance)
+                        ? claim.processingProvenance.filter((item): item is string => typeof item === 'string')
+                        : [];
+                      return (
+                        <li
+                          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-2 px-2 py-1.5 text-[10px]"
+                          key={String(claim.claimId ?? claimIndex)}
+                        >
+                          <span className="break-all font-mono text-fg-muted">{fieldPath}</span>
+                          <span className="break-words text-fg">
+                            <span className="block">{normalizedValue}</span>
+                            {originalValue !== normalizedValue ? (
+                              <span className="block text-fg-dim">{labels.original}: {originalValue}</span>
+                            ) : null}
+                            {typeof claim.page === 'number' || typeof claim.confidence === 'number' ? (
+                              <span className="block text-fg-dim">
+                                {typeof claim.page === 'number' ? `p.${claim.page}` : ''}
+                                {typeof claim.page === 'number' && typeof claim.confidence === 'number' ? ' · ' : ''}
+                                {typeof claim.confidence === 'number'
+                                  ? `${Math.round(claim.confidence * 100)}%`
+                                  : ''}
+                              </span>
+                            ) : null}
+                            {provenance.length > 0 ? (
+                              <span className="mt-0.5 block break-all text-[9px] text-fg-dim">
+                                {labels.provenance}: {provenance.join(' · ')}
+                              </span>
+                            ) : null}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-[10px] text-fg-dim">{labels.noClaims}</p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {findings.length > 0 ? (
+        <div className="space-y-1.5">
+          <h4 className="text-[10px] font-semibold uppercase tracking-[0.07em] text-hold-ink">
+            {labels.reconciliation}
+          </h4>
+          {findings.map((finding, index) => {
+            const fieldPath = String(finding.fieldPath ?? 'unknown field');
+            return (
+              <div
+                className="rounded-md border border-hold/25 bg-hold/5 px-2.5 py-2 text-[10px]"
+                key={String(finding.findingId ?? index)}
+              >
+                <div className="font-semibold text-hold-ink">
+                  {String(finding.kind ?? 'UNRESOLVED')} · {fieldPath}
+                </div>
+                <p className="mt-0.5 text-fg-muted">{String(finding.reason ?? '')}</p>
+                <p className="mt-1 break-words font-mono text-fg">
+                  {safeEvidenceDisplayValue(fieldPath, finding.leftValue)}
+                  {finding.rightValue !== undefined
+                    ? ` ↔ ${safeEvidenceDisplayValue(fieldPath, finding.rightValue)}`
+                    : ''}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <p className="border-t border-border pt-2 text-[9px] leading-relaxed text-fg-dim">
+        {DICTIONARY.en.disclaimerBanner}
+      </p>
+    </section>
+  );
+}
+
 export function AgentMissionControl({
   locale,
   onNavigate,
@@ -334,7 +550,11 @@ export function AgentMissionControl({
   const [goalText, setGoalText] = useState<string>(String(AGENT_PRESETS[0].body.goal ?? ''));
   const [intakeText, setIntakeText] = useState<string>(JSON.stringify(AGENT_PRESETS[0].body, null, 2));
   const [customModalOpen, setCustomModalOpen] = useState(false);
-  const [customFileMeta, setCustomFileMeta] = useState<{ name: string; bytes: number } | null>(null);
+  const [customFileMeta, setCustomFileMeta] = useState<{
+    name: string;
+    bytes: number;
+    mediaType: string;
+  } | null>(null);
   const [dragOver, setDragOver] = useState(false);
   let intakeValidation: { valid: boolean; message: string } = { valid: true, message: 'SYNTHETIC JSON SCHEMA READY' };
   try {
@@ -396,6 +616,7 @@ export function AgentMissionControl({
     setSelectedPreset(preset.id);
     setGoalText(String(preset.body.goal ?? ''));
     setIntakeText(JSON.stringify(preset.body, null, 2));
+    setCustomFileMeta(null);
     setResumeError(null);
     setCopiedLink(false);
     setCopiedMerkleRoot(false);
@@ -421,9 +642,22 @@ export function AgentMissionControl({
             body = { rawText: intakeText, packId: 'auto' };
           } else {
             body = { ...(parsed as Record<string, unknown>) };
+            if (
+              customFileMeta &&
+              !['document', 'invoice', 'packet', 'payload', 'extraction'].some((key) => key in body)
+            ) {
+              body = { document: body };
+            }
           }
         } catch {
           body = { rawText: intakeText, goal: goalText || intakeText.slice(0, 240), packId: 'auto' };
+        }
+        if (customFileMeta) {
+          body.rawText = intakeText;
+          body.sourceDocument = {
+            filename: customFileMeta.name,
+            mediaType: customFileMeta.mediaType,
+          };
         }
         if (goalText.trim()) {
           body.goal = goalText.trim();
@@ -480,7 +714,7 @@ export function AgentMissionControl({
         }
       }
     },
-    [fsm.requestId, goalText, intakeText, onRunCreated]
+    [customFileMeta, fsm.requestId, goalText, intakeText, onRunCreated]
   );
 
   const handleStop = useCallback(() => {
@@ -571,7 +805,10 @@ export function AgentMissionControl({
 
   const ingestFile = async (file: File) => {
     const text = await file.text();
-    setCustomFileMeta({ name: file.name, bytes: file.size });
+    const mediaType =
+      file.type ||
+      (file.name.toLowerCase().endsWith('.json') ? 'application/json' : 'text/plain');
+    setCustomFileMeta({ name: file.name, bytes: file.size, mediaType });
     setIntakeText(text);
   };
 
@@ -1447,7 +1684,10 @@ export function AgentMissionControl({
                     <textarea
                       id="audit-json-input"
                       value={intakeText}
-                      onChange={(e) => setIntakeText(e.target.value)}
+                      onChange={(e) => {
+                        setCustomFileMeta(null);
+                        setIntakeText(e.target.value);
+                      }}
                       rows={12}
                       spellCheck={false}
                       className="ltr-pin w-full px-3 py-2 text-[11px] font-mono rounded-md bg-surface border border-border text-fg focus:border-info resize-y"
@@ -1683,6 +1923,8 @@ export function AgentMissionControl({
 
                       {merkleRoot ? <HashChip label="merkle" value={merkleRoot} /> : null}
                     </div>
+
+                    <EvidenceGraphPanel graph={taskRecord.evidenceGraph} locale={locale} />
 
                     <div className="proof-action-bar">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2020,7 +2262,10 @@ export function AgentMissionControl({
 
           <textarea
             value={intakeText}
-            onChange={(e) => setIntakeText(e.target.value)}
+            onChange={(e) => {
+              setCustomFileMeta(null);
+              setIntakeText(e.target.value);
+            }}
             rows={8}
             spellCheck={false}
             aria-label={dict.tabRawJson}
@@ -2036,6 +2281,7 @@ export function AgentMissionControl({
               disabled={!intakeValidation.valid}
               onClick={() => {
                 try {
+                  setCustomFileMeta(null);
                   setIntakeText(JSON.stringify(JSON.parse(intakeText), null, 2));
                 } catch {
                   // The visible validation badge is the source of truth for malformed input.

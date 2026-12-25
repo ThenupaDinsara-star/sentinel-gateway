@@ -320,6 +320,87 @@ describe('v2.1.0 cross-isolate Supabase L2 persistence & counterparty proof surf
     ).toBe(200);
   });
 
+  it('persists, retrieves, and repairs evidence graphs in the tenant-scoped canonical task row', async () => {
+    const db = makeFakeSupabaseFetch();
+    const agent = createAgentRouter();
+    const rawText = '{"invoice_number":"GRAPH-PERSIST-1","total_due":900}';
+    const runRes = await agent.request(
+      '/v1/agent/run',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tenantId: TENANT_A,
+          packId: 'fmc541',
+          invoice: { invoice_number: 'GRAPH-PERSIST-1', total_due: 900, currency: 'USD' },
+          rawText,
+          sourceDocument: { filename: 'graph-invoice.json', mediaType: 'application/json' },
+          extraction: [
+            { field_name: 'total_due', value: 900, page: 1, confidence: 0.96, bbox: [1, 2, 3, 4] },
+          ],
+        }),
+      },
+      ENV
+    );
+    expect(runRes.status).toBe(200);
+    const run = (await runRes.json()) as {
+      taskId: string;
+      evidenceGraph: {
+        schema: string;
+        transactionId: string;
+        caseId: string;
+        tenantId: string;
+        documents: unknown[];
+        entities: unknown[];
+        findings: unknown[];
+        updatedAt: string;
+      };
+    };
+    expect(run.evidenceGraph.documents).toHaveLength(1);
+
+    const storedRow = db.agentTasks.find((row) => row.trace_handle === run.taskId);
+    expect(storedRow).toBeDefined();
+    const storedResult = storedRow?.result_json as Record<string, unknown>;
+    expect(storedResult.evidenceGraph).toEqual(run.evidenceGraph);
+
+    if (!storedRow) throw new Error('Expected the canonical agent task row to be persisted.');
+    storedRow.result_json = {
+      ...storedResult,
+      evidenceGraph: {
+        ...run.evidenceGraph,
+        documents: [],
+        entities: [],
+        findings: [],
+      },
+    };
+    resetAgentStoreForTests();
+
+    const retrieved = await agent.request(
+      `/v1/agent/runs/${run.taskId}?tenantId=${TENANT_A}`,
+      {},
+      ENV
+    );
+    expect(retrieved.status).toBe(200);
+    const retrievedTask = (await retrieved.json()) as {
+      evidenceGraph: {
+        tenantId: string;
+        documents: Array<{
+          sourceMetadata?: { fileName?: string };
+          claims: unknown[];
+        }>;
+      };
+      persisted: boolean;
+    };
+    expect(retrievedTask.evidenceGraph.tenantId).toBe(TENANT_A);
+    expect(retrievedTask.evidenceGraph.documents[0].sourceMetadata?.fileName).toBe('graph-invoice.json');
+    expect(retrievedTask.evidenceGraph.documents[0].claims).toHaveLength(1);
+    expect(retrievedTask.persisted).toBe(true);
+    const repairedRow = db.agentTasks.find((row) => row.trace_handle === run.taskId);
+    expect((repairedRow?.result_json as Record<string, unknown>).evidenceGraph).toEqual(
+      retrievedTask.evidenceGraph
+    );
+  });
+
   it('authenticates cancellation and resolves then persists tenant-scoped tasks after an isolate reset', async () => {
     const db = makeFakeSupabaseFetch();
     const apiKeyStore = new TenantApiKeyStore();
