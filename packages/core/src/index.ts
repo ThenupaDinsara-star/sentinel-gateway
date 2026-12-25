@@ -605,3 +605,5 @@ export async function createSha256Manifest(
     spec: PINT_AE_SPEC,
   };
 }
+
+export * from './evidenceGraph';

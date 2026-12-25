@@ -82,6 +82,7 @@ export type AgentTaskStatus =
 
 export interface AgentRunInput {
   taskId?: string;
+  idempotencyKey?: string;
   tenantId?: string;
   tenant_id?: string;
   packId?: 'fmc541' | 'ucp600' | 'pint-ae' | 'three-way-match' | 'auto';
@@ -135,6 +136,7 @@ export interface AgentRunOptions {
   maxSteps?: number;
   maxWallClockMs?: number;
   signingPrivateKeyJwk?: JsonWebKey;
+  allowExistingTask?: boolean;
 }
 
 export interface AgentTraceStep {
@@ -343,6 +345,18 @@ export function cancelAgentTask(
   task.status = 'CANCELED';
   task.updatedAt = new Date().toISOString();
   return { ok: true, task };
+}
+
+export async function cancelAgentTaskAsync(
+  taskId: string,
+  tenantId: string | undefined,
+  env: AgentEnv
+): Promise<{ ok: boolean; task?: AgentTaskRecord; reason?: 'not_found' | 'forbidden' | 'already_canceled' }> {
+  const result = cancelAgentTask(taskId, tenantId);
+  if (result.ok && result.task) {
+    await persistTaskToLedger(result.task, env);
+  }
+  return result;
 }
 
 function detectPackId(input: AgentRunInput): 'fmc541' | 'ucp600' | 'pint-ae' | 'three-way-match' {
@@ -669,6 +683,10 @@ export async function runAgentTask(
   const createdAt = new Date(startedAt).toISOString();
   const taskId = input.taskId?.trim() || crypto.randomUUID();
   const tenantId = resolveTenant(input);
+  if (opts.allowExistingTask !== false) {
+    const existing = getAgentTask(taskId, tenantId ?? undefined);
+    if (existing) return existing;
+  }
   const packId = detectPackId(input);
   const maxSteps = Math.max(1, Math.min(opts.maxSteps ?? MAX_AGENT_STEPS, MAX_AGENT_STEPS));
   const maxWallClockMs = Math.max(500, Math.min(opts.maxWallClockMs ?? MAX_AGENT_WALL_CLOCK_MS, MAX_AGENT_WALL_CLOCK_MS));
@@ -1121,12 +1139,12 @@ export async function resumeAgentTask(
   env: AgentEnv = {},
   opts: AgentRunOptions = {}
 ): Promise<{ ok: true; task: AgentTaskRecord } | { ok: false; status: 404 | 403; error: string }> {
+  const incomingTenant = patch.tenantId ?? patch.tenant_id;
   const existing = await getAgentTaskAsync(taskId, env);
   if (!existing) {
     return { ok: false, status: 404, error: `Agent task "${taskId}" not found.` };
   }
 
-  const incomingTenant = patch.tenantId ?? patch.tenant_id;
   if (existing.tenantId) {
     if (!isValidTenantUuid(incomingTenant) || incomingTenant.trim().toLowerCase() !== existing.tenantId) {
       return { ok: false, status: 403, error: 'Cross-tenant resume rejected.' };
@@ -1152,7 +1170,7 @@ export async function resumeAgentTask(
       : existing.originalInput.payload,
   };
 
-  const resumed = await runAgentTask(merged, env, opts);
+  const resumed = await runAgentTask(merged, env, { ...opts, allowExistingTask: false });
   resumed.resumeCount = existing.resumeCount + 1;
   storeTask(resumed);
   await persistTaskToLedger(resumed, env);
@@ -1178,6 +1196,25 @@ export function createAgentRouter() {
       body = parsed as AgentRunInput & { stream?: boolean };
     } catch {
       return c.json({ ok: false, error: 'Invalid JSON request body.' }, 400);
+    }
+
+    const idempotencyKey =
+      body.idempotencyKey?.trim() ||
+      c.req.header('Idempotency-Key')?.trim() ||
+      c.req.header('X-Idempotency-Key')?.trim();
+    if (idempotencyKey) {
+      if (idempotencyKey.length > 128) {
+        return c.json({ ok: false, error: 'Idempotency-Key exceeds 128 characters.' }, 400);
+      }
+      body.idempotencyKey = idempotencyKey;
+      if (!body.taskId) {
+        const tenantId = body.tenantId ?? body.tenant_id ?? 'unscoped';
+        body.taskId = await jcsSha256Hex({
+          schema: 'sentinel-agent-idempotency/v1',
+          tenantId,
+          idempotencyKey,
+        });
+      }
     }
 
     const wantsStream =
@@ -1221,6 +1258,24 @@ export function createAgentRouter() {
     const res = await resumeAgentTask(id, body, c.env);
     if (!res.ok) {
       return c.json({ ok: false, error: res.error }, res.status);
+    }
+    return c.json({ ok: true, ...res.task }, 200);
+  });
+
+  router.post('/v1/agent/runs/:id/cancel', async (c) => {
+    const id = c.req.param('id').trim();
+    if (!SAFE_AGENT_TASK_ID_RE.test(id)) {
+      return c.json({ ok: false, error: 'Invalid agent task ID format.' }, 404);
+    }
+    const tenantId =
+      c.req.query('tenantId') ??
+      c.req.query('tenant_id') ??
+      c.req.header('X-Tenant-Id') ??
+      undefined;
+    const res = await cancelAgentTaskAsync(id, tenantId, c.env);
+    if (!res.ok) {
+      const status = res.reason === 'forbidden' ? 403 : res.reason === 'already_canceled' ? 409 : 404;
+      return c.json({ ok: false, reason: res.reason }, status);
     }
     return c.json({ ok: true, ...res.task }, 200);
   });

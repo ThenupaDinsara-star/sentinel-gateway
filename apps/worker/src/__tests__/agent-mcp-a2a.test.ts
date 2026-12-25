@@ -19,6 +19,7 @@ import {
 import {
   createAgentRouter,
   getAgentTask,
+  resetAgentStoreForTests,
   resumeAgentTask,
   runAgentTask,
   streamAgentTask,
@@ -284,6 +285,7 @@ describe('Constitutional Guardrails & Tenant-Scoped Procedural Memory', () => {
   beforeEach(() => {
     clearTenantMemory(TENANT_A);
     clearTenantMemory(TENANT_B);
+    resetAgentStoreForTests();
   });
 
   it('enforces C < 0.88 kill-switch and passes exact 0.88 boundary', () => {
@@ -492,6 +494,37 @@ describe('Bounded Orchestrator — Guardrail Override, Loop Halt, SSE, Fallback 
     expect(getRes.status).toBe(200);
     const badTenantGet = await router.request(`/v1/agent/runs/${runData.taskId}?tenantId=${TENANT_B}`);
     expect(badTenantGet.status).toBe(404);
+
+    const idempotentRes = await router.request('/v1/agent/run', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'fixed-investigation-key',
+      },
+      body: JSON.stringify({ tenantId: TENANT_A, packId: 'pint-ae', document: validPintAeDoc(), minConfidence: 0.95 }),
+    });
+    expect(idempotentRes.status).toBe(200);
+    const idempotentTask = (await idempotentRes.json()) as { taskId: string };
+    expect(idempotentTask.taskId).toMatch(/^[0-9a-f]{64}$/);
+
+    const repeatRes = await router.request('/v1/agent/run', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'fixed-investigation-key',
+      },
+      body: JSON.stringify({ tenantId: TENANT_A, packId: 'pint-ae', document: validPintAeDoc(), minConfidence: 0.95 }),
+    });
+    const repeatTask = (await repeatRes.json()) as { taskId: string };
+    expect(repeatTask.taskId).toBe(idempotentTask.taskId);
+
+    const cancelRes = await router.request(
+      `/v1/agent/runs/${idempotentTask.taskId}/cancel?tenantId=${TENANT_A}`,
+      { method: 'POST' }
+    );
+    expect(cancelRes.status).toBe(200);
+    const canceled = (await cancelRes.json()) as { status: string };
+    expect(canceled.status).toBe('CANCELED');
   });
 });
 

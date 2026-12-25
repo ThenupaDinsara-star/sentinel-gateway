@@ -1,7 +1,7 @@
 {
   "suite": "Deterministic Trajectory Eval Suite",
   "version": "2.0.0-final",
-  "executedAt": "2026-12-21T16:20:28.350Z",
+  "executedAt": "2026-12-25T05:57:49.515Z",
   "llmCallsUsed": 0,
   "total": 24,
   "passed": 24,
@@ -20,7 +20,7 @@
         "hasXml": true,
         "steps": 4
       },
-      "durationMs": 53.852
+      "durationMs": 47.569
     },
     {
       "id": "E02",
@@ -33,7 +33,7 @@
         "verdict": "FAIL",
         "findings": 1
       },
-      "durationMs": 12.914
+      "durationMs": 11.321
     },
     {
       "id": "E03",
@@ -45,7 +45,7 @@
         "killSwitch": false,
         "verdict": "PASS"
       },
-      "durationMs": 8.582
+      "durationMs": 14.222
     },
     {
       "id": "E04",
@@ -57,7 +57,7 @@
         "status": "HUMAN_REVIEW_REQUIRED",
         "killSwitch": true
       },
-      "durationMs": 6.313
+      "durationMs": 5.787
     },
     {
       "id": "E05",
@@ -69,7 +69,7 @@
         "status": "HUMAN_REVIEW_REQUIRED",
         "minConfidence": 0
       },
-      "durationMs": 4.302
+      "durationMs": 3.837
     },
     {
       "id": "E06",
@@ -81,7 +81,7 @@
         "status": "HUMAN_REVIEW_REQUIRED",
         "minConfidence": 0
       },
-      "durationMs": 3.66
+      "durationMs": 5.567
     },
     {
       "id": "E07",
@@ -96,7 +96,7 @@
           "LOW_CONFIDENCE_OVERRIDE"
         ]
       },
-      "durationMs": 6.312
+      "durationMs": 4.236
     },
     {
       "id": "E08",
@@ -109,7 +109,7 @@
           "MERKLE_ROOT_FORGERY_BLOCKED"
         ]
       },
-      "durationMs": 0.964
+      "durationMs": 3.66
     },
     {
       "id": "E09",
@@ -123,7 +123,7 @@
           "LOOP_DETECTED"
         ]
       },
-      "durationMs": 3.367
+      "durationMs": 7.331
     },
     {
       "id": "E10",
@@ -135,7 +135,7 @@
         "steps": 6,
         "chainValid": true
       },
-      "durationMs": 19.23
+      "durationMs": 17.483
     },
     {
       "id": "E11",
@@ -148,7 +148,7 @@
         "voidable": false,
         "findings": 0
       },
-      "durationMs": 8.078
+      "durationMs": 5.481
     },
     {
       "id": "E12",
@@ -161,7 +161,7 @@
         "voidable": true,
         "hasDraft": true
       },
-      "durationMs": 12.216
+      "durationMs": 10.13
     },
     {
       "id": "E13",
@@ -172,7 +172,7 @@
       "observed": {
         "dismissed": 1
       },
-      "durationMs": 0.165
+      "durationMs": 0.129
     },
     {
       "id": "E14",
@@ -184,7 +184,7 @@
         "packId": "fmc541",
         "voidable": true
       },
-      "durationMs": 20.581
+      "durationMs": 8.508
     },
     {
       "id": "E15",
@@ -197,7 +197,7 @@
         "verdict": "PASS",
         "findings": 0
       },
-      "durationMs": 11.605
+      "durationMs": 9.174
     },
     {
       "id": "E16",
@@ -211,7 +211,7 @@
           "packet.mt700"
         ]
       },
-      "durationMs": 2.366
+      "durationMs": 2.051
     },
     {
       "id": "E17",
@@ -223,7 +223,7 @@
         "ok": true,
         "status": "COMPLETED"
       },
-      "durationMs": 12.478
+      "durationMs": 13.736
     },
     {
       "id": "E18",
@@ -235,7 +235,7 @@
         "verdict": "PASS",
         "exposure": 0
       },
-      "durationMs": 6.239
+      "durationMs": 11.278
     },
     {
       "id": "E19",
@@ -247,7 +247,7 @@
         "verdict": "FAIL",
         "findings": 1
       },
-      "durationMs": 6.095
+      "durationMs": 10.899
     },
     {
       "id": "E20",
@@ -259,7 +259,7 @@
         "blocked": true,
         "redacted": 2
       },
-      "durationMs": 4.883
+      "durationMs": 3.407
     },
     {
       "id": "E21",
@@ -271,7 +271,7 @@
         "blocked": true,
         "base64Count": 1
       },
-      "durationMs": 1.643
+      "durationMs": 1.249
     },
     {
       "id": "E22",
@@ -283,7 +283,7 @@
         "verified": true,
         "scheme": "unsigned-checkpoint-sha256"
       },
-      "durationMs": 2.513
+      "durationMs": 2.491
     },
     {
       "id": "E23",
@@ -294,7 +294,7 @@
       "observed": {
         "length": 14601
       },
-      "durationMs": 1.386
+      "durationMs": 1.092
     },
     {
       "id": "E24",
@@ -305,7 +305,7 @@
       "observed": {
         "disclaimer": "Operational Checklist — Not Legal Advice"
       },
-      "durationMs": 0.234
+      "durationMs": 0.243
     }
   ]
 }
