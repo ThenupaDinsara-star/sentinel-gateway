@@ -473,7 +473,7 @@ describe('v2.1.0 cross-isolate Supabase L2 persistence & counterparty proof surf
     expect(decideRes.ok).toBe(false);
     expect(decideRes.reason).toBe('network_error');
 
-    // Every single pre-v2.0.1 ledger fetch carries an AbortSignal and never sends Authorization: Bearer for sb_secret_.
+    // Every pre-v2.0.1 ledger fetch carries an AbortSignal and applies the modern apikey-only rule for non-JWT secrets.
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.signal).toBeDefined();
       const hdrs = (init?.headers ?? {}) as Record<string, string>;
