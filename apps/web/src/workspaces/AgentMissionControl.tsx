@@ -657,6 +657,23 @@ export function AgentMissionControl({
     ? (taskRecord.guardrailEvents as Array<unknown>)
     : [];
 
+  // The worker returns the canonical evidence graph on the full task record.
+  // Keep the UI defensive because older persisted runs may predate this field.
+  const evidenceGraphRecord =
+    taskRecord?.evidenceGraph && typeof taskRecord.evidenceGraph === 'object' && !Array.isArray(taskRecord.evidenceGraph)
+      ? (taskRecord.evidenceGraph as Record<string, unknown>)
+      : null;
+  const evidenceDocuments = Array.isArray(evidenceGraphRecord?.documents)
+    ? (evidenceGraphRecord.documents as Array<Record<string, unknown>>)
+    : [];
+  const evidenceGraphFindings = Array.isArray(evidenceGraphRecord?.findings)
+    ? (evidenceGraphRecord.findings as Array<Record<string, unknown>>)
+    : [];
+  const evidenceClaimCount = evidenceDocuments.reduce(
+    (total, document) => total + (Array.isArray(document.claims) ? document.claims.length : 0),
+    0
+  );
+
   // Per-gate progress and latency
   const gateTimings: Partial<Record<GateId, number>> = {};
   const gateSeen = new Set<GateId>();
@@ -1700,6 +1717,137 @@ export function AgentMissionControl({
                         <p className="proof-action-error" role="alert">{proofActionError}</p>
                       ) : null}
                     </div>
+
+                    {/* Backend-generated, source-bound evidence graph */}
+                    {taskRecord ? (
+                      <section className="mt-3 rounded-xl border border-border bg-surface overflow-hidden" aria-label="Evidence graph">
+                        <div className="px-3.5 py-3 border-b border-border flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <GitCompareArrows className="w-4 h-4 text-fg-muted" strokeWidth={1.7} />
+                              <h3 className="text-[12px] font-semibold text-fg">Evidence graph</h3>
+                              <Badge tone={evidenceGraphRecord ? 'pass' : 'hold'}>
+                                {evidenceGraphRecord ? 'SOURCE-BOUND' : 'NOT RETURNED'}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 text-[10.5px] text-fg-muted">
+                              Claims, document hashes, provenance and cross-document reconciliation from this audit.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <Badge tone="neutral"><Ltr>{evidenceDocuments.length}</Ltr> documents</Badge>
+                            <Badge tone="neutral"><Ltr>{evidenceClaimCount}</Ltr> claims</Badge>
+                            <Badge tone={evidenceGraphFindings.length ? 'hold' : 'pass'}>
+                              <Ltr>{evidenceGraphFindings.length}</Ltr> graph findings
+                            </Badge>
+                          </div>
+                        </div>
+                        {evidenceGraphRecord ? (
+                          <div className="p-3.5 space-y-3">
+                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-fg-muted font-mono">
+                              <span>SCHEMA: {String(evidenceGraphRecord.schema ?? 'unknown')}</span>
+                              <span>TRANSACTION: {String(evidenceGraphRecord.transactionId ?? taskRecord.taskId ?? '—')}</span>
+                              <span>UPDATED: {String(evidenceGraphRecord.updatedAt ?? '—')}</span>
+                            </div>
+                            {evidenceDocuments.length ? (
+                              <div className="space-y-2">
+                                {evidenceDocuments.map((document, documentIndex) => {
+                                  const claims = Array.isArray(document.claims)
+                                    ? (document.claims as Array<Record<string, unknown>>)
+                                    : [];
+                                  return (
+                                    <details key={String(document.documentId ?? documentIndex)} className="rounded-lg border border-border bg-panel/40">
+                                      <summary className="cursor-pointer list-none px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                                        <div className="min-w-0">
+                                          <div className="text-[11px] font-semibold text-fg">
+                                            {String(document.role ?? 'other').replace(/_/g, ' ')}
+                                            <span className="ml-2 text-fg-muted font-normal">v{String(document.version ?? 1)}</span>
+                                          </div>
+                                          <div className="mt-0.5 text-[9.5px] font-mono text-fg-muted break-all">
+                                            {String(document.documentId ?? 'unknown document')}
+                                          </div>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          <Badge tone="neutral"><Ltr>{claims.length}</Ltr> claims</Badge>
+                                          <span className="text-[9px] font-mono text-fg-dim">
+                                            {String(document.documentHash ?? '').slice(0, 16)}…
+                                          </span>
+                                        </div>
+                                      </summary>
+                                      <div className="border-t border-border divide-y divide-border">
+                                        {claims.map((claim, claimIndex) => {
+                                          const provenance = Array.isArray(claim.processingProvenance)
+                                            ? claim.processingProvenance.map(String)
+                                            : [];
+                                          const originalValue = claim.originalValue;
+                                          const normalizedValue = claim.normalizedValue;
+                                          const valueText = (value: unknown) =>
+                                            typeof value === 'string' ? value : JSON.stringify(value ?? null);
+                                          return (
+                                            <div key={String(claim.claimId ?? claimIndex)} className="px-3 py-2.5 space-y-1.5">
+                                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <span className="text-[10.5px] font-mono font-semibold text-fg break-all">{String(claim.fieldPath ?? 'unknown field')}</span>
+                                                <Badge tone={claim.verificationStatus === 'COUNTER_VERIFIED' ? 'pass' : claim.verificationStatus === 'REJECTED' ? 'block' : 'neutral'}>
+                                                  {String(claim.verificationStatus ?? 'UNVERIFIED')}
+                                                </Badge>
+                                              </div>
+                                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px]">
+                                                <div className="min-w-0"><span className="text-fg-dim">SOURCE VALUE</span><div className="mt-0.5 text-fg break-words">{valueText(originalValue)}</div></div>
+                                                <div className="min-w-0"><span className="text-fg-dim">NORMALIZED VALUE</span><div className="mt-0.5 text-fg break-words">{valueText(normalizedValue)}</div></div>
+                                              </div>
+                                              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[9px] font-mono text-fg-muted">
+                                                <span>CLAIM {String(claim.claimId ?? '').slice(0, 14)}…</span>
+                                                {typeof claim.page === 'number' ? <span>PAGE {claim.page}</span> : null}
+                                                {typeof claim.confidence === 'number' ? <span>CONFIDENCE {(claim.confidence * 100).toFixed(1)}%</span> : null}
+                                                <span>HASH {String(claim.sourceHash ?? '').slice(0, 14)}…</span>
+                                              </div>
+                                              {provenance.length ? (
+                                                <div className="flex flex-wrap gap-1">
+                                                  {provenance.map((step, index) => <span key={index} className="rounded bg-surface px-1.5 py-0.5 text-[9px] text-fg-muted font-mono">{step}</span>)}
+                                                </div>
+                                              ) : null}
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    </details>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-[10.5px] text-fg-muted">The backend returned an evidence graph with no source documents for this intake.</p>
+                            )}
+                            {evidenceGraphFindings.length ? (
+                              <div className="rounded-lg border border-hold/30 overflow-hidden">
+                                <div className="px-3 py-2 bg-hold/5 text-[10px] font-semibold text-fg">CROSS-DOCUMENT RECONCILIATION</div>
+                                <div className="divide-y divide-border">
+                                  {evidenceGraphFindings.map((finding, index) => (
+                                    <div key={String(finding.findingId ?? index)} className="px-3 py-2.5 space-y-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <Badge tone={finding.severity === 'CRITICAL' ? 'block' : 'hold'}>{String(finding.severity ?? 'REVIEW')}</Badge>
+                                        <span className="text-[10px] font-mono text-fg">{String(finding.kind ?? 'UNRESOLVED_COMPARISON')}</span>
+                                        <span className="text-[9px] text-fg-muted">{String(finding.resolution ?? 'UNRESOLVED')}</span>
+                                      </div>
+                                      <p className="text-[10.5px] text-fg-muted">{String(finding.reason ?? 'Manual reconciliation required.')}</p>
+                                      <div className="text-[9px] font-mono text-fg-dim break-all">{String(finding.fieldPath ?? '')} · {String(finding.leftDocumentId ?? '')}{finding.rightDocumentId ? ` ↔ ${String(finding.rightDocumentId)}` : ''}</div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-[10px] text-pass-ink">No cross-document reconciliation conflicts were returned by the evidence graph.</p>
+                            )}
+                            <p className="text-[9px] text-fg-dim">
+                              Evidence-graph findings are review signals; the statutory verdict remains controlled by the deterministic compliance engine.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="p-3.5 text-[10.5px] text-fg-muted">
+                            This task record did not include an evidence graph. Older persisted runs may not contain this field; run a new audit to populate it.
+                          </div>
+                        )}
+                      </section>
+                    ) : null}
 
                     {/* Sleek Action Strip */}
                     <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-border">
