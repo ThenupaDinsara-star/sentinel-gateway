@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""12-Detector Live Matrix + Critical Path E2E suite for Sentinel Gateway v2.2.0-final.
+"""12-Detector Live Matrix + Critical Path E2E suite for Sentinel Gateway v3.0.1.
 
 Usage:
     BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_v2_live.py
@@ -343,7 +343,7 @@ def click_nav(page: Page, shortcut: str) -> None:
 
 
 def main() -> int:
-    print(f"Sentinel Gateway v2.2.0-final — 12-Detector Live Matrix")
+    print(f"Sentinel Gateway v3.0.1 — 12-Detector Live Matrix")
     print(f"BASE_URL = {BASE_URL}\n")
     audit = AuditMatrix()
     allow_mock_503 = [False]
@@ -849,7 +849,7 @@ def main() -> int:
 
     # Summary
     print("\n" + "=" * 72)
-    print("12-DETECTOR AUDIT MATRIX — Sentinel Gateway v2.2.0-final")
+    print("12-DETECTOR AUDIT MATRIX — Sentinel Gateway v3.0.1")
     print("=" * 72)
     total_findings = 0
     for det, items in audit.detectors.items():

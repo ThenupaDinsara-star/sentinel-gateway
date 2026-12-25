@@ -26,8 +26,8 @@ export const SYNTHETIC_FMC541_VOIDABLE = {
   total_amount_due: 24200,
   rate_reference: 'TRF-SYN-2026-DND',
   daily_rates: [
-    { start_date: '2026-10-13', end_date: '2026-10-16', days: 4, rate_per_day: 650, container_count: 4, line_total: 10400, tier: 'Tier 1' },
-    { start_date: '2026-10-17', end_date: '2026-10-20', days: 4, rate_per_day: 800, container_count: 4, line_total: 12800, tier: 'Tier 2' },
+    { start_date: '2026-10-13', end_date: '2026-10-16', days: 4, rate_per_day: 650, container_count: 4, line_total: 10400, stage: 'Stage 1' },
+    { start_date: '2026-10-17', end_date: '2026-10-20', days: 4, rate_per_day: 800, container_count: 4, line_total: 12800, stage: 'Stage 2' },
   ],
   dispute_contact: 'billing@carrier-example.invalid',
   dispute_timeframe_days: 30,
@@ -390,7 +390,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
     tag: 'Edge Firewall',
     corridor: 'Untrusted Intake · Security',
     statutoryPack: '46 CFR Part 541',
-    exposureLabel: '$24,200',
+    exposureLabel: 'SYN-SEC-01',
     tone: 'hold',
     description:
       'Tests zero-width obfuscated prompt-injection stripping and UAE IBAN/TRN redaction while keeping the underlying invoice intact for deterministic audit.',

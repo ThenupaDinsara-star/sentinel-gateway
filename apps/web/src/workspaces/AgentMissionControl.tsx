@@ -49,6 +49,7 @@ import {
   type WorkspaceId,
 } from '../i18n/index';
 import { agentReducer, INITIAL_AGENT_STATE } from '../state/agentMachine';
+import { CONFIDENCE_THRESHOLD } from '../state/workbenchStore';
 import {
   Badge,
   Button,
@@ -237,7 +238,7 @@ export function buildChecklistForPreset(p: AgentPreset): ChecklistItem[] {
     { code: 'MOD_04', title: '15-digit UAE TRN validation', arTitle: 'التحقق من الرقم الضريبي الإماراتي المكوّن من 15 خانة' },
     { code: 'MOD_07', title: 'UAE +04:00 issueTime (ibr-190-ae)', arTitle: 'وقت الإصدار بتوقيت الإمارات +04:00' },
     { code: 'MD 197', title: 'VAT tax-group & line arithmetic', arTitle: 'مطابقة مجموعة ضريبة القيمة المضافة وحسابات البنود' },
-    { code: 'C >= 0.88', title: 'Fail-closed extraction confidence gate', arTitle: 'بوابة ثقة الاستخراج والإغلاق الآمن' },
+    { code: `C >= ${CONFIDENCE_THRESHOLD.toFixed(2)}`, title: 'Fail-closed extraction confidence gate', arTitle: 'بوابة ثقة الاستخراج والإغلاق الآمن' },
     { code: 'UBL 2.1', title: 'XML compilation & Merkle seal', arTitle: 'تجميع XML وختم ميركل' },
   ];
 }
@@ -304,6 +305,8 @@ export function AgentMissionControl({
   onRunCreated,
   runActionRef,
   onRunningChange,
+  onGateStatusChange,
+  onAuditHalted,
 }: {
   locale: Locale;
   onNavigate?: (id: WorkspaceId) => void;
@@ -316,6 +319,8 @@ export function AgentMissionControl({
   }) => void;
   runActionRef?: React.MutableRefObject<(() => void) | null>;
   onRunningChange?: (running: boolean) => void;
+  onGateStatusChange?: (gate: GateId, status: 'RUNNING' | 'PASS' | 'HOLD') => void;
+  onAuditHalted?: () => void;
 }) {
   const dict = DICTIONARY[locale];
   const t = I18N[locale];
@@ -331,6 +336,17 @@ export function AgentMissionControl({
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [customFileMeta, setCustomFileMeta] = useState<{ name: string; bytes: number } | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  let intakeValidation: { valid: boolean; message: string } = { valid: true, message: 'SYNTHETIC JSON SCHEMA READY' };
+  try {
+    const parsed = JSON.parse(intakeText);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      intakeValidation = { valid: false, message: 'JSON object required' };
+    } else if ('container_count' in parsed && !Number.isFinite(Number((parsed as Record<string, unknown>).container_count))) {
+      intakeValidation = { valid: false, message: 'container_count must be numeric' };
+    }
+  } catch {
+    intakeValidation = { valid: false, message: 'INVALID JSON SYNTAX' };
+  }
 
   const [fsm, dispatch] = useReducer(agentReducer, INITIAL_AGENT_STATE);
   const requestIdRef = useRef(0);
@@ -582,7 +598,9 @@ export function AgentMissionControl({
         ? verdictVal === 'PASS'
           ? dict.verdictCleared
           : dict.verdictBlocked
-        : dict.readyForAudit;
+        : locale === 'ar'
+          ? 'لم يبدأ التدقيق'
+          : 'Audit Not Started';
   const heroStatusTone = running
     ? 'info'
     : killSwitch || resumeState
@@ -660,6 +678,18 @@ export function AgentMissionControl({
 
   const activeStage: GateId | null =
     running && events.length > 0 ? classifyEventStage(events[events.length - 1]) : null;
+
+  useEffect(() => {
+    if (!running || !onGateStatusChange) return;
+    for (const event of events) {
+      const stage = classifyEventStage(event);
+      onGateStatusChange(stage, stage === activeStage ? 'RUNNING' : 'PASS');
+    }
+  }, [activeStage, events, onGateStatusChange, running]);
+
+  useEffect(() => {
+    if (fsm.status === 'held') onAuditHalted?.();
+  }, [fsm.status, onAuditHalted]);
 
   const handleDownloadCertificate = () => {
     const embeddedHtml = typeof taskRecord?.certificateHtml === 'string' ? taskRecord.certificateHtml : null;
@@ -1093,7 +1123,7 @@ export function AgentMissionControl({
                       <circle className="confidence-gauge-sweep" cx="56" cy="56" r="43" />
                     </svg>
                     <div className="confidence-gauge-copy">
-                      <Ltr className="confidence-gauge-value">C ≥ 0.88</Ltr>
+                      <Ltr className="confidence-gauge-value">C ≥ {CONFIDENCE_THRESHOLD.toFixed(2)}</Ltr>
                       <span>{locale === 'ar' ? dict.guardrailLabel : 'FAIL-CLOSED'}</span>
                     </div>
                   </div>
@@ -1438,7 +1468,7 @@ export function AgentMissionControl({
                   {dict.statutoryChecklist}
                   </h3>
                   <Badge tone={running ? 'info' : 'neutral'}>
-                  {running ? dict.auditingLive : taskRecord ? dict.auditComplete : dict.readyForAudit}
+                  {running ? dict.auditingLive : taskRecord ? dict.auditComplete : locale === 'ar' ? 'لم يبدأ التدقيق' : 'Audit Not Started'}
                   </Badge>
                 </div>
                 <div className="rule-matrix glass-panel rounded-xl bg-surface border border-border divide-y divide-border">
@@ -1567,7 +1597,7 @@ export function AgentMissionControl({
                     variant="emerald"
                     size="sm"
                     onClick={() => void handleResume()}
-                    disabled={resuming}
+                    disabled={resuming || !intakeValidation.valid}
                     className="w-full"
                   >
                     <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.7} />
@@ -1849,6 +1879,25 @@ export function AgentMissionControl({
             aria-label={dict.tabRawJson}
             className="ltr-pin w-full px-3 py-2 text-[11px] font-mono rounded-md bg-bg border border-border text-fg focus:border-info resize-y"
           />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Badge tone={intakeValidation.valid ? 'pass' : 'hold'} mono>
+              <Ltr>{intakeValidation.valid ? 'VALID JSON · SYNTHETIC' : intakeValidation.message}</Ltr>
+            </Badge>
+            <Button
+              size="xs"
+              variant="secondary"
+              disabled={!intakeValidation.valid}
+              onClick={() => {
+                try {
+                  setIntakeText(JSON.stringify(JSON.parse(intakeText), null, 2));
+                } catch {
+                  // The visible validation badge is the source of truth for malformed input.
+                }
+              }}
+            >
+              {locale === 'ar' ? 'تنسيق JSON' : 'Format JSON'}
+            </Button>
+          </div>
 
           <div className="flex items-center justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={() => setCustomModalOpen(false)}>

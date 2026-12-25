@@ -5,6 +5,20 @@ import { DICTIONARY, Ltr } from '../i18n/index';
 
 export { Ltr };
 
+export function BdiToken({
+  children,
+  className = '',
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <bdi dir="ltr" className={`unicode-isolate tabular-nums font-mono ${className}`}>
+      {children}
+    </bdi>
+  );
+}
+
 export function Card({
   children,
   className = '',

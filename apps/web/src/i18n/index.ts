@@ -121,7 +121,6 @@ export const en = {
   verdictPending: 'PENDING',
   verdictApproved: 'APPROVED',
   verdictRejected: 'REJECTED',
-  readyForAudit: 'Ready for Audit',
   auditingLive: 'Auditing Live',
   auditComplete: 'Completed',
   counterVerified: 'Counter-Verified',
@@ -255,7 +254,6 @@ export const en = {
   ublXmlPreview: 'Compiled UBL 2.1 XML',
   blockedXmlNotice: 'XML blocked on fail verdict or kill-switch.',
   noFindingsYet: 'Run a scan to inspect deterministic statutory findings.',
-  unlockCheckout: 'Unlock Contingency Recovery',
 
   // Tab 3: Vision Extractor
   visionTitle: 'Multimodal 6-Tuple Grounding',
@@ -340,7 +338,7 @@ export const en = {
   webhookUrlLabel: 'Webhook Endpoint',
   registerWebhook: 'Register Webhook',
   openApiSpec: 'OpenAPI 3.1 Spec',
-  noLedgerRows: 'No persisted ledger records found for this filter.',
+  noLedgerRows: 'No persisted ledger records match the current filter.',
   noSlaAlerts: 'No active SLA deadline alerts.',
   timestampCol: 'Timestamp',
   actionCol: 'Action',
@@ -458,7 +456,6 @@ export const ar: Record<TranslationKey, string> = {
   verdictPending: 'قيد الانتظار',
   verdictApproved: 'معتمد',
   verdictRejected: 'مرفوض',
-  readyForAudit: 'جاهز للتدقيق',
   auditingLive: 'جارٍ التدقيق',
   auditComplete: 'مكتمل',
   counterVerified: 'تم التحقق المضاد',
@@ -592,7 +589,6 @@ export const ar: Record<TranslationKey, string> = {
   ublXmlPreview: 'معاينة UBL 2.1 XML',
   blockedXmlNotice: 'تم حجب XML بسبب فشل الفحص أو تفعيل مفتاح الإيقاف.',
   noFindingsYet: 'شغّل الفحص لعرض النتائج النظامية الحتمية.',
-  unlockCheckout: 'تفعيل استرداد المستحقات',
 
   // Tab 3: Vision Extractor
   visionTitle: 'الاستخراج البصري السداسي',
@@ -702,7 +698,7 @@ export function Ltr({
   className?: string;
 }) {
   return React.createElement(
-    'span',
+    'bdi',
     {
       dir: 'ltr',
       translate: 'no',

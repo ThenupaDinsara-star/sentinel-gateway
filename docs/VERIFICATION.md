@@ -1,4 +1,4 @@
-# Sentinel Gateway — `v2.2.0-final` Verification Report
+# Sentinel Gateway — `v3.0.1` Verification Report
 
 **Production URL:** https://sentinel-gateway.acrn-vault.workers.dev/  
 **Live Deployed App Commit:** `1001924` (building on `8ee2794` -> `4721b0c` -> `e99c27a` -> `1001924`; live bundle `assets/index-5xAimMJb.js`, `assets/index-C8qkxlG6.css`)  
@@ -17,7 +17,7 @@
 | Web Production Build (ES2020) | `npm run --workspace=apps/web build` | **PASS** — `1,597` modules transformed (`3.96s`) |
 | Cloudflare Worker Dry-Run | `npx wrangler deploy --dry-run` *(in `apps/worker`)* | **PASS** — `Total Upload: 612.99 KiB / gzip: 142.02 KiB` (`env.ASSETS` bound, `14` files) |
 
-### New `apps/web/src/__tests__/` Unit Tests Added in `v2.2.0`
+### New `apps/web/src/__tests__/` Unit Tests Added in `v3.0.1`
 
 | Test File | Tests | Verified Invariants |
 | --- | ---: | --- |
@@ -76,7 +76,7 @@ Executed via `BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 t
 
 ---
 
-## 4. Closed-Loop Self-Fixes Found & Verified in `v2.2.0`
+## 4. Closed-Loop Self-Fixes Found & Verified in `v3.0.1`
 
 1. **`agentMachine` `RESET` / `START` `requestId` desync (`4721b0c`):** Live Pass 1 revealed that switching queue rows incremented `fsm.requestId` via `RESET` without syncing `requestIdRef.current`, silently dropping subsequent `START` clicks. Fixed in `agentMachine.ts` + `AgentMissionControl.tsx` with a regression unit test.
 2. **Footer disclaimer truncation (`4721b0c`):** Removed artificial `max-w-[78ch]` on the grounded footer in `App.tsx` so more of the mandatory positioning statement displays on `1366px+` laptops.

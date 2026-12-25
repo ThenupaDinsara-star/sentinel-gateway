@@ -737,6 +737,7 @@ describe('Clearing Router v2.0.0', () => {
     const { res: oaRes, body: oa } = await reqJson(app, '/v1/openapi.json');
     expect(oaRes.status).toBe(200);
     expect(oa.openapi).toBe('3.1.0');
+    expect(oa.info.version).toBe('v3.0.1');
     expect(oa.paths['/v1/scan/fmc541']).toBeDefined();
     expect(oa.paths['/v1/runs/{id}/certificate.html']).toBeDefined();
     expect(oa.paths['/v1/transparency/verify-consistency']).toBeDefined();

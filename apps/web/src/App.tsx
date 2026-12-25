@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useReducer, Suspense, lazy } from 'react';
 import {
   Radar,
   Scale,
@@ -25,6 +25,7 @@ import { HealthPill } from './components/HealthPill';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Skeleton } from './components/ui';
+import { INITIAL_WORKBENCH_STATE, workbenchReducer } from './state/workbenchStore';
 // Tab 1 eager-loaded for fast initial paint & minimal entry chunk
 import { AgentMissionControl } from './workspaces/AgentMissionControl';
 
@@ -170,7 +171,19 @@ function WorkbenchShell() {
   const [railHovered, setRailHovered] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(readInitialTheme);
-  const [locale, setLocale] = useState<Locale>(readInitialLocale);
+  const [workbench, dispatchWorkbench] = useReducer(
+    workbenchReducer,
+    INITIAL_WORKBENCH_STATE,
+    (initial) => ({ ...initial, locale: readInitialLocale() })
+  );
+  const locale = workbench.locale;
+  const activeDocumentId = workbench.activeDocumentId ?? 'INV-AE-2026-00419';
+  const setLocale = (next: Locale | ((current: Locale) => Locale)) => {
+    dispatchWorkbench({
+      type: 'SET_LOCALE',
+      locale: typeof next === 'function' ? next(workbench.locale) : next,
+    });
+  };
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [latestRun, setLatestRun] = useState<{
     runId: string;
@@ -182,6 +195,22 @@ function WorkbenchShell() {
   const { health, pingHealth } = useHealth();
   const runAuditRef = useRef<(() => void) | null>(null);
   const [auditRunning, setAuditRunning] = useState(false);
+
+  const handleRunCreated = useCallback((run: {
+    runId: string;
+    leafPayload?: unknown;
+    proof?: unknown;
+    checkpoint?: unknown;
+    packId?: string;
+  }) => {
+    setLatestRun(run);
+    dispatchWorkbench({ type: 'AUDIT_STARTED', startedAt: new Date().toISOString() });
+    dispatchWorkbench({
+      type: 'AUDIT_SEALED',
+      runId: run.runId,
+      completedAt: new Date().toISOString(),
+    });
+  }, []);
 
   const t = I18N[locale];
   const dict = DICTIONARY[locale];
@@ -538,9 +567,26 @@ function WorkbenchShell() {
               <AgentMissionControl
                 locale={locale}
                 onNavigate={selectWorkspace}
-                onRunCreated={setLatestRun}
+                onRunCreated={handleRunCreated}
                 runActionRef={runAuditRef}
-                onRunningChange={setAuditRunning}
+                onRunningChange={(running) => {
+                  setAuditRunning(running);
+                  if (running) {
+                    dispatchWorkbench({
+                      type: 'AUDIT_STARTED',
+                      startedAt: new Date().toISOString(),
+                    });
+                  }
+                }}
+                onGateStatusChange={(gate, status) =>
+                  dispatchWorkbench({ type: 'SET_GATE_STATUS', gate, status })
+                }
+                onAuditHalted={() =>
+                  dispatchWorkbench({
+                    type: 'AUDIT_HALTED',
+                    completedAt: new Date().toISOString(),
+                  })
+                }
               />
             </ErrorBoundary>
           ) : null}
@@ -550,14 +596,21 @@ function WorkbenchShell() {
               {workspace === 'clearing' ? (
                 <ErrorBoundary locale={locale} label={t.nav.clearing.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <ClearingDesk locale={locale} onRunCreated={setLatestRun} />
+                    <ClearingDesk locale={locale} onRunCreated={handleRunCreated} />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
               {workspace === 'vision' ? (
                 <ErrorBoundary locale={locale} label={t.nav.vision.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <VisionExtractor locale={locale} />
+                    <VisionExtractor
+                      key={activeDocumentId}
+                      locale={locale}
+                      documentId={activeDocumentId}
+                      onDocumentChange={(documentId) =>
+                        dispatchWorkbench({ type: 'SET_DOCUMENT', documentId })
+                      }
+                    />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
@@ -585,7 +638,13 @@ function WorkbenchShell() {
               {workspace === 'audit' ? (
                 <ErrorBoundary locale={locale} label={t.nav.audit.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <AuditSlaDocs />
+                    <AuditSlaDocs
+                      locale={locale}
+                      onRunAudit={() => selectWorkspace('mission')}
+                      onLedgerCountChange={(count) =>
+                        dispatchWorkbench({ type: 'SET_LEDGER_COUNT', count })
+                      }
+                    />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
@@ -594,8 +653,8 @@ function WorkbenchShell() {
         </main>
 
         {/* Slim Grounded Footer (26px desktop) */}
-        <footer className="app-footer min-h-[26px] lg:h-[26px] border-t border-border bg-surface px-3 md:px-4 py-1 lg:py-0 text-[10px] text-fg-dim flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="flex-1 min-w-0 truncate">{dict.disclaimerFooter}</span>
+        <footer className="app-footer no-print min-h-[30px] lg:h-[30px] border-t border-border bg-surface px-3 md:px-4 py-1 lg:py-0 text-[10px] text-fg-dim flex flex-wrap items-center justify-between gap-2 shrink-0 z-50">
+          <span className="flex-1 min-w-0 truncate" dir="ltr">{dict.disclaimerBanner}</span>
           <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim whitespace-nowrap">
             {dict.kbdHints}
           </Ltr>

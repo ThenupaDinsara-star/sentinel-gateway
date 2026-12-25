@@ -1016,7 +1016,7 @@ function buildOpenApiSpec(baseUrl?: string) {
     openapi: '3.1.0',
     info: {
       title: 'Sentinel Gateway API',
-      version: '3.0.0-final',
+      version: 'v3.0.1',
       description: CLEARING_DISCLAIMER,
     },
     servers: [{ url: serverUrl }],

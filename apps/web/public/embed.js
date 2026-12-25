@@ -85,7 +85,7 @@
 
   const iframe = document.createElement('iframe');
   iframe.src = iframeUrl.toString();
-  iframe.title = 'Sentinel Gateway Invoice Scanner v2.2.0';
+  iframe.title = 'Sentinel Gateway Invoice Scanner v3.0.1';
   iframe.loading = 'lazy';
   iframe.setAttribute(
     'sandbox',
@@ -114,7 +114,7 @@
   fallback.style.gap = '12px';
 
   const label = document.createElement('span');
-  label.textContent = 'Sentinel Gateway v2.2.0 Verification Widget';
+  label.textContent = 'Sentinel Gateway v3.0.1 Verification Widget';
 
   const link = document.createElement('a');
   link.href = iframeUrl.toString();

@@ -65,7 +65,15 @@ function escapeCsvCell(val: unknown): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function AuditSlaDocs({ locale: propLocale }: { locale?: Locale }) {
+export function AuditSlaDocs({
+  locale: propLocale,
+  onRunAudit,
+  onLedgerCountChange,
+}: {
+  locale?: Locale;
+  onRunAudit?: () => void;
+  onLedgerCountChange?: (count: number) => void;
+}) {
   const locale = useDocumentLocale(propLocale);
   const ar = locale === 'ar';
   const dict = I18N[locale].t;
@@ -94,6 +102,7 @@ export function AuditSlaDocs({ locale: propLocale }: { locale?: Locale }) {
     );
     setAudit(Array.isArray(res.data?.items) ? res.data.items : []);
     setAuditTotal(Number(res.data?.pagination?.total ?? 0));
+    onLedgerCountChange?.(Number(res.data?.pagination?.total ?? 0));
   };
 
   const loadWebhooks = async () => {
@@ -318,7 +327,27 @@ export function AuditSlaDocs({ locale: propLocale }: { locale?: Locale }) {
         />
         <div className="p-4">
           {audit.length === 0 ? (
-            <p className="text-xs text-fg-dim text-center py-8">{dict.noLedgerRows}</p>
+            <div className="border border-border rounded-md px-4 py-8 text-center" role="status">
+              <p className="text-xs font-medium text-fg">{dict.noLedgerRows}</p>
+              <p className="text-[11px] text-fg-dim mt-1">
+                {ar ? 'لم يتم تسجيل عملية مكتملة بعد لهذا الفلتر.' : 'No completed run is currently persisted for this filter.'}
+              </p>
+              <div className="mt-3 flex items-center justify-center gap-2">
+                <Button size="xs" variant="emerald" onClick={onRunAudit}>
+                  {ar ? 'تشغيل التدقيق' : 'Run Audit'}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => {
+                    setAuditOffset(0);
+                    void loadAudit(0);
+                  }}
+                >
+                  {ar ? 'إعادة تعيين الفلتر' : 'Reset Filter'}
+                </Button>
+              </div>
+            </div>
           ) : (
             <div className="rounded-md overflow-x-auto border border-border">
               <table className="w-full text-xs min-w-[560px]">
@@ -455,11 +484,24 @@ export function AuditSlaDocs({ locale: propLocale }: { locale?: Locale }) {
                   <Ltr className="font-mono text-pass-ink">store: false (ZDR)</Ltr>
                 </div>
               </div>
-              <CodeBlock
-                label={ar ? 'مصادقة الرؤوس والتكامل' : 'Tenant Scope & Header Contract'}
-                code={`# Non-JWT secret keys (sb_secret_*) go in apikey header ONLY.\n# Never send sb_secret_* inside Authorization: Bearer.\n\nX-Tenant-Id: ${tenantId}\nContent-Type: application/json\n\n# OpenAPI 3.1 live routes: ${openApiPaths.length || '--'}`}
-                maxHeight="200px"
-              />
+              <div className="space-y-2">
+                <div
+                  role="note"
+                  dir="ltr"
+                  className="rounded-md border border-hold/30 bg-hold/10 px-3 py-2.5 text-[11px] text-hold-ink"
+                >
+                  <div className="font-semibold tracking-[0.04em]">NON-PRODUCTION EXAMPLE</div>
+                  <div className="mt-1 text-fg-muted">
+                    Headers and tenant values below are synthetic placeholders. Never use them with live data,
+                    and never send sb_secret_* in Authorization: Bearer.
+                  </div>
+                </div>
+                <CodeBlock
+                  label={ar ? 'مصادقة الرؤوس والتكامل' : 'Tenant Scope & Header Contract'}
+                  code={`# NON-PRODUCTION EXAMPLE - synthetic tenant only\n# Non-JWT secret keys (sb_secret_*) go in apikey header ONLY.\n# Never send sb_secret_* inside Authorization: Bearer.\n\nX-Tenant-Id: 11111111-1111-4111-8111-111111111111\nContent-Type: application/json\n\n# OpenAPI 3.1 live routes: ${openApiPaths.length || '--'}`}
+                  maxHeight="200px"
+                />
+              </div>
             </div>
           ) : null}
 

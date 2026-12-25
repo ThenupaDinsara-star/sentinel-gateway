@@ -13,7 +13,6 @@ interface TeaserResult {
   verdict?: string;
   voidable?: boolean;
   total_unenforceable_usd?: number;
-  unlock_price_usd?: number;
   roi_multiple?: number;
   sha256_manifest?: string;
   leaf_hash?: string;
@@ -190,9 +189,7 @@ export function EmbedApp() {
                       ? `تم رصد ${result.locked_defects_count} مخالفة إضافية في العرض المختصر`
                       : `${result.locked_defects_count} additional defect(s) detected in teaser mode`}
                   </span>
-                  <Ltr className="font-mono text-fg tabular-nums">
-                    {ar ? 'تفعيل' : 'Unlock'} {formatUsd(Number(result.unlock_price_usd ?? 149), locale)}
-                  </Ltr>
+                  <span>{ar ? 'عرض واقعي كامل بعد التدقيق' : 'Full factual view after audit'}</span>
                 </div>
               ) : null}
 

@@ -5,7 +5,6 @@ import {
   Printer,
   Download,
   Lock,
-  Unlock,
   ShieldAlert,
   ShieldCheck,
   CheckCircle2,
@@ -15,10 +14,10 @@ import {
   Share2,
   Check,
   Scale,
-  CreditCard,
   Mail,
 } from 'lucide-react';
 import { APP_VERSION } from '../config/version';
+import { CONFIDENCE_THRESHOLD } from '../state/workbenchStore';
 import { postJson, resolveApiUrl, safeHref } from '../lib/api';
 import { writeTextToClipboard } from '../lib/clipboard';
 import {
@@ -92,7 +91,6 @@ export function ClearingDesk({
   const [shareCopyError, setShareCopyError] = useState(false);
 
   const [rebuttalOpen, setRebuttalOpen] = useState(false);
-  const [checkoutInfo, setCheckoutInfo] = useState<Record<string, unknown> | null>(null);
   const [contingencyOpen, setContingencyOpen] = useState(false);
   const [leadForm, setLeadForm] = useState({ email: '', company: '', exposure_usd: '24200', notes: '' });
   const [leadResult, setLeadResult] = useState<Record<string, unknown> | null>(null);
@@ -124,7 +122,6 @@ export function ClearingDesk({
 
   const runScan = async () => {
     setError(null);
-    setCheckoutInfo(null);
     setCopiedShare(false);
     let parsed: Record<string, unknown>;
     try {
@@ -135,13 +132,13 @@ export function ClearingDesk({
     }
 
     setLoading(true);
-    if (confidenceOverride < 0.88 || packId === 'pint-ae') {
+    if (confidenceOverride < CONFIDENCE_THRESHOLD || packId === 'pint-ae') {
       const valRes = await postJson<Record<string, unknown>>('/v1/validate', {
         document: parsed,
         minConfidence: confidenceOverride,
       });
       setValidateExtra(valRes.data);
-      if (confidenceOverride < 0.88) {
+      if (confidenceOverride < CONFIDENCE_THRESHOLD) {
         setResult(valRes.data);
         setLoading(false);
         if (valRes.error) setError(valRes.error);
@@ -179,13 +176,6 @@ export function ClearingDesk({
     }
   };
 
-  const triggerCheckoutPreview = async () => {
-    const res = await postJson<Record<string, unknown>>('/v1/unlock/checkout', {
-      run_id: result?.run_id ?? null,
-      tier: 'standard',
-    });
-    setCheckoutInfo(res.data);
-  };
 
   const submitContingencyLead = async () => {
     setLeadErr(null);
@@ -227,13 +217,7 @@ export function ClearingDesk({
   const verdict = String(result?.verdict ?? result?.status ?? '');
   const currency = String(result?.currency ?? PACK_PRESETS[packId].currency);
   const totalUnenforceable = Number(result?.total_unenforceable_usd ?? result?.total_exposure ?? 0);
-  const unlockPrice = Number(result?.unlock_price_usd ?? 149);
-  const roiMultiple =
-    typeof result?.roi_multiple === 'number'
-      ? result.roi_multiple
-      : unlockPrice > 0
-        ? totalUnenforceable / unlockPrice
-        : 0;
+  const roiMultiple = typeof result?.roi_multiple === 'number' ? result.roi_multiple : 0;
   const clocks = ((result?.artifacts as Record<string, unknown> | undefined)?.clocks ?? null) as Record<string, unknown> | null;
   const elapsedDays = Number(clocks?.issuance_days_elapsed ?? 0);
   const clockPct = Math.min(100, Math.max(0, (elapsedDays / 30) * 100));
@@ -253,8 +237,6 @@ export function ClearingDesk({
   const certHref = result?.run_id
     ? safeHref(resolveApiUrl(`/v1/runs/${encodeURIComponent(String(result.run_id))}/certificate.html`))
     : null;
-  const checkoutHref =
-    typeof checkoutInfo?.checkout_url === 'string' ? safeHref(checkoutInfo.checkout_url) : null;
 
   const matchedRebuttal =
     hoverRuleId && rebuttals?.entries
@@ -384,7 +366,7 @@ export function ClearingDesk({
             <div className="space-y-2 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={verdict ? verdictTone(verdict) : 'neutral'} mono>
-                  <Ltr>{verdict || dict.readyForAudit}</Ltr>
+                  <Ltr>{verdict || (ar ? 'لم يبدأ التدقيق' : 'Audit Not Started')}</Ltr>
                 </Badge>
                 {roiMultiple > 0 && result ? (
                   <Badge tone="pass" mono>
@@ -583,7 +565,7 @@ export function ClearingDesk({
                   <span className="font-medium text-fg">{dict.minConfidence}</span>
                   <Ltr
                     className={`font-mono font-semibold tabular-nums ${
-                      confidenceOverride < 0.88 ? 'text-hold-ink' : 'text-pass-ink'
+                      confidenceOverride < CONFIDENCE_THRESHOLD ? 'text-hold-ink' : 'text-pass-ink'
                     }`}
                   >
                     C = {confidenceOverride.toFixed(2)}
@@ -601,7 +583,7 @@ export function ClearingDesk({
                 />
                 <div className="flex justify-between text-[10.5px] font-mono text-fg-dim">
                   <Ltr>0.50 (Hold)</Ltr>
-                  <Ltr className="text-hold-ink">0.88</Ltr>
+                  <Ltr className="text-hold-ink">{CONFIDENCE_THRESHOLD.toFixed(2)}</Ltr>
                   <Ltr>1.00 (Pass)</Ltr>
                 </div>
               </div>
@@ -774,55 +756,6 @@ export function ClearingDesk({
                 </div>
               ) : null}
 
-              {Number(result?.locked_defects_count ?? 0) > 0 ? (
-                <div className="p-3.5 rounded-md bg-elevated border border-border flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Lock className="w-4 h-4 text-hold-ink shrink-0" strokeWidth={1.6} />
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-fg">
-                        {ar
-                          ? `${String(result?.locked_defects_count)} مخالفة إضافية في العرض المختصر`
-                          : `${String(result?.locked_defects_count)} additional defect(s) in teaser view`}
-                      </div>
-                      <div className="text-[11px] text-fg-muted">
-                        {dict.unlockCheckout} (<Ltr className="font-mono">{formatUsd(unlockPrice, locale)}</Ltr>)
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <Button size="xs" variant="secondary" onClick={triggerCheckoutPreview}>
-                      <CreditCard className="w-3 h-3" strokeWidth={1.5} />
-                      <Ltr>{formatUsd(unlockPrice, locale)}</Ltr>
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={() => setContingencyOpen(true)}>
-                      <Mail className="w-3 h-3" strokeWidth={1.5} />
-                      {ar ? 'استفسار الاسترداد' : 'Contingency Inquiry'}
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-
-              {checkoutInfo ? (
-                <div className="p-3.5 rounded-md bg-info/10 border border-info/25 text-xs space-y-1">
-                  <div className="font-semibold text-info-ink flex items-center gap-1.5">
-                    <Unlock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
-                    <span>Stripe Checkout</span> (<Ltr className="font-mono">{String(checkoutInfo.mode ?? 'sandbox-preview')}</Ltr>)
-                  </div>
-                  <p className="text-[11px] text-fg-muted">
-                    <Ltr>{String(checkoutInfo.disclaimer ?? 'Sandbox preview — no real charge processed.')}</Ltr>
-                  </p>
-                  {checkoutHref ? (
-                    <a
-                      href={checkoutHref}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-info-ink underline font-mono text-[11px]"
-                    >
-                      {ar ? 'الانتقال إلى جلسة الدفع' : 'Proceed to Checkout Session'}
-                    </a>
-                  ) : null}
-                </div>
-              ) : null}
             </div>
 
             {result?.run_id ? (

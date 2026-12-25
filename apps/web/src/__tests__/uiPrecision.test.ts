@@ -2,8 +2,55 @@ import { describe, expect, it } from 'vitest';
 import { ar, en, formatAed, formatMoney, formatUsd } from '../i18n/index';
 import { INITIAL_HEALTH_STATE, requestHealth } from '../lib/health';
 import { formatGateTiming } from '../workspaces/AgentMissionControl';
+import { syntheticTuples } from '../workspaces/VisionExtractor';
+import {
+  CONFIDENCE_THRESHOLD,
+  confidenceStatus,
+  INITIAL_WORKBENCH_STATE,
+  isTerminalProofAllowed,
+  workbenchReducer,
+} from '../state/workbenchStore';
 
 describe('terminal display precision', () => {
+  it('uses the unified confidence threshold and blocks terminal proof before an executed audit', () => {
+    expect(CONFIDENCE_THRESHOLD).toBe(0.88);
+    expect(confidenceStatus(0.879999)).toBe('HOLD');
+    expect(confidenceStatus(0.88)).toBe('PASS');
+    expect(confidenceStatus(Number.NaN)).toBe('UNVERIFIED');
+    expect(isTerminalProofAllowed(INITIAL_WORKBENCH_STATE)).toBe(false);
+    const running = workbenchReducer(INITIAL_WORKBENCH_STATE, {
+      type: 'AUDIT_STARTED',
+      startedAt: '2026-12-25T00:00:00.000Z',
+    });
+    expect(running.phase).toBe('RUNNING');
+    expect(isTerminalProofAllowed(running)).toBe(false);
+    const sealed = workbenchReducer(running, {
+      type: 'AUDIT_SEALED',
+      runId: 'run-synthetic-1',
+      completedAt: '2026-12-25T00:00:01.000Z',
+    });
+    expect(sealed.phase).toBe('SEALED');
+    expect(isTerminalProofAllowed(sealed)).toBe(true);
+    expect(workbenchReducer(INITIAL_WORKBENCH_STATE, {
+      type: 'AUDIT_SEALED',
+      runId: 'premature',
+      completedAt: '2026-12-25T00:00:01.000Z',
+    })).toBe(INITIAL_WORKBENCH_STATE);
+    const held = workbenchReducer(running, {
+      type: 'AUDIT_HALTED',
+      completedAt: '2026-12-25T00:00:01.000Z',
+    });
+    expect(held.phase).toBe('HALTED_APPROVAL');
+    expect(isTerminalProofAllowed(held)).toBe(false);
+  });
+  it('keeps synthetic USD and AED grounding tuples scoped to the selected invoice', () => {
+    const usd = syntheticTuples('INV-005');
+    const aed = syntheticTuples('INV-AE-2026-00419');
+    expect(usd.find((tuple) => tuple.field_name === 'grossTotal')?.value).toBe(1564);
+    expect(usd.find((tuple) => tuple.field_name === 'grossTotal')?.source_quote).toBe('Total Due: USD 1,564.00');
+    expect(aed.find((tuple) => tuple.field_name === 'grossTotal')?.value).toBe(15750);
+    expect(aed.find((tuple) => tuple.field_name === 'grossTotal')?.source_quote).toBe('Total Due: AED 15,750.00');
+  });
   it('formats currencies once with stable code-first grouping in EN and AR', () => {
     expect(formatUsd(24_200)).toBe('US$ 24,200');
     expect(formatAed(55_720)).toBe('AED 55,720');
