@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { ar, en, formatAed, formatMoney, formatUsd } from '../i18n/index';
 import { INITIAL_HEALTH_STATE, requestHealth } from '../lib/health';
-import { formatGateTiming } from '../workspaces/AgentMissionControl';
+import { EvidenceGraphPanel, formatGateTiming } from '../workspaces/AgentMissionControl';
 import { syntheticTuples } from '../workspaces/VisionExtractor';
 import { AGENT_PRESETS } from '../lib/presets';
 import {
@@ -13,6 +15,72 @@ import {
 } from '../state/workbenchStore';
 
 describe('terminal display precision', () => {
+  it('renders persisted source metadata, claims, and non-statutory discrepancies safely', () => {
+    const markup = renderToStaticMarkup(
+      createElement(EvidenceGraphPanel, {
+        locale: 'en',
+        graph: {
+          documents: [
+            {
+              documentId: 'task:invoice',
+              role: 'invoice',
+              documentHash: 'a'.repeat(64),
+              sourceMetadata: {
+                fileName: 'invoice-source.json',
+                mediaType: 'application/json',
+                byteLength: 64,
+                sourceFileHash: 'b'.repeat(64),
+              },
+              claims: [
+                {
+                  claimId: 'claim-invoice',
+                  fieldPath: 'invoiceNumber',
+                  originalValue: 'inv-graph-1',
+                  normalizedValue: 'INV-GRAPH-1',
+                  page: 1,
+                  confidence: 0.98,
+                  processingProvenance: ['agent-intake:invoice', 'extracted-tuple'],
+                },
+                {
+                  claimId: 'claim-trn',
+                  fieldPath: 'sellerTrn15',
+                  normalizedValue: '100123456789012',
+                },
+              ],
+            },
+          ],
+          findings: [
+            {
+              findingId: 'finding-amount',
+              kind: 'AMOUNT_CONFLICT',
+              fieldPath: 'invoice.total_due',
+              leftValue: 900,
+              rightValue: 950,
+              reason: 'Comparable amounts differ.',
+            },
+          ],
+        },
+      })
+    );
+
+    expect(markup).toContain('invoice-source.json');
+    expect(markup).toContain('INV-GRAPH-1');
+    expect(markup).toContain('inv-graph-1');
+    expect(markup).toContain('extracted-tuple');
+    expect(markup).toContain('AMOUNT_CONFLICT');
+    expect(markup).toContain('non-statutory observations');
+    expect(markup).toContain('[REDACTED]');
+    expect(markup).not.toContain('100123456789012');
+    expect(markup).toContain('NOT an FTA-accredited ASP');
+  });
+
+  it('renders an explicit empty state when no source documents were uploaded', () => {
+    const markup = renderToStaticMarkup(
+      createElement(EvidenceGraphPanel, { locale: 'en', graph: { documents: [], findings: [] } })
+    );
+    expect(markup).toContain('No source documents uploaded');
+  });
+
   it('uses the unified confidence threshold and blocks terminal proof before an executed audit', () => {
     expect(CONFIDENCE_THRESHOLD).toBe(0.88);
     expect(confidenceStatus(0.879999)).toBe('HOLD');

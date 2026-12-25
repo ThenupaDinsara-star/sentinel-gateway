@@ -17,7 +17,7 @@ import {
   type RunEvent,
 } from '../../../../packages/core/src/eventSourcing';
 import { routeCorridorPacks, type CorridorMetadata } from '../../../../packages/core/src/corridorRouter';
-import { jcsSha256Hex } from '../../../../packages/core/src/jcs';
+import { jcsSha256Hex, sha256HexBytes } from '../../../../packages/core/src/jcs';
 import {
   addEvidenceDocument,
   buildEvidenceClaim,
@@ -104,6 +104,10 @@ export interface AgentRunInput {
   packet?: Record<string, unknown>;
   payload?: Record<string, unknown>;
   rawText?: string;
+  sourceDocument?: {
+    filename: string;
+    mediaType?: string;
+  };
   corridor?: CorridorMetadata;
   boundingBoxes?: unknown;
   extraction?: unknown;
@@ -186,6 +190,7 @@ export interface AgentTaskRecord {
   inputRequired: Record<string, unknown> | null;
   humanApproval: Record<string, unknown> | null;
   evidenceGraph: EvidenceGraph;
+  persisted?: boolean;
   eventChain: RunEvent[];
   eventChainValid: boolean;
   trace: AgentTraceStep[];
@@ -235,19 +240,43 @@ interface AgentEvidenceSource {
   sourcePath: string;
   role: EvidenceDocumentRole;
   content: Record<string, unknown>;
+  documentHash?: string;
+  sourceFileHash?: string;
+  sourceFileName?: string;
+  sourceMediaType?: string;
+  sourceByteLength?: number;
 }
 
 const MAX_EVIDENCE_DOCUMENTS = 12;
 const MAX_EVIDENCE_CLAIMS_PER_DOCUMENT = 128;
 
-function collectAgentEvidenceSources(
+async function collectAgentEvidenceSources(
   input: AgentRunInput,
   packId: AgentTaskRecord['packId']
-): AgentEvidenceSource[] {
+): Promise<AgentEvidenceSource[]> {
   const sources: AgentEvidenceSource[] = [];
+  const sourceFileName =
+    typeof input.sourceDocument?.filename === 'string' && input.sourceDocument.filename.trim()
+      ? input.sourceDocument.filename.trim().slice(0, 255)
+      : undefined;
+  const sourceMediaType =
+    typeof input.sourceDocument?.mediaType === 'string' && input.sourceDocument.mediaType.trim()
+      ? input.sourceDocument.mediaType.trim().slice(0, 128)
+      : undefined;
+  const sourceBytes =
+    typeof input.rawText === 'string' ? new TextEncoder().encode(input.rawText) : undefined;
+  const rawTextHash = sourceBytes ? await sha256HexBytes(sourceBytes) : undefined;
+  const sourceMetadata = sourceFileName
+    ? {
+        sourceFileHash: rawTextHash,
+        sourceFileName,
+        sourceMediaType,
+        sourceByteLength: sourceBytes?.byteLength,
+      }
+    : {};
   const add = (sourcePath: string, role: EvidenceDocumentRole, value: unknown) => {
     if (isRecord(value) && sources.length < MAX_EVIDENCE_DOCUMENTS) {
-      sources.push({ sourcePath, role, content: value });
+      sources.push({ sourcePath, role, content: value, ...sourceMetadata });
     }
   };
   const addBundle = (
@@ -284,6 +313,28 @@ function collectAgentEvidenceSources(
     const fallbackRole: EvidenceDocumentRole =
       packId === 'ucp600' ? 'letter_of_credit' : packId === 'fmc541' || packId === 'pint-ae' ? 'invoice' : 'other';
     addBundle('payload', input.payload, fallbackRole);
+  }
+  if (
+    sources.length === 0 &&
+    typeof input.rawText === 'string' &&
+    input.rawText.trim().length > 0
+  ) {
+    const role: EvidenceDocumentRole =
+      packId === 'fmc541' || packId === 'pint-ae'
+        ? 'invoice'
+        : packId === 'ucp600'
+          ? 'letter_of_credit'
+          : 'other';
+    sources.push({
+      sourcePath: sourceFileName ?? 'rawText',
+      role,
+      content: {},
+      documentHash: rawTextHash,
+      sourceFileHash: rawTextHash,
+      sourceFileName: sourceFileName ?? 'rawText',
+      sourceMediaType: sourceMediaType ?? (sourceFileName ? undefined : 'text/plain'),
+      sourceByteLength: sourceBytes?.byteLength,
+    });
   }
   return sources;
 }
@@ -409,28 +460,118 @@ async function buildAgentEvidenceGraph(
     tenantId,
     updatedAt: createdAt,
   });
-  for (const source of collectAgentEvidenceSources(input, packId)) {
-    const sourceHash = await jcsSha256Hex(source.content);
+  const sources = await collectAgentEvidenceSources(input, packId);
+  const extractionTuples = Array.isArray(input.extraction)
+    ? input.extraction.filter(isRecord)
+    : [];
+  for (const source of sources) {
+    const sourceHash = source.documentHash ?? (await jcsSha256Hex(source.content));
     const documentId = `${taskId}:${source.sourcePath}`;
-    const claims = await Promise.all(
-      leafEntries(source.content).map(async ({ path, value }) => {
-        const interpreted = evidenceSemantics(path, source.role, value, source.content);
-        return buildEvidenceClaim({
-          fieldPath: path,
-          originalValue: value,
-          normalizedValue: interpreted.normalizedValue,
-          sourceDocumentId: documentId,
-          sourceHash,
-          verificationStatus: 'UNVERIFIED',
-          processingProvenance: [`agent-intake:${source.sourcePath}`, 'jcs-source-hash'],
-          ...(interpreted.semantics ? { semantics: interpreted.semantics } : {}),
-        });
-      })
-    );
+    const mappedTuples = extractionTuples.filter((tuple) => {
+      const reference =
+        tuple.source_document_id ??
+        tuple.sourceDocumentId ??
+        tuple.source_path ??
+        tuple.sourcePath;
+      if (typeof reference !== 'string' || !reference.trim()) {
+        return sources.length === 1;
+      }
+      const normalizedReference = reference.trim();
+      return [
+        source.sourcePath,
+        documentId,
+        source.sourceFileName,
+      ].some((candidate) => candidate === normalizedReference);
+    });
+    const extractedEntries: Array<{
+      path: string;
+      value: unknown;
+      page?: number;
+      bbox?: [number, number, number, number];
+      confidence?: number;
+    }> = mappedTuples.flatMap((tuple) => {
+      const fieldPath =
+        typeof tuple.field_name === 'string'
+          ? tuple.field_name.trim()
+          : typeof tuple.field === 'string'
+            ? tuple.field.trim()
+            : '';
+      if (
+        !fieldPath ||
+        fieldPath.length > 256 ||
+        !Object.prototype.hasOwnProperty.call(tuple, 'value') ||
+        tuple.value === null ||
+        (typeof tuple.value === 'string' && !tuple.value.trim()) ||
+        (typeof tuple.value === 'number' && !Number.isFinite(tuple.value))
+      ) {
+        return [];
+      }
+      return [{
+        path: fieldPath,
+        value: tuple.value,
+        page:
+          typeof tuple.page === 'number' && Number.isInteger(tuple.page) && tuple.page >= 1
+            ? tuple.page
+            : undefined,
+        bbox:
+          Array.isArray(tuple.bbox) &&
+          tuple.bbox.length === 4 &&
+          tuple.bbox.every((coordinate) => typeof coordinate === 'number' && Number.isFinite(coordinate))
+            ? (tuple.bbox as [number, number, number, number])
+            : undefined,
+        confidence:
+          typeof tuple.confidence === 'number' &&
+          Number.isFinite(tuple.confidence) &&
+          tuple.confidence >= 0 &&
+          tuple.confidence <= 1
+            ? tuple.confidence
+            : undefined,
+      }];
+    });
+    const claimEntries: Array<{
+      path: string;
+      value: unknown;
+      page?: number;
+      bbox?: [number, number, number, number];
+      confidence?: number;
+    }> =
+      extractedEntries.length > 0 ? extractedEntries : leafEntries(source.content);
+    const claims = await Promise.all(claimEntries.map(async ({ path, value, page, bbox, confidence }) => {
+      const interpreted = evidenceSemantics(path, source.role, value, source.content);
+      return buildEvidenceClaim({
+        fieldPath: path,
+        originalValue: value,
+        normalizedValue: interpreted.normalizedValue,
+        sourceDocumentId: documentId,
+        sourceHash,
+        ...(page !== undefined ? { page } : {}),
+        ...(bbox ? { bbox } : {}),
+        ...(confidence !== undefined ? { confidence } : {}),
+        verificationStatus: 'UNVERIFIED',
+        processingProvenance: [
+          `agent-intake:${source.sourcePath}`,
+          ...(extractedEntries.length > 0 ? ['extracted-tuple'] : ['structured-source-field']),
+          ...(source.sourceFileHash ? ['source-file-sha256'] : ['jcs-source-hash']),
+        ],
+        ...(interpreted.semantics ? { semantics: interpreted.semantics } : {}),
+      });
+    }));
     graph = addEvidenceDocument(graph, {
       documentId,
       role: source.role,
       documentHash: sourceHash,
+      ...(source.sourceFileName
+        ? {
+            sourceMetadata: {
+              fileName: source.sourceFileName,
+              ...(source.sourceMediaType ? { mediaType: source.sourceMediaType } : {}),
+              ...(source.sourceByteLength !== undefined
+                ? { byteLength: source.sourceByteLength }
+                : {}),
+              ...(source.sourceFileHash ? { sourceFileHash: source.sourceFileHash } : {}),
+            },
+          }
+        : {}),
       version: 1,
       claims,
       receivedAt: createdAt,
@@ -525,17 +666,56 @@ export async function getAgentTaskAsync(
 
   const resolvedTenant = candidate.tenantId ?? fetched.tenantId ?? null;
   candidate.tenantId = resolvedTenant;
-  candidate.evidenceGraph ??= createEvidenceGraph({
-    transactionId: candidate.taskId,
-    caseId: candidate.taskId,
-    tenantId: resolvedTenant,
-    updatedAt: candidate.updatedAt,
-  });
 
   if (tenantId !== undefined && tenantId.trim().length > 0) {
     if (resolvedTenant !== tenantId.trim().toLowerCase()) {
       return null;
     }
+  }
+
+  const existingGraph =
+    isRecord(candidate.evidenceGraph) &&
+    candidate.evidenceGraph.schema === 'sentinel-evidence-graph/v1' &&
+    Array.isArray(candidate.evidenceGraph.documents)
+      ? (candidate.evidenceGraph as EvidenceGraph)
+      : null;
+  const hasOriginalInput = isRecord(candidate.originalInput);
+  const input = hasOriginalInput ? (candidate.originalInput as AgentRunInput) : {};
+  const packId =
+    candidate.packId === 'fmc541' ||
+    candidate.packId === 'ucp600' ||
+    candidate.packId === 'three-way-match' ||
+    candidate.packId === 'pint-ae'
+      ? candidate.packId
+      : 'pint-ae';
+  const rebuiltGraph =
+    !existingGraph || existingGraph.documents.length === 0
+      ? await buildAgentEvidenceGraph(
+          input,
+          candidate.taskId,
+          resolvedTenant,
+          packId,
+          candidate.createdAt ?? candidate.updatedAt
+        )
+      : null;
+  const needsGraphRepair =
+    !existingGraph ||
+    (existingGraph.documents.length === 0 && (rebuiltGraph?.documents.length ?? 0) > 0);
+  candidate.evidenceGraph =
+    needsGraphRepair && rebuiltGraph
+      ? rebuiltGraph
+      : existingGraph ?? createEvidenceGraph({
+          transactionId: candidate.taskId,
+          caseId: candidate.taskId,
+          tenantId: resolvedTenant,
+          updatedAt: candidate.updatedAt,
+        });
+
+  if (needsGraphRepair) {
+    const persistence = await persistTaskToLedger(candidate, env);
+    candidate.persisted = persistence.persisted;
+  } else {
+    candidate.persisted = true;
   }
 
   storeTask(candidate);
@@ -1351,8 +1531,9 @@ export async function runAgentTask(
     resumeCount: 0,
   };
 
+  const persistence = await persistTaskToLedger(record, env);
+  record.persisted = persistence.persisted;
   storeTask(record);
-  await persistTaskToLedger(record, env);
 
   emit('agent.complete', step, {
     status: record.status,
@@ -1453,8 +1634,9 @@ export async function resumeAgentTask(
 
   const resumed = await runAgentTask(merged, env, { ...opts, allowExistingTask: false });
   resumed.resumeCount = existing.resumeCount + 1;
+  const persistence = await persistTaskToLedger(resumed, env);
+  resumed.persisted = persistence.persisted;
   storeTask(resumed);
-  await persistTaskToLedger(resumed, env);
 
   return { ok: true, task: resumed };
 }

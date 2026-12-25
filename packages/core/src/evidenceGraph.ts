@@ -57,6 +57,12 @@ export interface EvidenceDocument {
   documentId: string;
   role: EvidenceDocumentRole;
   documentHash: string;
+  sourceMetadata?: {
+    fileName: string;
+    mediaType?: string;
+    byteLength?: number;
+    sourceFileHash?: string;
+  };
   version: number;
   claims: EvidenceClaim[];
   receivedAt: string;
@@ -246,13 +252,9 @@ export function reconcileEvidenceGraph(graph: EvidenceGraph): EvidenceEvidenceGr
   }
 
   const documentById = new Map(activeDocuments.map((document) => [document.documentId, document]));
-  const claimsByField = new Map<string, EvidenceClaim[]>();
   const claimsBySemantics = new Map<string, EvidenceClaim[]>();
   for (const document of activeDocuments) {
     for (const claim of document.claims) {
-      const bucket = claimsByField.get(claim.fieldPath) ?? [];
-      bucket.push(claim);
-      claimsByField.set(claim.fieldPath, bucket);
       if (claim.semantics) {
         const key = `${claim.semantics.kind}:${claim.semantics.key}`;
         const semanticBucket = claimsBySemantics.get(key) ?? [];
@@ -289,28 +291,6 @@ export function reconcileEvidenceGraph(graph: EvidenceGraph): EvidenceEvidenceGr
     });
   };
 
-  // Same-path values without explicit semantics are review items, never inferred contradictions.
-  for (const [fieldPath, claims] of claimsByField) {
-    for (let i = 0; i < claims.length; i++) {
-      for (let j = i + 1; j < claims.length; j++) {
-        const left = claims[i];
-        const right = claims[j];
-        if (
-          left.sourceDocumentId !== right.sourceDocumentId &&
-          (!left.semantics || !right.semantics)
-        ) {
-          recordPair(
-            left,
-            right,
-            'UNRESOLVED_COMPARISON',
-            'UNRESOLVED',
-            'Field semantics are missing; values require human reconciliation.'
-          );
-        }
-      }
-    }
-  }
-
   for (const claims of claimsBySemantics.values()) {
     for (let i = 0; i < claims.length; i++) {
       for (let j = i + 1; j < claims.length; j++) {
@@ -346,13 +326,7 @@ export function reconcileEvidenceGraph(graph: EvidenceGraph): EvidenceEvidenceGr
             leftAmount === null ||
             rightAmount === null
           ) {
-            recordPair(
-              left,
-              right,
-              'UNRESOLVED_COMPARISON',
-              'UNRESOLVED',
-              'Currency, unit, or numeric value is missing or differs; amounts cannot be compared safely.'
-            );
+            continue;
           } else if (leftAmount !== rightAmount) {
             recordPair(left, right, 'AMOUNT_CONFLICT', 'CONTRADICTION', 'Comparable amounts differ.');
           }
@@ -360,29 +334,13 @@ export function reconcileEvidenceGraph(graph: EvidenceGraph): EvidenceEvidenceGr
           if (leftSemantics.event !== rightSemantics.event) continue;
           const leftDate = typeof left.normalizedValue === 'string' ? Date.parse(left.normalizedValue) : NaN;
           const rightDate = typeof right.normalizedValue === 'string' ? Date.parse(right.normalizedValue) : NaN;
-          if (!Number.isFinite(leftDate) || !Number.isFinite(rightDate)) {
-            recordPair(
-              left,
-              right,
-              'UNRESOLVED_COMPARISON',
-              'UNRESOLVED',
-              'Date value or event semantics are ambiguous; human reconciliation is required.'
-            );
-          } else if (leftDate !== rightDate) {
+          if (Number.isFinite(leftDate) && Number.isFinite(rightDate) && leftDate !== rightDate) {
             recordPair(left, right, 'DATE_CONFLICT', 'CONTRADICTION', 'Dates for the same event differ.');
           }
         } else if (leftSemantics.kind === 'identity' && rightSemantics.kind === 'identity') {
           const leftValue = normalizeEvidenceIdentifier(left.normalizedValue);
           const rightValue = normalizeEvidenceIdentifier(right.normalizedValue);
-          if (!leftValue || !rightValue) {
-            recordPair(
-              left,
-              right,
-              'UNRESOLVED_COMPARISON',
-              'UNRESOLVED',
-              'Identifier value is missing or ambiguous; human reconciliation is required.'
-            );
-          } else if (leftValue !== rightValue) {
+          if (leftValue && rightValue && leftValue !== rightValue) {
             recordPair(left, right, 'IDENTITY_CONFLICT', 'CONTRADICTION', 'Comparable identifiers differ.');
           }
         }
