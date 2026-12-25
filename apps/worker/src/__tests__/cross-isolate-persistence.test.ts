@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClearingRouter, resetClearingStoreForTests } from '../clearing';
 import { createAgentRouter, getAgentTaskAsync, resetAgentStoreForTests } from '../agent/orchestrator';
+import { generateTenantApiKey, TenantApiKeyStore } from '../auth';
 import {
   decideHumanApproval,
   insertHumanApproval,
@@ -78,9 +79,12 @@ function makeFakeSupabaseFetch() {
     }
     if (url.pathname === '/rest/v1/agent_tasks' && method === 'GET') {
       const handleFilter = url.searchParams.get('trace_handle');
-      const matched = agentTasks.filter((t) =>
-        handleFilter?.startsWith('eq.') ? t.trace_handle === handleFilter.slice(3) : true
-      );
+      const tenantFilter = url.searchParams.get('tenant_id');
+      const matched = agentTasks.filter((t) => {
+        const handleMatches = handleFilter?.startsWith('eq.') ? t.trace_handle === handleFilter.slice(3) : true;
+        const tenantMatches = tenantFilter?.startsWith('eq.') ? t.tenant_id === tenantFilter.slice(3) : true;
+        return handleMatches && tenantMatches;
+      });
       return new Response(JSON.stringify(matched.slice(-1)), { status: 200 });
     }
     if (url.pathname === '/rest/v1/agent_steps' && method === 'POST') {
@@ -316,6 +320,75 @@ describe('v2.1.0 cross-isolate Supabase L2 persistence & counterparty proof surf
     ).toBe(200);
   });
 
+  it('authenticates cancellation and resolves then persists tenant-scoped tasks after an isolate reset', async () => {
+    const db = makeFakeSupabaseFetch();
+    const apiKeyStore = new TenantApiKeyStore();
+    const tenantAKey = await generateTenantApiKey({
+      tenantId: TENANT_A,
+      env: 'test',
+      scopes: ['agent:run'],
+      label: 'cross-isolate cancel tenant A',
+    });
+    const tenantBKey = await generateTenantApiKey({
+      tenantId: TENANT_B,
+      env: 'test',
+      scopes: ['agent:run'],
+      label: 'cross-isolate cancel tenant B',
+    });
+    apiKeyStore.add(tenantAKey.record);
+    apiKeyStore.add(tenantBKey.record);
+    const router = createAgentRouter({ apiKeyStore });
+
+    const runRes = await router.request(
+      '/v1/agent/run',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          tenantId: TENANT_A,
+          packId: 'fmc541',
+          invoice: { invoice_number: 'CANCEL-CROSS-ISOLATE', total_due: 900, currency: 'USD' },
+        }),
+      },
+      ENV
+    );
+    expect(runRes.status).toBe(200);
+    const { taskId } = (await runRes.json()) as { taskId: string };
+    expect(db.agentTasks).toHaveLength(1);
+
+    resetAgentStoreForTests();
+    const spoofed = await router.request(`/v1/agent/runs/${taskId}/cancel?tenantId=${TENANT_A}`, {
+      method: 'POST',
+      headers: { 'X-Tenant-Id': TENANT_A },
+    }, ENV);
+    expect(spoofed.status).toBe(401);
+
+    const otherTenant = await router.request(`/v1/agent/runs/${taskId}/cancel`, {
+      method: 'POST',
+      headers: { 'X-Sentinel-API-Key': tenantBKey.plaintextKey },
+    }, ENV);
+    expect(otherTenant.status).toBe(404);
+
+    const authorized = await router.request(`/v1/agent/runs/${taskId}/cancel`, {
+      method: 'POST',
+      headers: { 'X-Sentinel-API-Key': tenantAKey.plaintextKey },
+    }, ENV);
+    expect(authorized.status).toBe(200);
+    expect(((await authorized.json()) as { status: string }).status).toBe('CANCELED');
+
+    const stored = db.agentTasks[0];
+    expect(stored.status).toBe('CANCELLED');
+    expect((stored.result_json as Record<string, unknown>).status).toBe('CANCELED');
+    expect(
+      db.requestLog.some(
+        (request) =>
+          request.method === 'GET' &&
+          request.path === '/rest/v1/agent_tasks' &&
+          request.search.includes(`tenant_id=eq.${TENANT_A}`)
+      )
+    ).toBe(true);
+  });
+
   it('hydrates and resumes an INPUT_REQUIRED agent task across Cloudflare isolates', async () => {
     const db = makeFakeSupabaseFetch();
     const router = createAgentRouter();
@@ -473,7 +546,7 @@ describe('v2.1.0 cross-isolate Supabase L2 persistence & counterparty proof surf
     expect(decideRes.ok).toBe(false);
     expect(decideRes.reason).toBe('network_error');
 
-    // Every single pre-v2.0.1 ledger fetch carries an AbortSignal and never sends Authorization: Bearer for sb_secret_.
+    // Every pre-v2.0.1 ledger fetch carries an AbortSignal and applies the modern apikey-only rule for non-JWT secrets.
     for (const [, init] of fetchMock.mock.calls) {
       expect(init?.signal).toBeDefined();
       const hdrs = (init?.headers ?? {}) as Record<string, string>;

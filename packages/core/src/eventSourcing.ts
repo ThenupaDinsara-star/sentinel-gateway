@@ -5,6 +5,7 @@ import { constantTimeEqualHex, jcsSha256Hex } from './jcs';
 
 export type RunEventStage =
   | 'INTAKE'
+  | 'EVIDENCE_GRAPH_BUILT'
   | 'FIREWALL_CLEAN'
   | 'EXTRACTED'
   | 'COUNTER_VERIFIED'

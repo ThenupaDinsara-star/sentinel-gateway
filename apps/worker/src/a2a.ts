@@ -18,8 +18,9 @@ import {
   sha256HexBytes,
 } from '../../../packages/core/src/jcs';
 import { isValidTenantUuid } from './agent/memory';
+import { authenticateRequest, TenantApiKeyStore } from './auth';
 import {
-  cancelAgentTask,
+  cancelAgentTaskAsync,
   getAgentTask,
   listAgentTasksForTenant,
   runAgentTask,
@@ -264,7 +265,8 @@ function extractAgentInputFromParams(params: Record<string, unknown>): AgentRunI
 /**
  * Creates a standalone Hono router serving A2A v1.0 Agent Card & JSON-RPC 2.0 endpoints.
  */
-export function createA2aRouter() {
+export function createA2aRouter(options: { apiKeyStore?: TenantApiKeyStore } = {}) {
+  const apiKeyStore = options.apiKeyStore ?? new TenantApiKeyStore();
   const router = new Hono<{ Bindings: A2aEnv }>();
 
   router.get('/.well-known/agent-card.json', async (c) => {
@@ -380,17 +382,40 @@ export function createA2aRouter() {
       if (!taskId) {
         return c.json({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Missing task id.' } }, 400);
       }
-      const tenantId = typeof params.tenant_id === 'string'
+      const tenantHint = typeof params.tenant_id === 'string'
         ? params.tenant_id
         : typeof params.tenantId === 'string'
           ? params.tenantId
           : undefined;
-      if (tenantId !== undefined && !isValidTenantUuid(tenantId)) {
+      if (tenantHint !== undefined && !isValidTenantUuid(tenantHint)) {
         return c.json({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid tenant_id: expected UUID.' } }, 400);
       }
-      const res = cancelAgentTask(taskId, tenantId);
+      const auth = await authenticateRequest(c.req.raw.headers, apiKeyStore, {
+        env: c.env,
+        requiredScope: 'agent:run',
+      });
+      if (!auth.ok) {
+        return c.json(
+          { jsonrpc: '2.0', id, error: { code: -32000, message: 'Unauthorized agent task cancellation.' } },
+          auth.status
+        );
+      }
+      if (tenantHint && tenantHint.toLowerCase() !== auth.principal.tenantId) {
+        return c.json(
+          { jsonrpc: '2.0', id, error: { code: -32003, message: 'Tenant hint does not match authenticated tenant.' } },
+          403
+        );
+      }
+      const res = await cancelAgentTaskAsync(taskId, auth.principal.tenantId, c.env);
       if (!res.ok) {
-        const status = res.reason === 'forbidden' ? 403 : res.reason === 'already_canceled' ? 409 : 404;
+        const status =
+          res.reason === 'persistence_failed'
+            ? 503
+            : res.reason === 'forbidden'
+              ? 403
+              : res.reason === 'already_canceled'
+                ? 409
+                : 404;
         return c.json(
           { jsonrpc: '2.0', id, error: { code: -32001, message: `CancelTask failed: ${res.reason}` } },
           status

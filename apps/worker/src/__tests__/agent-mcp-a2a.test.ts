@@ -19,6 +19,7 @@ import {
 import {
   createAgentRouter,
   getAgentTask,
+  resetAgentStoreForTests,
   resumeAgentTask,
   runAgentTask,
   streamAgentTask,
@@ -32,6 +33,7 @@ import {
   createMcpRouter,
 } from '../mcp';
 import { createA2aRouter } from '../a2a';
+import { generateTenantApiKey, TenantApiKeyStore } from '../auth';
 import {
   buildMerkleTree,
   generateEd25519KeyPairJwk,
@@ -284,6 +286,7 @@ describe('Constitutional Guardrails & Tenant-Scoped Procedural Memory', () => {
   beforeEach(() => {
     clearTenantMemory(TENANT_A);
     clearTenantMemory(TENANT_B);
+    resetAgentStoreForTests();
   });
 
   it('enforces C < 0.88 kill-switch and passes exact 0.88 boundary', () => {
@@ -349,6 +352,39 @@ describe('Constitutional Guardrails & Tenant-Scoped Procedural Memory', () => {
 });
 
 describe('Bounded Orchestrator — Guardrail Override, Loop Halt, SSE, Fallback & Resume', () => {
+  it('uses source-hashed evidence reconciliation during an investigation without promoting findings to statutory results', async () => {
+    const task = await runAgentTask({
+      taskId: 'evidence-integration-1',
+      tenantId: TENANT_A,
+      packId: 'fmc541',
+      invoice: {
+        invoice_number: 'INV-EVIDENCE-1',
+        currency: 'USD',
+        total_due: 1500,
+      },
+      payload: {
+        commercial_invoice: {
+          invoice_number: 'INV-EVIDENCE-1',
+          currency: 'USD',
+          total_due: 1600,
+        },
+        bill_of_lading: {
+          invoice_number: 'INV-EVIDENCE-1',
+          container_number: 'CONT-001',
+        },
+      },
+    });
+
+    expect(task.evidenceGraph.documents).toHaveLength(3);
+    expect(task.evidenceGraph.documents.every((doc) => doc.documentHash.length === 64)).toBe(true);
+    expect(task.evidenceGraph.documents.flatMap((doc) => doc.claims).every((claim) =>
+      claim.verificationStatus === 'UNVERIFIED' && claim.processingProvenance.length > 0
+    )).toBe(true);
+    expect(task.evidenceGraph.findings.some((finding) => finding.kind === 'AMOUNT_CONFLICT')).toBe(true);
+    expect(task.findings.some((finding) => finding.kind === 'AMOUNT_CONFLICT')).toBe(false);
+    expect(task.eventChain.some((event) => event.stage === 'EVIDENCE_GRAPH_BUILT')).toBe(true);
+  });
+
   it('forces escalate_to_human_approval when C < 0.88 even if injected LLM tries to approve', async () => {
     const task = await runAgentTask(
       {
@@ -480,7 +516,8 @@ describe('Bounded Orchestrator — Guardrail Override, Loop Halt, SSE, Fallback 
     }
 
     // Router smoke test
-    const router = createAgentRouter();
+    const apiKeyStore = new TenantApiKeyStore();
+    const router = createAgentRouter({ apiKeyStore });
     const runRes = await router.request('/v1/agent/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -492,6 +529,97 @@ describe('Bounded Orchestrator — Guardrail Override, Loop Halt, SSE, Fallback 
     expect(getRes.status).toBe(200);
     const badTenantGet = await router.request(`/v1/agent/runs/${runData.taskId}?tenantId=${TENANT_B}`);
     expect(badTenantGet.status).toBe(404);
+
+    const idempotentRes = await router.request('/v1/agent/run', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'fixed-investigation-key',
+      },
+      body: JSON.stringify({ tenantId: TENANT_A, packId: 'pint-ae', document: validPintAeDoc(), minConfidence: 0.95 }),
+    });
+    expect(idempotentRes.status).toBe(200);
+    const idempotentTask = (await idempotentRes.json()) as { taskId: string };
+    expect(idempotentTask.taskId).toMatch(/^[0-9a-f]{64}$/);
+
+    const repeatRes = await router.request('/v1/agent/run', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Idempotency-Key': 'fixed-investigation-key',
+      },
+      body: JSON.stringify({ tenantId: TENANT_A, packId: 'pint-ae', document: validPintAeDoc(), minConfidence: 0.95 }),
+    });
+    const repeatTask = (await repeatRes.json()) as { taskId: string };
+    expect(repeatTask.taskId).toBe(idempotentTask.taskId);
+
+    const tenantKey = await generateTenantApiKey({
+      tenantId: TENANT_A,
+      env: 'test',
+      scopes: ['agent:run'],
+      label: 'agent cancellation regression fixture',
+    });
+    const scanOnlyKey = await generateTenantApiKey({
+      tenantId: TENANT_A,
+      env: 'test',
+      scopes: ['scan'],
+      label: 'agent cancellation insufficient-scope fixture',
+    });
+    apiKeyStore.add(tenantKey.record);
+    apiKeyStore.add(scanOnlyKey.record);
+    const tenantBRunRes = await router.request('/v1/agent/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tenantId: TENANT_B, packId: 'pint-ae', document: validPintAeDoc() }),
+    });
+    const tenantBTask = (await tenantBRunRes.json()) as { taskId: string };
+
+    const cancelRes = await router.request(
+      `/v1/agent/runs/${idempotentTask.taskId}/cancel?tenantId=${TENANT_A}`,
+      { method: 'POST', headers: { 'X-Sentinel-API-Key': tenantKey.plaintextKey } }
+    );
+    expect(cancelRes.status).toBe(200);
+    const canceled = (await cancelRes.json()) as { status: string };
+    expect(canceled.status).toBe('CANCELED');
+
+    const missingAuth = await router.request(
+      `/v1/agent/runs/${tenantBTask.taskId}/cancel?tenantId=${TENANT_B}`,
+      { method: 'POST' }
+    );
+    expect(missingAuth.status).toBe(401);
+
+    const spoofedOnly = await router.request(`/v1/agent/runs/${tenantBTask.taskId}/cancel`, {
+      method: 'POST',
+      headers: { 'X-Tenant-Id': TENANT_B },
+    });
+    expect(spoofedOnly.status).toBe(401);
+
+    const mismatchedHint = await router.request(
+      `/v1/agent/runs/${tenantBTask.taskId}/cancel?tenantId=${TENANT_B}`,
+      { method: 'POST', headers: { 'X-Sentinel-API-Key': tenantKey.plaintextKey } }
+    );
+    expect(mismatchedHint.status).toBe(403);
+
+    const spoofedHeader = await router.request(`/v1/agent/runs/${tenantBTask.taskId}/cancel`, {
+      method: 'POST',
+      headers: {
+        'X-Sentinel-API-Key': tenantKey.plaintextKey,
+        'X-Tenant-Id': TENANT_B,
+      },
+    });
+    expect(spoofedHeader.status).toBe(403);
+
+    const insufficientScope = await router.request(`/v1/agent/runs/${idempotentTask.taskId}/cancel`, {
+      method: 'POST',
+      headers: { 'X-Sentinel-API-Key': scanOnlyKey.plaintextKey },
+    });
+    expect(insufficientScope.status).toBe(403);
+
+    const crossTenant = await router.request(`/v1/agent/runs/${tenantBTask.taskId}/cancel`, {
+      method: 'POST',
+      headers: { 'X-Sentinel-API-Key': tenantKey.plaintextKey },
+    });
+    expect(crossTenant.status).toBe(404);
   });
 });
 
@@ -608,7 +736,8 @@ describe('Stateless MCP 2026-07-28 Upgrade (apps/worker/src/mcp.ts)', () => {
 });
 
 describe('East-West A2A v1.0 Protocol (apps/worker/src/a2a.ts)', () => {
-  const a2aApp = createA2aRouter();
+  const a2aKeyStore = new TenantApiKeyStore();
+  const a2aApp = createA2aRouter({ apiKeyStore: a2aKeyStore });
 
   it('serves canonical unsigned and Ed25519-signed Agent Cards', async () => {
     const unsignedRes = await a2aApp.request('/.well-known/agent-card.json');
@@ -724,10 +853,43 @@ describe('East-West A2A v1.0 Protocol (apps/worker/src/a2a.ts)', () => {
     })).json() as { result: { tasks: Array<{ id: string }> } };
     expect(listB.result.tasks.some((t) => t.id === taskA.id)).toBe(false);
 
-    // CancelTask
-    const cancelRes = await a2aApp.request('/a2a', {
+    const tenantKey = await generateTenantApiKey({
+      tenantId: TENANT_A,
+      env: 'test',
+      scopes: ['agent:run'],
+      label: 'a2a cancellation regression fixture',
+    });
+    a2aKeyStore.add(tenantKey.record);
+
+    // Caller-supplied tenant identity is not authentication.
+    const cancelWithoutAuth = await a2aApp.request('/a2a', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'a2a-8-unauthenticated',
+        method: 'CancelTask',
+        params: { id: taskA.id, tenant_id: TENANT_A },
+      }),
+    });
+    expect(cancelWithoutAuth.status).toBe(401);
+
+    const cancelWithSpoofedTenant = await a2aApp.request('/a2a', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sentinel-API-Key': tenantKey.plaintextKey },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'a2a-8-spoofed',
+        method: 'CancelTask',
+        params: { id: taskA.id, tenant_id: TENANT_B },
+      }),
+    });
+    expect(cancelWithSpoofedTenant.status).toBe(403);
+
+    // CancelTask requires the authenticated tenant principal.
+    const cancelRes = await a2aApp.request('/a2a', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sentinel-API-Key': tenantKey.plaintextKey },
       body: JSON.stringify({ jsonrpc: '2.0', id: 'a2a-8', method: 'CancelTask', params: { id: taskA.id, tenant_id: TENANT_A } }),
     });
     expect(cancelRes.status).toBe(200);

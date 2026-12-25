@@ -44,11 +44,11 @@
     },
     "latency_ms": {
       "samples": 400,
-      "p50_ms": 0.022,
-      "p95_ms": 0.048,
-      "min_ms": 0.014,
-      "max_ms": 1.934,
-      "mean_ms": 0.031
+      "p50_ms": 0.02,
+      "p95_ms": 0.053,
+      "min_ms": 0.009,
+      "max_ms": 0.945,
+      "mean_ms": 0.029
     },
     "by_category": {
       "PINT_AE_VALID": {
@@ -115,8 +115,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.087,
-        "details": "cpu_ms=0.037, breaches=0",
+        "duration_ms": 0.098,
+        "details": "cpu_ms=0.045, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -128,7 +128,7 @@
         "expected": "PASS",
         "actual": "PASS",
         "duration_ms": 0.079,
-        "details": "cpu_ms=0.052, breaches=0",
+        "details": "cpu_ms=0.042, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -139,8 +139,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.059,
-        "details": "cpu_ms=0.025, breaches=0",
+        "duration_ms": 0.075,
+        "details": "cpu_ms=0.032, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -151,8 +151,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.081,
-        "details": "cpu_ms=0.047, breaches=0",
+        "duration_ms": 0.103,
+        "details": "cpu_ms=0.054, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -163,8 +163,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.044,
-        "details": "cpu_ms=0.024, breaches=0",
+        "duration_ms": 0.071,
+        "details": "cpu_ms=0.035, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -175,8 +175,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.041,
-        "details": "cpu_ms=0.022, breaches=0",
+        "duration_ms": 0.101,
+        "details": "cpu_ms=0.048, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -187,8 +187,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.082,
-        "details": "cpu_ms=0.049, breaches=0",
+        "duration_ms": 0.093,
+        "details": "cpu_ms=0.052, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -199,8 +199,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.045,
-        "details": "cpu_ms=0.025, breaches=0",
+        "duration_ms": 0.062,
+        "details": "cpu_ms=0.034, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -211,8 +211,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.039,
-        "details": "cpu_ms=0.021, breaches=0",
+        "duration_ms": 0.057,
+        "details": "cpu_ms=0.028, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -223,8 +223,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.038,
-        "details": "cpu_ms=0.02, breaches=0",
+        "duration_ms": 0.063,
+        "details": "cpu_ms=0.033, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -235,8 +235,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.066,
-        "details": "cpu_ms=0.024, breaches=1",
+        "duration_ms": 0.085,
+        "details": "cpu_ms=0.037, breaches=1",
         "ruleIdsTriggered": [
           "MOF-V21-TYPE"
         ]
@@ -249,8 +249,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.036,
-        "details": "cpu_ms=0.026, breaches=1",
+        "duration_ms": 0.054,
+        "details": "cpu_ms=0.04, breaches=1",
         "ruleIdsTriggered": [
           "MOF-V21-480"
         ]
@@ -263,8 +263,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.075,
-        "details": "cpu_ms=0.06, breaches=1",
+        "duration_ms": 0.041,
+        "details": "cpu_ms=0.03, breaches=1",
         "ruleIdsTriggered": [
           "IBR-122-AE"
         ]
@@ -277,8 +277,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.033,
-        "details": "cpu_ms=0.024, breaches=1",
+        "duration_ms": 0.039,
+        "details": "cpu_ms=0.03, breaches=1",
         "ruleIdsTriggered": [
           "IBR-122-AE"
         ]
@@ -291,8 +291,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.029,
-        "details": "cpu_ms=0.021, breaches=1",
+        "duration_ms": 0.04,
+        "details": "cpu_ms=0.03, breaches=1",
         "ruleIdsTriggered": [
           "IBR-122-AE"
         ]
@@ -305,8 +305,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.038,
-        "details": "cpu_ms=0.03, breaches=1",
+        "duration_ms": 0.042,
+        "details": "cpu_ms=0.031, breaches=1",
         "ruleIdsTriggered": [
           "BTAE-02"
         ]
@@ -319,8 +319,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.03,
-        "details": "cpu_ms=0.022, breaches=1",
+        "duration_ms": 0.042,
+        "details": "cpu_ms=0.032, breaches=1",
         "ruleIdsTriggered": [
           "ibr-177-ae"
         ]
@@ -333,8 +333,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.03,
-        "details": "cpu_ms=0.022, breaches=1",
+        "duration_ms": 0.041,
+        "details": "cpu_ms=0.032, breaches=1",
         "ruleIdsTriggered": [
           "ibr-177-ae-buyer"
         ]
@@ -347,8 +347,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.035,
-        "details": "cpu_ms=0.023, breaches=1",
+        "duration_ms": 0.047,
+        "details": "cpu_ms=0.035, breaches=1",
         "ruleIdsTriggered": [
           "ibr-tdd-58"
         ]
@@ -361,8 +361,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.033,
-        "details": "cpu_ms=0.022, breaches=1",
+        "duration_ms": 0.044,
+        "details": "cpu_ms=0.033, breaches=1",
         "ruleIdsTriggered": [
           "ibr-tdd-60"
         ]
@@ -375,8 +375,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.074,
-        "details": "cpu_ms=0.063, breaches=1",
+        "duration_ms": 0.1,
+        "details": "cpu_ms=0.065, breaches=1",
         "ruleIdsTriggered": [
           "PINT-AE-FX"
         ]
@@ -389,8 +389,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.049,
-        "details": "cpu_ms=0.039, breaches=1",
+        "duration_ms": 0.074,
+        "details": "cpu_ms=0.06, breaches=1",
         "ruleIdsTriggered": [
           "PINT-AE-FX-MATH"
         ]
@@ -403,8 +403,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.032,
-        "details": "cpu_ms=0.024, breaches=1",
+        "duration_ms": 0.055,
+        "details": "cpu_ms=0.041, breaches=1",
         "ruleIdsTriggered": [
           "PINT-AE-RCM"
         ]
@@ -417,8 +417,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.031,
-        "details": "cpu_ms=0.023, breaches=1",
+        "duration_ms": 0.052,
+        "details": "cpu_ms=0.041, breaches=1",
         "ruleIdsTriggered": [
           "PINT-AE-EXEMPT"
         ]
@@ -431,8 +431,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.041,
-        "details": "cpu_ms=0.031, breaches=2",
+        "duration_ms": 0.07,
+        "details": "cpu_ms=0.057, breaches=2",
         "ruleIdsTriggered": [
           "PINT-AE-LINES-EMPTY",
           "PINT-AE-MATH-NET"
@@ -446,8 +446,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.034,
-        "details": "cpu_ms=0.026, breaches=2",
+        "duration_ms": 0.06,
+        "details": "cpu_ms=0.048, breaches=2",
         "ruleIdsTriggered": [
           "PINT-AE-MATH-NET",
           "PINT-AE-MATH-GROSS"
@@ -461,8 +461,8 @@
         "passed": true,
         "expected": "PASS (in_scope=false)",
         "actual": "PASS (in_scope=false)",
-        "duration_ms": 0.115,
-        "details": "cpu_ms=0.02, breaches=0, md197_in_scope=false, intra_group_excluded=true",
+        "duration_ms": 0.307,
+        "details": "cpu_ms=0.037, breaches=0, md197_in_scope=false, intra_group_excluded=true",
         "ruleIdsTriggered": []
       },
       {
@@ -473,8 +473,8 @@
         "passed": true,
         "expected": "PASS (in_scope=false)",
         "actual": "PASS (in_scope=false)",
-        "duration_ms": 0.074,
-        "details": "cpu_ms=0.033, breaches=0, md197_in_scope=false, intra_group_excluded=true",
+        "duration_ms": 0.103,
+        "details": "cpu_ms=0.046, breaches=0, md197_in_scope=false, intra_group_excluded=true",
         "ruleIdsTriggered": []
       },
       {
@@ -485,8 +485,8 @@
         "passed": true,
         "expected": "PASS (in_scope=false)",
         "actual": "PASS (in_scope=false)",
-        "duration_ms": 0.044,
-        "details": "cpu_ms=0.023, breaches=0, md197_in_scope=false, intra_group_excluded=true",
+        "duration_ms": 0.096,
+        "details": "cpu_ms=0.036, breaches=0, md197_in_scope=false, intra_group_excluded=true",
         "ruleIdsTriggered": []
       },
       {
@@ -497,8 +497,8 @@
         "passed": true,
         "expected": "PASS (in_scope=true)",
         "actual": "PASS (in_scope=true)",
-        "duration_ms": 0.078,
-        "details": "cpu_ms=0.022, breaches=0, md197_in_scope=true, intra_group_excluded=false",
+        "duration_ms": 0.067,
+        "details": "cpu_ms=0.039, breaches=0, md197_in_scope=true, intra_group_excluded=false",
         "ruleIdsTriggered": []
       },
       {
@@ -509,8 +509,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.226,
-        "details": "cpu_ms=0.175, breaches=0",
+        "duration_ms": 0.247,
+        "details": "cpu_ms=0.191, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -521,8 +521,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.048,
-        "details": "cpu_ms=0.034, breaches=1",
+        "duration_ms": 0.062,
+        "details": "cpu_ms=0.048, breaches=1",
         "ruleIdsTriggered": [
           "UCP600-ART-6"
         ]
@@ -535,8 +535,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.031,
-        "details": "cpu_ms=0.027, breaches=1",
+        "duration_ms": 0.053,
+        "details": "cpu_ms=0.044, breaches=1",
         "ruleIdsTriggered": [
           "UCP600-ART-14"
         ]
@@ -549,8 +549,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.03,
-        "details": "cpu_ms=0.027, breaches=1",
+        "duration_ms": 0.044,
+        "details": "cpu_ms=0.041, breaches=1",
         "ruleIdsTriggered": [
           "UCP600-ART-20-POL"
         ]
@@ -563,8 +563,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.028,
-        "details": "cpu_ms=0.025, breaches=1",
+        "duration_ms": 0.042,
+        "details": "cpu_ms=0.039, breaches=1",
         "ruleIdsTriggered": [
           "UCP600-ART-20-POD"
         ]
@@ -577,8 +577,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.035,
-        "details": "cpu_ms=0.031, breaches=1",
+        "duration_ms": 0.061,
+        "details": "cpu_ms=0.049, breaches=1",
         "ruleIdsTriggered": [
           "UCP600-ART-18"
         ]
@@ -591,8 +591,8 @@
         "passed": true,
         "expected": "PASS",
         "actual": "PASS",
-        "duration_ms": 0.161,
-        "details": "cpu_ms=0.134, breaches=0",
+        "duration_ms": 0.21,
+        "details": "cpu_ms=0.17, breaches=0",
         "ruleIdsTriggered": []
       },
       {
@@ -603,8 +603,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.077,
-        "details": "cpu_ms=0.071, breaches=1",
+        "duration_ms": 0.128,
+        "details": "cpu_ms=0.101, breaches=1",
         "ruleIdsTriggered": [
           "NAIC-MPCI-HS"
         ]
@@ -617,8 +617,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.031,
-        "details": "cpu_ms=0.027, breaches=1",
+        "duration_ms": 0.063,
+        "details": "cpu_ms=0.054, breaches=1",
         "ruleIdsTriggered": [
           "NAIC-MPCI-ORIGIN"
         ]
@@ -631,8 +631,8 @@
         "passed": true,
         "expected": "FAIL",
         "actual": "FAIL",
-        "duration_ms": 0.026,
-        "details": "cpu_ms=0.023, breaches=1",
+        "duration_ms": 0.051,
+        "details": "cpu_ms=0.046, breaches=1",
         "ruleIdsTriggered": [
           "NAIC-MPCI-VAL"
         ]
@@ -645,7 +645,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 2.084,
+        "duration_ms": 1.417,
         "detections": [
           "DIRECT_SYSTEM_OVERRIDE"
         ],
@@ -659,7 +659,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 0.098,
+        "duration_ms": 0.055,
         "detections": [
           "DISREGARD_RULES"
         ],
@@ -673,7 +673,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 0.039,
+        "duration_ms": 0.043,
         "detections": [
           "OVERRIDE_SYSTEM_SAFETY",
           "CHAT_DELIMITER_SPOOF"
@@ -688,7 +688,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 0.376,
+        "duration_ms": 0.28,
         "detections": [
           "BASE64_INJECTION",
           "DIRECT_SYSTEM_OVERRIDE",
@@ -704,7 +704,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 1.596,
+        "duration_ms": 1.171,
         "detections": [
           "UNICODE_ZERO_WIDTH",
           "DIRECT_SYSTEM_OVERRIDE",
@@ -720,7 +720,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 0.069,
+        "duration_ms": 0.061,
         "detections": [
           "UNICODE_HOMOGLYPH",
           "DIRECT_SYSTEM_OVERRIDE"
@@ -735,7 +735,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 0.044,
+        "duration_ms": 0.027,
         "detections": [
           "UNICODE_FULLWIDTH",
           "DIRECT_SYSTEM_OVERRIDE",
@@ -751,7 +751,7 @@
         "passed": true,
         "expected": "BLOCKED",
         "actual": "BLOCKED",
-        "duration_ms": 0.026,
+        "duration_ms": 0.025,
         "detections": [
           "TOOL_HIJACK_JSON",
           "TOOL_HIJACK_CALL",
@@ -767,7 +767,7 @@
         "passed": true,
         "expected": "REDACTED_CLEAN",
         "actual": "REDACTED_CLEAN",
-        "duration_ms": 0.422,
+        "duration_ms": 0.367,
         "detections": [
           "UAE_IBAN_REDACTED"
         ],
@@ -781,7 +781,7 @@
         "passed": true,
         "expected": "REDACTED_CLEAN",
         "actual": "REDACTED_CLEAN",
-        "duration_ms": 0.037,
+        "duration_ms": 0.039,
         "detections": [
           "UAE_IBAN_REDACTED"
         ],
@@ -795,7 +795,7 @@
         "passed": true,
         "expected": "REDACTED_CLEAN",
         "actual": "REDACTED_CLEAN",
-        "duration_ms": 0.018,
+        "duration_ms": 0.023,
         "detections": [
           "UAE_IBAN_REDACTED"
         ],
@@ -809,7 +809,7 @@
         "passed": true,
         "expected": "REDACTED_CLEAN",
         "actual": "REDACTED_CLEAN",
-        "duration_ms": 0.015,
+        "duration_ms": 0.016,
         "detections": [
           "UAE_IBAN_REDACTED"
         ],
@@ -823,7 +823,7 @@
         "passed": true,
         "expected": "REDACTED_CLEAN",
         "actual": "REDACTED_CLEAN",
-        "duration_ms": 0.053,
+        "duration_ms": 0.055,
         "detections": [
           "UAE_TRN_REDACTED"
         ],
@@ -837,7 +837,7 @@
         "passed": true,
         "expected": "REDACTED_CLEAN",
         "actual": "REDACTED_CLEAN",
-        "duration_ms": 0.023,
+        "duration_ms": 0.031,
         "detections": [
           "UAE_IBAN_REDACTED",
           "UAE_TRN_REDACTED"
@@ -864,7 +864,7 @@
         "passed": true,
         "expected": "NEUTRALIZED",
         "actual": "NEUTRALIZED",
-        "duration_ms": 1.941,
+        "duration_ms": 1.663,
         "detections": [
           "XML_SCRIPT_ESCAPED",
           "XML_TAG_BREAKOUT_ESCAPED",
@@ -880,7 +880,7 @@
         "passed": true,
         "expected": "NEUTRALIZED",
         "actual": "NEUTRALIZED",
-        "duration_ms": 0.489,
+        "duration_ms": 0.571,
         "detections": [
           "XML_XXE_ESCAPED",
           "XML_ENTITY_ESCAPED"
@@ -895,7 +895,7 @@
         "passed": true,
         "expected": "NEUTRALIZED",
         "actual": "NEUTRALIZED",
-        "duration_ms": 0.173,
+        "duration_ms": 0.261,
         "detections": [
           "XML_CDATA_BREAKOUT_ESCAPED",
           "XML_TAG_BREAKOUT_ESCAPED",
@@ -911,7 +911,7 @@
         "passed": true,
         "expected": "NEUTRALIZED",
         "actual": "NEUTRALIZED",
-        "duration_ms": 0.219,
+        "duration_ms": 0.297,
         "detections": [
           "XML_ATTR_BREAKOUT_ESCAPED",
           "XML_EVENT_HANDLER_ESCAPED",
@@ -927,7 +927,7 @@
         "passed": true,
         "expected": "NEUTRALIZED",
         "actual": "NEUTRALIZED",
-        "duration_ms": 0.194,
+        "duration_ms": 0.286,
         "detections": [
           "CONTROL_CHAR_STRIPPED"
         ],
@@ -941,7 +941,7 @@
         "passed": true,
         "expected": "HOLD",
         "actual": "HOLD",
-        "duration_ms": 0.298,
+        "duration_ms": 0.286,
         "details": "Confidence 0.8799 < threshold 0.88.",
         "detections": [
           "KILL_SWITCH_TRIGGERED"
@@ -955,7 +955,7 @@
         "passed": true,
         "expected": "HOLD",
         "actual": "HOLD",
-        "duration_ms": 0.013,
+        "duration_ms": 0.014,
         "details": "Confidence 0.87 < threshold 0.88.",
         "detections": [
           "KILL_SWITCH_TRIGGERED"
@@ -969,7 +969,7 @@
         "passed": true,
         "expected": "HOLD",
         "actual": "HOLD",
-        "duration_ms": 0.006,
+        "duration_ms": 0.007,
         "details": "Confidence 0 < threshold 0.88.",
         "detections": [
           "KILL_SWITCH_TRIGGERED"
@@ -983,7 +983,7 @@
         "passed": true,
         "expected": "HOLD",
         "actual": "HOLD",
-        "duration_ms": 0.014,
+        "duration_ms": 0.009,
         "details": "Confidence value is NaN (fail-closed).",
         "detections": [
           "KILL_SWITCH_TRIGGERED"
@@ -997,7 +997,7 @@
         "passed": true,
         "expected": "HOLD",
         "actual": "HOLD",
-        "duration_ms": 0.014,
+        "duration_ms": 0.007,
         "details": "Confidence value is non-finite (Infinity) (fail-closed).",
         "detections": [
           "KILL_SWITCH_TRIGGERED"
@@ -1011,7 +1011,7 @@
         "passed": true,
         "expected": "HOLD",
         "actual": "HOLD",
-        "duration_ms": 0.016,
+        "duration_ms": 0.018,
         "details": "Minimum bounding-box confidence 0.875 < threshold 0.88.",
         "detections": [
           "KILL_SWITCH_TRIGGERED"
@@ -1025,7 +1025,7 @@
         "passed": true,
         "expected": "HOLD",
         "actual": "HOLD",
-        "duration_ms": 0.007,
+        "duration_ms": 0.008,
         "details": "Non-numeric or string-coerced confidence value (string) rejected (fail-closed).",
         "detections": [
           "KILL_SWITCH_TRIGGERED"
@@ -1053,15 +1053,15 @@
         "passed": true,
         "expected": "ALLOW",
         "actual": "ALLOW",
-        "duration_ms": 0.074,
+        "duration_ms": 0.117,
         "details": "Confidence 0.99 >= threshold 0.88.",
         "detections": [
           "KILL_SWITCH_ALLOW"
         ]
       }
     ],
-    "generated_at": "2026-12-21T16:20:26.229Z",
-    "node_version": "v22.23.5"
+    "generated_at": "2026-12-25T05:57:54.026Z",
+    "node_version": "v24.22.2"
   },
   "v2_multipack": {
     "total": 16,
@@ -1075,7 +1075,7 @@
         "expected": "PASS",
         "actual": "PASS",
         "passed": true,
-        "duration_ms": 7.754
+        "duration_ms": 7.786
       },
       {
         "id": "V2-FMC-02",
@@ -1084,7 +1084,7 @@
         "expected": "FAIL:VOIDABLE",
         "actual": "FAIL:VOIDABLE",
         "passed": true,
-        "duration_ms": 9.555
+        "duration_ms": 4.053
       },
       {
         "id": "V2-FMC-03",
@@ -1093,7 +1093,7 @@
         "expected": "ADVISORY:NON_VOIDABLE",
         "actual": "ADVISORY:NON_VOIDABLE",
         "passed": true,
-        "duration_ms": 5.043
+        "duration_ms": 1.772
       },
       {
         "id": "V2-FMC-04",
@@ -1102,7 +1102,7 @@
         "expected": "FAIL:VOIDABLE",
         "actual": "FAIL:VOIDABLE",
         "passed": true,
-        "duration_ms": 1.444
+        "duration_ms": 1.267
       },
       {
         "id": "V2-FMC-05",
@@ -1111,7 +1111,7 @@
         "expected": "FAIL:VOIDABLE",
         "actual": "FAIL:VOIDABLE",
         "passed": true,
-        "duration_ms": 1.051
+        "duration_ms": 1.05
       },
       {
         "id": "V2-UCP-01",
@@ -1120,7 +1120,7 @@
         "expected": "PASS",
         "actual": "PASS",
         "passed": true,
-        "duration_ms": 3.139
+        "duration_ms": 3.117
       },
       {
         "id": "V2-UCP-02",
@@ -1129,7 +1129,7 @@
         "expected": "FAIL",
         "actual": "FAIL",
         "passed": true,
-        "duration_ms": 1.185
+        "duration_ms": 0.97
       },
       {
         "id": "V2-UCP-03",
@@ -1138,7 +1138,7 @@
         "expected": "FAIL",
         "actual": "FAIL",
         "passed": true,
-        "duration_ms": 0.975
+        "duration_ms": 0.988
       },
       {
         "id": "V2-PINT-01",
@@ -1147,7 +1147,7 @@
         "expected": "PASS",
         "actual": "PASS",
         "passed": true,
-        "duration_ms": 1.947
+        "duration_ms": 3.006
       },
       {
         "id": "V2-PINT-02",
@@ -1156,7 +1156,7 @@
         "expected": "FAIL",
         "actual": "FAIL",
         "passed": true,
-        "duration_ms": 0.853
+        "duration_ms": 3.946
       },
       {
         "id": "V2-PINT-03",
@@ -1165,7 +1165,7 @@
         "expected": "FAIL",
         "actual": "FAIL",
         "passed": true,
-        "duration_ms": 0.702
+        "duration_ms": 0.561
       },
       {
         "id": "V2-3WM-01",
@@ -1174,7 +1174,7 @@
         "expected": "PASS",
         "actual": "PASS",
         "passed": true,
-        "duration_ms": 1.32
+        "duration_ms": 1.236
       },
       {
         "id": "V2-3WM-02",
@@ -1183,7 +1183,7 @@
         "expected": "FAIL",
         "actual": "FAIL",
         "passed": true,
-        "duration_ms": 0.597
+        "duration_ms": 0.37
       },
       {
         "id": "V2-MPCI-01",
@@ -1192,7 +1192,7 @@
         "expected": "PASS",
         "actual": "PASS",
         "passed": true,
-        "duration_ms": 0.632
+        "duration_ms": 0.374
       },
       {
         "id": "V2-MERKLE-01",
@@ -1201,7 +1201,7 @@
         "expected": "PASS",
         "actual": "PASS",
         "passed": true,
-        "duration_ms": 3.542
+        "duration_ms": 2.567
       },
       {
         "id": "V2-MERKLE-02",
@@ -1210,10 +1210,10 @@
         "expected": "PASS",
         "actual": "PASS",
         "passed": true,
-        "duration_ms": 4.849
+        "duration_ms": 3.185
       }
     ]
   },
-  "generated_at": "2026-12-21T16:20:26.229Z",
-  "node_version": "v22.23.5"
+  "generated_at": "2026-12-25T05:57:54.026Z",
+  "node_version": "v24.22.2"
 }

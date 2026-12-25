@@ -18,12 +18,24 @@ import {
 } from '../../../../packages/core/src/eventSourcing';
 import { routeCorridorPacks, type CorridorMetadata } from '../../../../packages/core/src/corridorRouter';
 import { jcsSha256Hex } from '../../../../packages/core/src/jcs';
+import {
+  addEvidenceDocument,
+  buildEvidenceClaim,
+  createEvidenceGraph,
+  normalizeEvidenceAmount,
+  normalizeEvidenceIdentifier,
+  reconcileEvidenceGraph,
+  type EvidenceDocumentRole,
+  type EvidenceFieldSemantics,
+  type EvidenceGraph,
+} from '../../../../packages/core/src/evidenceGraph';
 import type { MerkleCheckpoint, InclusionProof } from '../../../../packages/core/src/transparencyLog';
 import {
   fetchAgentTaskRecord,
   persistAgentTaskRecord,
   type LedgerEnv,
 } from '../ledger';
+import { authenticateRequest, TenantApiKeyStore } from '../auth';
 import {
   CONFIDENCE_KILL_SWITCH_THRESHOLD,
   LoopDetector,
@@ -55,6 +67,7 @@ export type AgentEventType =
   | 'agent.guardrail'
   | 'agent.self_correction'
   | 'agent.input_required'
+  | 'agent.evidence_reconciled'
   | 'agent.complete';
 
 export interface AgentSseEvent {
@@ -82,6 +95,7 @@ export type AgentTaskStatus =
 
 export interface AgentRunInput {
   taskId?: string;
+  idempotencyKey?: string;
   tenantId?: string;
   tenant_id?: string;
   packId?: 'fmc541' | 'ucp600' | 'pint-ae' | 'three-way-match' | 'auto';
@@ -135,6 +149,7 @@ export interface AgentRunOptions {
   maxSteps?: number;
   maxWallClockMs?: number;
   signingPrivateKeyJwk?: JsonWebKey;
+  allowExistingTask?: boolean;
 }
 
 export interface AgentTraceStep {
@@ -170,6 +185,7 @@ export interface AgentTaskRecord {
   certificateHtml: string | null;
   inputRequired: Record<string, unknown> | null;
   humanApproval: Record<string, unknown> | null;
+  evidenceGraph: EvidenceGraph;
   eventChain: RunEvent[];
   eventChainValid: boolean;
   trace: AgentTraceStep[];
@@ -215,6 +231,214 @@ function resolveTenant(input: AgentRunInput): string | null {
   return null;
 }
 
+interface AgentEvidenceSource {
+  sourcePath: string;
+  role: EvidenceDocumentRole;
+  content: Record<string, unknown>;
+}
+
+const MAX_EVIDENCE_DOCUMENTS = 12;
+const MAX_EVIDENCE_CLAIMS_PER_DOCUMENT = 128;
+
+function collectAgentEvidenceSources(
+  input: AgentRunInput,
+  packId: AgentTaskRecord['packId']
+): AgentEvidenceSource[] {
+  const sources: AgentEvidenceSource[] = [];
+  const add = (sourcePath: string, role: EvidenceDocumentRole, value: unknown) => {
+    if (isRecord(value) && sources.length < MAX_EVIDENCE_DOCUMENTS) {
+      sources.push({ sourcePath, role, content: value });
+    }
+  };
+  const addBundle = (
+    sourcePath: string,
+    value: Record<string, unknown>,
+    fallbackRole: EvidenceDocumentRole
+  ) => {
+    const nestedRoles: Array<[string, EvidenceDocumentRole]> = [
+      ['commercial_invoice', 'invoice'],
+      ['invoice', 'invoice'],
+      ['bill_of_lading', 'bill_of_lading'],
+      ['packing_list', 'packing_list'],
+      ['letter_of_credit', 'letter_of_credit'],
+      ['mt700', 'letter_of_credit'],
+      ['insurance', 'insurance'],
+      ['certificate_of_origin', 'origin'],
+      ['air_waybill', 'awb'],
+    ];
+    let foundNested = false;
+    for (const [key, role] of nestedRoles) {
+      const nested = value[key];
+      if (isRecord(nested)) {
+        add(`${sourcePath}.${key}`, role, nested);
+        foundNested = true;
+      }
+    }
+    if (!foundNested) add(sourcePath, fallbackRole, value);
+  };
+
+  add('document', packId === 'ucp600' ? 'letter_of_credit' : 'invoice', input.document);
+  add('invoice', 'invoice', input.invoice);
+  if (input.packet) addBundle('packet', input.packet, packId === 'ucp600' ? 'letter_of_credit' : 'other');
+  if (input.payload) {
+    const fallbackRole: EvidenceDocumentRole =
+      packId === 'ucp600' ? 'letter_of_credit' : packId === 'fmc541' || packId === 'pint-ae' ? 'invoice' : 'other';
+    addBundle('payload', input.payload, fallbackRole);
+  }
+  return sources;
+}
+
+function leafEntries(
+  value: unknown,
+  prefix = '',
+  depth = 0,
+  result: Array<{ path: string; value: unknown }> = []
+): Array<{ path: string; value: unknown }> {
+  if (result.length >= MAX_EVIDENCE_CLAIMS_PER_DOCUMENT || depth > 6) return result;
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    if (prefix) result.push({ path: prefix, value });
+    return result;
+  }
+  if (Array.isArray(value)) {
+    value.slice(0, 32).forEach((item, index) => leafEntries(item, `${prefix}[${index}]`, depth + 1, result));
+    return result;
+  }
+  if (isRecord(value)) {
+    for (const [key, nested] of Object.entries(value)) {
+      leafEntries(nested, prefix ? `${prefix}.${key}` : key, depth + 1, result);
+      if (result.length >= MAX_EVIDENCE_CLAIMS_PER_DOCUMENT) break;
+    }
+  }
+  return result;
+}
+
+function evidenceSemantics(
+  fieldPath: string,
+  role: EvidenceDocumentRole,
+  value: unknown,
+  content: Record<string, unknown>
+): { semantics?: EvidenceFieldSemantics; normalizedValue: unknown } {
+  const token = (fieldPath.split('.').pop() ?? '').replace(/\[\d+\]$/, '');
+  const field = token.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
+  const currencyValue = content.currency ?? content.currency_code ?? content.currencyCode;
+  const currency =
+    typeof currencyValue === 'string' && /^[A-Za-z]{3}$/.test(currencyValue.trim())
+      ? currencyValue.trim().toUpperCase()
+      : null;
+
+  const amountKeys: Record<string, string> = {
+    amount_due: 'invoice.amount_due',
+    gross_amount: 'invoice.gross_amount',
+    gross_total: 'invoice.gross_total',
+    subtotal: 'invoice.subtotal',
+    tax_amount: 'invoice.tax_amount',
+    tax_total: 'invoice.tax_total',
+    total_amount: 'invoice.total_amount',
+    total_due: 'invoice.total_due',
+    total_including_tax: 'invoice.total_including_tax',
+    vat_amount: 'invoice.vat_amount',
+    freight_charge: 'transport.freight_charge',
+  };
+  const amountKey = amountKeys[field];
+  if (
+    amountKey &&
+    ((amountKey.startsWith('invoice.') && role === 'invoice') ||
+      (amountKey === 'transport.freight_charge' && role === 'bill_of_lading'))
+  ) {
+    const amount = normalizeEvidenceAmount(value);
+    return {
+      semantics: {
+        kind: 'amount',
+        key: amountKey,
+        currency,
+        unit: 'currency',
+        comparableRoles: [role],
+      },
+      normalizedValue: amount ?? value,
+    };
+  }
+
+  const dateFields: Record<string, { key: string; event: string; role: EvidenceDocumentRole }> = {
+    issue_date: { key: 'invoice.issue_date', event: 'invoice_issue', role: 'invoice' },
+    due_date: { key: 'invoice.due_date', event: 'invoice_due', role: 'invoice' },
+    departure_date: { key: 'shipment.departure_date', event: 'shipment_departure', role: 'bill_of_lading' },
+    shipment_date: { key: 'shipment.departure_date', event: 'shipment_departure', role: 'bill_of_lading' },
+    expiry_date: { key: 'credit.expiry_date', event: 'credit_expiry', role: 'letter_of_credit' },
+  };
+  const date = dateFields[field];
+  if (date && date.role === role) {
+    return {
+      semantics: {
+        kind: 'date',
+        key: date.key,
+        event: date.event,
+        comparableRoles: [role],
+      },
+      normalizedValue: value,
+    };
+  }
+
+  const identityFields: Record<string, { key: string; roles: EvidenceDocumentRole[] }> = {
+    invoice_number: {
+      key: 'invoice.number',
+      roles: ['invoice', 'bill_of_lading', 'packing_list', 'letter_of_credit'],
+    },
+    container_number: { key: 'shipment.container_number', roles: ['bill_of_lading', 'packing_list', 'awb'] },
+    container_id: { key: 'shipment.container_number', roles: ['bill_of_lading', 'packing_list', 'awb'] },
+  };
+  const identity = identityFields[field];
+  if (identity && identity.roles.includes(role)) {
+    return {
+      semantics: { kind: 'identity', key: identity.key, comparableRoles: identity.roles },
+      normalizedValue: normalizeEvidenceIdentifier(value) || value,
+    };
+  }
+  return { normalizedValue: value };
+}
+
+async function buildAgentEvidenceGraph(
+  input: AgentRunInput,
+  taskId: string,
+  tenantId: string | null,
+  packId: AgentTaskRecord['packId'],
+  createdAt: string
+): Promise<EvidenceGraph> {
+  let graph = createEvidenceGraph({
+    transactionId: taskId,
+    caseId: taskId,
+    tenantId,
+    updatedAt: createdAt,
+  });
+  for (const source of collectAgentEvidenceSources(input, packId)) {
+    const sourceHash = await jcsSha256Hex(source.content);
+    const documentId = `${taskId}:${source.sourcePath}`;
+    const claims = await Promise.all(
+      leafEntries(source.content).map(async ({ path, value }) => {
+        const interpreted = evidenceSemantics(path, source.role, value, source.content);
+        return buildEvidenceClaim({
+          fieldPath: path,
+          originalValue: value,
+          normalizedValue: interpreted.normalizedValue,
+          sourceDocumentId: documentId,
+          sourceHash,
+          verificationStatus: 'UNVERIFIED',
+          processingProvenance: [`agent-intake:${source.sourcePath}`, 'jcs-source-hash'],
+          ...(interpreted.semantics ? { semantics: interpreted.semantics } : {}),
+        });
+      })
+    );
+    graph = addEvidenceDocument(graph, {
+      documentId,
+      role: source.role,
+      documentHash: sourceHash,
+      version: 1,
+      claims,
+      receivedAt: createdAt,
+    });
+  }
+  return { ...graph, findings: reconcileEvidenceGraph(graph).findings };
+}
+
 /**
  * Retrieves a persisted agent task handle with strict tenant isolation.
  */
@@ -228,13 +452,13 @@ export function getAgentTask(taskId: string, tenantId?: string): AgentTaskRecord
   return task;
 }
 
-async function persistTaskToLedger(record: AgentTaskRecord, env: AgentEnv | undefined): Promise<void> {
+async function persistTaskToLedger(record: AgentTaskRecord, env: AgentEnv | undefined) {
   const escalationReason =
     record.inputRequired && typeof record.inputRequired.reason === 'string'
       ? record.inputRequired.reason
-      : record.guardrailEvents[0]?.reason ?? null;
+      : record.guardrailEvents[0]?.message ?? null;
 
-  await persistAgentTaskRecord(env, {
+  return persistAgentTaskRecord(env, {
     taskId: record.taskId,
     tenantId: record.tenantId,
     status: record.status,
@@ -254,7 +478,7 @@ async function persistTaskToLedger(record: AgentTaskRecord, env: AgentEnv | unde
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     steps: record.trace.map((s) => {
-      const g = record.guardrailEvents.find((ev) => ev.step === s.step);
+      const g = record.guardrailEvents.find((ev) => ev.details?.step === s.step);
       return {
         step: s.step,
         tool: s.tool,
@@ -262,7 +486,7 @@ async function persistTaskToLedger(record: AgentTaskRecord, env: AgentEnv | unde
         durationMs: s.durationMs,
         summary: s.summary,
         guardrailTriggered: Boolean(g),
-        guardrailReason: g?.reason ?? null,
+        guardrailReason: g?.message ?? null,
       };
     }),
   });
@@ -274,10 +498,14 @@ async function persistTaskToLedger(record: AgentTaskRecord, env: AgentEnv | unde
 export async function getAgentTaskAsync(
   taskId: string,
   env: AgentEnv | undefined,
-  tenantId?: string
+  tenantId?: string,
+  options: { refresh?: boolean } = {}
 ): Promise<AgentTaskRecord | null> {
-  const cached = getAgentTask(taskId, tenantId);
-  if (cached) return cached;
+  const refresh = options.refresh === true;
+  if (!refresh) {
+    const cached = getAgentTask(taskId, tenantId);
+    if (cached) return cached;
+  }
 
   // If tenantId was passed in invalid format, reject immediately without querying DB.
   if (tenantId !== undefined && tenantId.trim().length > 0 && !isValidTenantUuid(tenantId)) {
@@ -285,18 +513,24 @@ export async function getAgentTaskAsync(
   }
 
   // Only hit DB when L1 didn't have the task at all (avoid leaking cross-tenant cached tasks).
-  if (taskStore.has(taskId)) {
+  if (!refresh && taskStore.has(taskId)) {
     return null;
   }
 
-  const fetched = await fetchAgentTaskRecord(env, taskId);
+  const fetched = await fetchAgentTaskRecord(env, taskId, tenantId);
   if (!fetched) return null;
 
+  if (!isRecord(fetched.resultJson) || typeof fetched.resultJson.taskId !== 'string') return null;
   const candidate = fetched.resultJson as unknown as AgentTaskRecord;
-  if (!candidate || typeof candidate.taskId !== 'string') return null;
 
   const resolvedTenant = candidate.tenantId ?? fetched.tenantId ?? null;
   candidate.tenantId = resolvedTenant;
+  candidate.evidenceGraph ??= createEvidenceGraph({
+    transactionId: candidate.taskId,
+    caseId: candidate.taskId,
+    tenantId: resolvedTenant,
+    updatedAt: candidate.updatedAt,
+  });
 
   if (tenantId !== undefined && tenantId.trim().length > 0) {
     if (resolvedTenant !== tenantId.trim().toLowerCase()) {
@@ -328,14 +562,16 @@ export function listAgentTasksForTenant(tenantId: string): AgentTaskRecord[] {
  */
 export function cancelAgentTask(
   taskId: string,
-  tenantId?: string
-): { ok: boolean; task?: AgentTaskRecord; reason?: 'not_found' | 'forbidden' | 'already_canceled' } {
+  tenantId: string
+): {
+  ok: boolean;
+  task?: AgentTaskRecord;
+  reason?: 'not_found' | 'forbidden' | 'already_canceled';
+} {
   const task = taskStore.get(taskId);
   if (!task) return { ok: false, reason: 'not_found' };
-  if (tenantId !== undefined && tenantId.trim().length > 0) {
-    if (!isValidTenantUuid(tenantId) || task.tenantId !== tenantId.trim().toLowerCase()) {
-      return { ok: false, reason: 'forbidden' };
-    }
+  if (!isValidTenantUuid(tenantId) || task.tenantId !== tenantId.trim().toLowerCase()) {
+    return { ok: false, reason: 'forbidden' };
   }
   if (task.status === 'CANCELED') {
     return { ok: false, task, reason: 'already_canceled' };
@@ -343,6 +579,38 @@ export function cancelAgentTask(
   task.status = 'CANCELED';
   task.updatedAt = new Date().toISOString();
   return { ok: true, task };
+}
+
+export async function cancelAgentTaskAsync(
+  taskId: string,
+  tenantId: string,
+  env?: AgentEnv
+): Promise<{
+  ok: boolean;
+  task?: AgentTaskRecord;
+  reason?: 'not_found' | 'forbidden' | 'already_canceled' | 'persistence_failed';
+}> {
+  if (!isValidTenantUuid(tenantId)) return { ok: false, reason: 'forbidden' };
+  const normalizedTenant = tenantId.trim().toLowerCase();
+  const hydrated = await getAgentTaskAsync(taskId, env, normalizedTenant, { refresh: true });
+  const task = hydrated ?? getAgentTask(taskId, normalizedTenant);
+  if (!task) return { ok: false, reason: 'not_found' };
+  if (task.tenantId !== normalizedTenant) return { ok: false, reason: 'forbidden' };
+
+  const previousStatus = task.status;
+  const previousUpdatedAt = task.updatedAt;
+  const result = cancelAgentTask(taskId, normalizedTenant);
+  if (result.ok && result.task) {
+    const persistence = await persistTaskToLedger(result.task, env);
+    const ledgerConfigured = Boolean(env?.SUPABASE_URL?.trim() && env?.SUPABASE_SERVICE_ROLE_KEY?.trim());
+    if (ledgerConfigured && !persistence.persisted) {
+      task.status = previousStatus;
+      task.updatedAt = previousUpdatedAt;
+      storeTask(task);
+      return { ok: false, reason: 'persistence_failed' };
+    }
+  }
+  return result;
 }
 
 function detectPackId(input: AgentRunInput): 'fmc541' | 'ucp600' | 'pint-ae' | 'three-way-match' {
@@ -669,7 +937,12 @@ export async function runAgentTask(
   const createdAt = new Date(startedAt).toISOString();
   const taskId = input.taskId?.trim() || crypto.randomUUID();
   const tenantId = resolveTenant(input);
+  if (opts.allowExistingTask !== false) {
+    const existing = getAgentTask(taskId, tenantId ?? undefined);
+    if (existing) return existing;
+  }
   const packId = detectPackId(input);
+  const evidenceGraph = await buildAgentEvidenceGraph(input, taskId, tenantId, packId, createdAt);
   const maxSteps = Math.max(1, Math.min(opts.maxSteps ?? MAX_AGENT_STEPS, MAX_AGENT_STEPS));
   const maxWallClockMs = Math.max(500, Math.min(opts.maxWallClockMs ?? MAX_AGENT_WALL_CLOCK_MS, MAX_AGENT_WALL_CLOCK_MS));
   const deadlineMs = startedAt + maxWallClockMs;
@@ -691,6 +964,23 @@ export async function runAgentTask(
     packId,
     tenant_scoped: tenantId !== null,
   }, createdAt);
+  eventChain = await appendRunEvent(eventChain, 'EVIDENCE_GRAPH_BUILT', {
+    document_count: evidenceGraph.documents.length,
+    claim_count: evidenceGraph.documents.reduce((total, document) => total + document.claims.length, 0),
+    reconciliation_count: evidenceGraph.findings.length,
+    statutory_verdict_unchanged: true,
+  });
+  opts.onEvent?.({
+    type: 'agent.evidence_reconciled',
+    taskId,
+    step: 0,
+    timestamp: new Date().toISOString(),
+    data: {
+      documentCount: evidenceGraph.documents.length,
+      findingCount: evidenceGraph.findings.length,
+      statutoryConclusion: false,
+    },
+  });
 
   const trace: AgentTraceStep[] = [];
   const guardrailEvents: GuardrailViolation[] = [];
@@ -734,6 +1024,7 @@ export async function runAgentTask(
         message: `Wall-clock budget (${maxWallClockMs}ms) reached; halting bounded agent loop.`,
         enforcedAction: 'finalize_bounded',
         timestamp: new Date().toISOString(),
+        details: { step },
       };
       guardrailEvents.push(violation);
       emit('agent.guardrail', step, { violation });
@@ -798,8 +1089,12 @@ export async function runAgentTask(
         }
       );
       if (protectedRes.tampered) {
-        guardrailEvents.push(...protectedRes.violations);
-        for (const v of protectedRes.violations) {
+        const violations = protectedRes.violations.map((violation) => ({
+          ...violation,
+          details: { ...violation.details, step },
+        }));
+        guardrailEvents.push(...violations);
+        for (const v of violations) {
           emit('agent.guardrail', step, { violation: v });
         }
       }
@@ -816,8 +1111,9 @@ export async function runAgentTask(
       );
       if (!confCheck.allowed && confCheck.forcedTool) {
         if (confCheck.violation) {
-          guardrailEvents.push(confCheck.violation);
-          emit('agent.guardrail', step, { violation: confCheck.violation });
+          const violation = { ...confCheck.violation, details: { ...confCheck.violation.details, step } };
+          guardrailEvents.push(violation);
+          emit('agent.guardrail', step, { violation });
         }
         proposal = {
           action: 'call_tool',
@@ -850,6 +1146,7 @@ export async function runAgentTask(
         message: `Rejected disallowed tool call "${toolName}".`,
         enforcedAction: 'skip_invalid_tool',
         timestamp: new Date().toISOString(),
+        details: { step },
       };
       guardrailEvents.push(violation);
       emit('agent.guardrail', step, { violation });
@@ -862,8 +1159,9 @@ export async function runAgentTask(
     const loopCheck = await loopDetector.checkAndRecord(toolName, toolArgs);
     if (loopCheck.loopDetected) {
       if (loopCheck.violation) {
-        guardrailEvents.push(loopCheck.violation);
-        emit('agent.guardrail', step, { violation: loopCheck.violation });
+        const violation = { ...loopCheck.violation, details: { ...loopCheck.violation.details, step } };
+        guardrailEvents.push(violation);
+        emit('agent.guardrail', step, { violation });
       }
       break;
     }
@@ -1037,6 +1335,7 @@ export async function runAgentTask(
     certificateHtml,
     inputRequired,
     humanApproval,
+    evidenceGraph,
     eventChain,
     eventChainValid: chainCheck.valid,
     trace,
@@ -1121,12 +1420,12 @@ export async function resumeAgentTask(
   env: AgentEnv = {},
   opts: AgentRunOptions = {}
 ): Promise<{ ok: true; task: AgentTaskRecord } | { ok: false; status: 404 | 403; error: string }> {
+  const incomingTenant = patch.tenantId ?? patch.tenant_id;
   const existing = await getAgentTaskAsync(taskId, env);
   if (!existing) {
     return { ok: false, status: 404, error: `Agent task "${taskId}" not found.` };
   }
 
-  const incomingTenant = patch.tenantId ?? patch.tenant_id;
   if (existing.tenantId) {
     if (!isValidTenantUuid(incomingTenant) || incomingTenant.trim().toLowerCase() !== existing.tenantId) {
       return { ok: false, status: 403, error: 'Cross-tenant resume rejected.' };
@@ -1152,7 +1451,7 @@ export async function resumeAgentTask(
       : existing.originalInput.payload,
   };
 
-  const resumed = await runAgentTask(merged, env, opts);
+  const resumed = await runAgentTask(merged, env, { ...opts, allowExistingTask: false });
   resumed.resumeCount = existing.resumeCount + 1;
   storeTask(resumed);
   await persistTaskToLedger(resumed, env);
@@ -1162,10 +1461,15 @@ export async function resumeAgentTask(
 
 const SAFE_AGENT_TASK_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 
+export interface AgentRouterOptions {
+  apiKeyStore?: TenantApiKeyStore;
+}
+
 /**
  * Hono sub-router mounting `/v1/agent/run`, `/v1/agent/runs/:id/resume`, and `/v1/agent/runs/:id`.
  */
-export function createAgentRouter() {
+export function createAgentRouter(options: AgentRouterOptions = {}) {
+  const apiKeyStore = options.apiKeyStore ?? new TenantApiKeyStore();
   const router = new Hono<{ Bindings: AgentEnv }>();
 
   router.post('/v1/agent/run', async (c) => {
@@ -1178,6 +1482,25 @@ export function createAgentRouter() {
       body = parsed as AgentRunInput & { stream?: boolean };
     } catch {
       return c.json({ ok: false, error: 'Invalid JSON request body.' }, 400);
+    }
+
+    const idempotencyKey =
+      body.idempotencyKey?.trim() ||
+      c.req.header('Idempotency-Key')?.trim() ||
+      c.req.header('X-Idempotency-Key')?.trim();
+    if (idempotencyKey) {
+      if (idempotencyKey.length > 128) {
+        return c.json({ ok: false, error: 'Idempotency-Key exceeds 128 characters.' }, 400);
+      }
+      body.idempotencyKey = idempotencyKey;
+      if (!body.taskId) {
+        const tenantId = body.tenantId ?? body.tenant_id ?? 'unscoped';
+        body.taskId = await jcsSha256Hex({
+          schema: 'sentinel-agent-idempotency/v1',
+          tenantId,
+          idempotencyKey,
+        });
+      }
     }
 
     const wantsStream =
@@ -1221,6 +1544,45 @@ export function createAgentRouter() {
     const res = await resumeAgentTask(id, body, c.env);
     if (!res.ok) {
       return c.json({ ok: false, error: res.error }, res.status);
+    }
+    return c.json({ ok: true, ...res.task }, 200);
+  });
+
+  router.post('/v1/agent/runs/:id/cancel', async (c) => {
+    const id = c.req.param('id').trim();
+    if (!SAFE_AGENT_TASK_ID_RE.test(id)) {
+      return c.json({ ok: false, error: 'Invalid agent task ID format.' }, 404);
+    }
+    const auth = await authenticateRequest(c.req.raw.headers, apiKeyStore, {
+      env: c.env,
+      requiredScope: 'agent:run',
+    });
+    if (!auth.ok) {
+      return c.json({ ok: false, error: auth.error, code: auth.code }, auth.status);
+    }
+
+    const tenantHint =
+      c.req.query('tenantId') ??
+      c.req.query('tenant_id') ??
+      c.req.header('X-Tenant-Id');
+    if (
+      tenantHint?.trim() &&
+      (!isValidTenantUuid(tenantHint) || tenantHint.trim().toLowerCase() !== auth.principal.tenantId)
+    ) {
+      return c.json({ ok: false, error: 'Caller tenant hint does not match the authenticated tenant.' }, 403);
+    }
+
+    const res = await cancelAgentTaskAsync(id, auth.principal.tenantId, c.env);
+    if (!res.ok) {
+      const status =
+        res.reason === 'persistence_failed'
+          ? 503
+          : res.reason === 'forbidden'
+            ? 403
+            : res.reason === 'already_canceled'
+              ? 409
+              : 404;
+      return c.json({ ok: false, reason: res.reason }, status);
     }
     return c.json({ ok: true, ...res.task }, 200);
   });
