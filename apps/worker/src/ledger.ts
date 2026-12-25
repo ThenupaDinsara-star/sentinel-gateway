@@ -1195,14 +1195,18 @@ export async function persistAgentTaskRecord(
 
 export async function fetchAgentTaskRecord(
   env: LedgerEnv | undefined,
-  taskId: string
+  taskId: string,
+  tenantId?: string
 ): Promise<{ tenantId: string | null; resultJson: Record<string, unknown> } | null> {
   const bound = getBoundEnv(env);
   const trimmed = typeof taskId === 'string' ? taskId.trim() : '';
   if (!bound || !trimmed || !SAFE_ID_PATTERN.test(trimmed)) return null;
+  const normalizedTenantId = tenantId?.trim().toLowerCase();
+  if (normalizedTenantId && !UUID_PATTERN.test(normalizedTenantId)) return null;
 
   const params = new URLSearchParams();
   params.set('trace_handle', `eq.${trimmed}`);
+  if (normalizedTenantId) params.set('tenant_id', `eq.${normalizedTenantId}`);
   params.set('select', 'tenant_id,result_json,updated_at');
   params.set('order', 'updated_at.desc');
   params.set('limit', '1');
