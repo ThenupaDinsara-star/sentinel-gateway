@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_API_SCOPES,
+  API_KEY_PREFIX_LIVE,
   TenantApiKeyStore,
   authenticateRequest,
   constantTimeEqual,
@@ -224,30 +225,42 @@ describe('auth.ts', () => {
   });
 
   it('rejects revoked, expired, tampered, and non-UUID tenant records', async () => {
+    const testNowMs = 1_700_000_000_000;
     const gen = await generateTenantApiKey({
       tenantId: TENANT_A,
       env: 'live',
       scopes: ['scan'],
-      expiresAt: new Date(1_700_000_000_000).toISOString(),
+      expiresAt: new Date(testNowMs).toISOString(),
     });
 
-    const expired = await verifyApiKeyRecord(gen.plaintextKey, gen.record, 1_700_000_001_000);
+    const expired = await verifyApiKeyRecord(gen.plaintextKey, gen.record, testNowMs + 1_000);
     expect(expired).toMatchObject({ ok: false, status: 401, code: 'KEY_EXPIRED' });
 
     const revoked = await verifyApiKeyRecord(
       gen.plaintextKey,
-      { ...gen.record, expires_at: null, revoked_at: '2026-12-20T00:00:00.000Z' },
-      1_700_000_000_000
+      { ...gen.record, expires_at: null, revoked_at: new Date(testNowMs).toISOString() },
+      testNowMs
     );
     expect(revoked).toMatchObject({ ok: false, status: 401, code: 'KEY_REVOKED' });
 
-    const badTenant = await verifyApiKeyRecord(gen.plaintextKey, {
-      ...gen.record,
-      tenant_id: 'not-a-uuid',
-    });
+    const badTenant = await verifyApiKeyRecord(
+      gen.plaintextKey,
+      {
+        ...gen.record,
+        tenant_id: 'not-a-uuid',
+      },
+      testNowMs
+    );
     expect(badTenant).toMatchObject({ ok: false, status: 401, code: 'INVALID_TENANT_ID' });
 
-    const wrongKey = await verifyApiKeyRecord(`${gen.plaintextKey.slice(0, -1)}Z`, gen.record);
+    const secretPart = gen.plaintextKey.slice(API_KEY_PREFIX_LIVE.length);
+    const replacement = secretPart[0] === 'A' ? 'B' : 'A';
+    const tamperedKey = `${API_KEY_PREFIX_LIVE}${replacement}${secretPart.slice(1)}`;
+    const wrongKey = await verifyApiKeyRecord(
+      tamperedKey,
+      { ...gen.record, expires_at: null },
+      testNowMs
+    );
     expect(wrongKey).toMatchObject({ ok: false, status: 401, code: 'KEY_NOT_FOUND' });
   });
 
