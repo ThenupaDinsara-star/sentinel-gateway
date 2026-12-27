@@ -806,7 +806,7 @@ export function AgentMissionControl({
       {/* 4. Focused Segmented View Tabs (ONLY 1 view visible at a time!) */}
       <div className="space-y-4">
         <div
-          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-surface border border-border"
+          className="print:hidden inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-surface border border-border"
           role="tablist"
           aria-label="Audit views"
         >
@@ -850,9 +850,9 @@ export function AgentMissionControl({
                   <div className="py-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5">
                     <dt className="text-[13px] text-fg-dim shrink-0">{dict.docPartyPair}</dt>
                     <dd className="text-fg sm:text-end break-words">
-                      <span className="font-medium">{docIssuer}</span>
-                      <span className="text-fg-dim mx-1.5">→</span>
-                      <span>{docBilled}</span>
+                      <Ltr className="font-medium">{docIssuer}</Ltr>
+                      <span className="text-fg-dim mx-1.5" aria-hidden="true">→</span>
+                      <Ltr>{docBilled}</Ltr>
                     </dd>
                   </div>
 

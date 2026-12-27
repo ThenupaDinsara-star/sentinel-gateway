@@ -587,6 +587,7 @@ async function commitAndStoreRun(params: {
   accessMode: 'teaser' | 'sandbox-open' | 'paid-verified';
   unlockToken?: string;
   counterVerifyThresholdUsd?: number;
+  caseSource?: CaseSource;
 }): Promise<StoredRun> {
   const {
     env,
@@ -793,6 +794,7 @@ async function commitAndStoreRun(params: {
       merkleRoot: checkpoint.rootHash,
       leafPayload,
       storedRun: stored,
+      caseSource: params.caseSource,
       createdAt,
     }),
     persistRunEvents(env, {
@@ -2850,6 +2852,13 @@ export function createClearingRouter(
       return c.json({ ok: false, error: reconciled.error }, reconciled.status);
     }
 
+    const caseSource: CaseSource =
+      body.source === 'qa_smoke' || body.case_source === 'qa_smoke'
+        ? 'qa_smoke'
+        : body.source === 'sample' || body.case_source === 'sample'
+          ? 'sample'
+          : 'live';
+
     const run = await commitAndStoreRun({
       env: c.env,
       packId: pack.id,
@@ -2859,6 +2868,7 @@ export function createClearingRouter(
       asOfDate,
       requestedMode: 'full',
       accessMode: 'sandbox-open',
+      caseSource,
     });
 
     const primary = reconciled.primary_payload;
@@ -2893,12 +2903,6 @@ export function createClearingRouter(
       typeof body.corridor === 'string' && body.corridor.trim()
         ? body.corridor.trim().slice(0, 64)
         : pack.id;
-    const caseSource: CaseSource =
-      body.source === 'qa_smoke' || body.case_source === 'qa_smoke'
-        ? 'qa_smoke'
-        : body.source === 'sample' || body.case_source === 'sample'
-          ? 'sample'
-          : 'live';
 
     const savedCase = await saveCase(c.env, {
       caseId: run.id,
@@ -2913,7 +2917,7 @@ export function createClearingRouter(
         reconciled.discrepancies.filter((d) => d.severity === 'HIGH').length === 0
           ? 'PASS'
           : 'FAIL',
-      source: 'workflow',
+      source: 'validate',
       caseSource,
       workflowStatus: 'audited',
       verdict: run.verdict,
@@ -3096,7 +3100,7 @@ export function createClearingRouter(
       packId,
       corridor: typeof body.corridor === 'string' ? body.corridor.trim() : packId,
       status: dbStatus,
-      source: 'workflow',
+      source: 'validate',
       caseSource,
       workflowStatus: (typeof body.workflow_status === 'string' ? body.workflow_status : 'audited') as CaseWorkflowStatus,
       verdict,
@@ -3171,7 +3175,7 @@ export function createClearingRouter(
       return c.json({ ok: false, error: tenantCheck.error }, 400);
     }
     const res = await transitionCaseStatus(c.env, id, {
-      status: String(body.status ?? ''),
+      status: String(body.status ?? body.workflow_status ?? ''),
       tenantId: tenantCheck.tenantId,
       recoveredAmount:
         typeof body.recovered_amount === 'number'
@@ -3471,7 +3475,7 @@ export function createClearingRouter(
       packId: pack.id,
       corridor: pack.id,
       status: run.verdict === 'PASS' ? 'PASS' : 'FAIL',
-      source: 'workflow',
+      source: 'validate',
       caseSource: 'live',
       workflowStatus: 'audited',
       verdict: run.verdict,

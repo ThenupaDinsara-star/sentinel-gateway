@@ -439,6 +439,22 @@ export function extractSixTuples(
       if (!checked.ok) return checked;
       boxes.push(checked.tuple);
     }
+  } else if ((body as Record<string, unknown>).extracted_tuples !== undefined) {
+    const rawTuples = (body as Record<string, unknown>).extracted_tuples;
+    if (!Array.isArray(rawTuples)) {
+      return { ok: false, error: 'Invalid extracted_tuples: expected an array of tuple objects.' };
+    }
+    for (let i = 0; i < rawTuples.length; i++) {
+      const entry = rawTuples[i];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return { ok: false, error: `Invalid extracted_tuples[${i}]: expected an object.` };
+      }
+      const e = entry as Record<string, unknown>;
+      const bbox = Array.isArray(e.bbox) && e.bbox.length === 4 ? e.bbox : [0, 0, 1, 1];
+      const checked = validateSixTuple(e.page ?? 1, bbox[0], bbox[1], bbox[2], bbox[3], e.confidence, i);
+      if (!checked.ok) return checked;
+      boxes.push(checked.tuple);
+    }
   }
 
   if (boxes.length === 0) {
@@ -670,7 +686,15 @@ async function executeValidationPipeline(
   }
 
   // Deterministic Compliance Evaluation on the unmutated document
-  const result = evaluateCompliance(document);
+  let result: ReturnType<typeof evaluateCompliance>;
+  try {
+    result = evaluateCompliance(document);
+  } catch (err) {
+    return {
+      ok: false as const,
+      error: `Invalid TradeDocument payload: ${err instanceof Error ? err.message : 'evaluation failed'}`,
+    };
+  }
   const manifest = await buildManifest(document, result.status, timestamp);
   const regulatory = buildDocRegulatoryContext(document, body, result.breaches.length);
   const ledger = await persistComplianceManifest(env, {

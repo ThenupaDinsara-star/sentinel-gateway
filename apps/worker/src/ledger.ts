@@ -781,6 +781,7 @@ export async function persistClearingRunSnapshot(
     merkleRoot: string;
     leafPayload: Record<string, unknown>;
     storedRun: unknown;
+    caseSource?: 'live' | 'sample' | 'qa_smoke';
     createdAt: string;
   }
 ): Promise<GenericPersistResult> {
@@ -804,6 +805,7 @@ export async function persistClearingRunSnapshot(
       ...params.leafPayload,
       runId: params.runId,
       share_token: params.shareToken,
+      ...(params.caseSource ? { case_source: params.caseSource } : {}),
       stored_run: params.storedRun,
     },
     created_at: params.createdAt,
