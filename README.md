@@ -1,26 +1,27 @@
-> **Create AI Agents Championship Release (`v3.0.1-championship`)**
+> **Freeze Release (`v3.1.0-final`)**
 > - **Live URL:** https://sentinel-gateway.acrn-vault.workers.dev
-> - **Tests:** 24/24 test files, **476/476 passing** (Vitest)
-> - **Edge Latency:** ~12 ms Cloudflare Worker startup | `POST /api/ingest/email` Svix gate verified at `HTTP 401` (~67 ms)
-> - **Regulations:** **46 CFR Part 541** · **UAE Peppol PINT AE v1.0.5** · **ICC UCP 600** (English & Arabic RTL parity)
-> - **Cryptographic Proof:** Offline **RFC 6962** Merkle inclusion + **RFC 8785** canonical SHA-256 verification (zero PII)
+> - **Tests:** **25/25** Vitest files (**489/489 passing**) · **51/51** live Playwright + Backend Power E2E checks passing
+> - **Bundles:** Worker `186.48 KiB` gz (`<= 275 KiB`) · Web JS **`133.08 KiB` gz6** (`89.06 KiB` eager Tab 1; `<= 150 KiB`)
+> - **Regulations:** **46 CFR Part 541** (*post-WSC v. FMC Sept 23, 2025 `§ 541.4` advisory-only*) · **UAE Peppol PINT AE v1.0.5** · **ICC UCP 600** (EN & AR RTL parity)
+> - **Cryptographic Proof:** Offline **RFC 6962** Merkle inclusion + **RFC 8785** JCS SHA-256 + source-bound **Evidence Graph** (zero PII)
 >
 > ### Judge Quick-Start (30 Seconds)
-> 1. Open https://sentinel-gateway.acrn-vault.workers.dev
-> 2. Load any built-in preset (`AGENT_PRESETS` or `buildBatchFleetPreset`) to run the deterministic 5-gate pipeline with zero upload.
-> 3. Toggle **English / Arabic (RTL)** to verify UAE Peppol PINT AE v1.0.5 parity.
-> 4. Open any generated Verification Record URL and click **Re-verify Offline** to recompute the Merkle inclusion proof in your browser.
-> 5. Verify the signed webhook gate: `curl -X POST -H "content-type: application/json" -d "{}" https://sentinel-gateway.acrn-vault.workers.dev/api/ingest/email` (expects `HTTP 401`).
+> 1. Open https://sentinel-gateway.acrn-vault.workers.dev (`1366x768`, dark or light mode).
+> 2. Click **Run Audit** to stream the 5-stage deterministic pipeline and open real `<a href>` Certificate / Proof links and **Proof & Trace** Evidence Graph.
+> 3. Toggle **AR** to inspect full RTL mirror, atomic `<Money />` (`USD 24,200`), and `<Ltr>` party-pair ordering.
+> 4. Click **+ Audit Real Bundle** (`POST /v1/bundles/audit`) or open **Clearing Desk** (`2`) to inspect cross-doc checks, Dispute Packet (`.eml`/`.html`/`.ics`), and deterministic fallback.
+> 5. Verify both signed inbound gates fail closed: `curl -X POST -H "content-type: application/json" -d "{}" https://sentinel-gateway.acrn-vault.workers.dev/v1/ingest/inbound` and `/api/ingest/email` (both return `HTTP 401`).
 
 ---
 
-# Sentinel Gateway (`v2.0.0-final`)
+# Sentinel Gateway (`v3.1.0-final`)
 
-Autonomous neuro-symbolic trade-compliance clearinghouse and pre-flight verification engine deployed on **Cloudflare Workers + Static Assets** with a zero-dependency deterministic kernel (`MOD_01`–`MOD_13`), **5 Policy Packs** (`fmc541`, `ucp600`, `pint-ae`, `three-way-match`, `naic-mpci`), **RFC 8785 JCS** canonicalization, **RFC 6962 Merkle transparency log**, fail-closed human kill-switch (`C < 0.88`), **stateless MCP `2026-07-28`**, **A2A v1.0**, multimodal Gemini ZDR extraction, zero-dependency TypeScript SDK (`@sentinel/sdk`), drop-in `/embed` widget, and Cloudflare Email Routing forwarder template.
+Autonomous neuro-symbolic trade-compliance clearinghouse and recovery terminal deployed on **Cloudflare Workers + Static Assets** with a zero-dependency deterministic kernel (`MOD_01`–`MOD_13`), **5 Policy Packs** (`fmc541`, `ucp600`, `pint-ae`, `three-way-match`, `naic-mpci`), multi-document bundle cross-checking, RFC 5322/5545 dispute packets, **RFC 8785 JCS** canonicalization, **RFC 6962 Merkle transparency log**, fail-closed human kill-switch (`C < 0.88`), **stateless MCP `2026-07-28`**, **A2A v1.0**, multimodal Gemini ZDR extraction with deterministic fast-path, zero-dependency TypeScript SDK (`@sentinel/sdk`), drop-in `/embed` widget, and signed email-forwarder adapters.
 
 > **Positioning Disclaimer:** Sentinel Gateway performs automated invoice verification, cryptographic archiving, and factual draft generation only — **NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.**
 
 - **Live Gateway & 7-Workspace Workbench:** https://sentinel-gateway.acrn-vault.workers.dev/
+- **Submission & Demo Runbook:** [docs/SUBMISSION_AND_DEMO_RUNBOOK.md](docs/SUBMISSION_AND_DEMO_RUNBOOK.md)
 - **Verification Report & Live Proofs:** [docs/VERIFICATION.md](docs/VERIFICATION.md)
 - **Release Readiness & Risk Register:** [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md)
 - **Launch Runbook:** [docs/LAUNCH_RUNBOOK.md](docs/LAUNCH_RUNBOOK.md)

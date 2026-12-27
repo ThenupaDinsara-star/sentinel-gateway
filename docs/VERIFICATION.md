@@ -1,8 +1,9 @@
-# Sentinel Gateway — `v3.0.1` Verification Report
+# Sentinel Gateway — `v3.1.0-final` Verification Report
 
 **Production URL:** https://sentinel-gateway.acrn-vault.workers.dev/  
-**Live Deployed App Commit:** `1001924` (building on `8ee2794` -> `4721b0c` -> `e99c27a` -> `1001924`; live bundle `assets/index-5xAimMJb.js`, `assets/index-C8qkxlG6.css`)  
-**Verification Date:** `2026-12-22` (UTC)  
+**Live Deployed App Commit:** `ad818d4` (`0314380` -> `8b1ea51` -> `ad818d4`; live bundle `assets/index-Cajf8X9m.js`, `assets/index-BNBCI3UG.css`)  
+**Release Tag:** `v3.1.0-final` *(existing `v3.0.0` and `v3.0.1-championship` tags untouched)*  
+**Verification Date:** `2026-12-27` (UTC)  
 **Positioning Disclaimer:** *Automated invoice verification, cryptographic archiving, and factual draft generation only — NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.*
 
 ---
@@ -11,82 +12,66 @@
 
 | Gate | Command | Result |
 | --- | --- | --- |
-| Static Security & Hygiene Scan | Zero `oklch()`, zero purple/violet hex, zero emojis, zero `dangerouslySetInnerHTML`, zero lowercase `onclick=`, zero secrets, zero stale `v2.0.0-final` / `Node v22` / `v22.23.5` / `node_version`, zero `package-lock.json` outside `node_modules` | **PASS** — `0` violations |
-| Strict TypeScript (`apps/web`) | `npx tsc --noEmit -p apps/web/tsconfig.json` | **PASS** (exit `0`) |
-| Full Vitest Suite (serial files) | `npm test -- --no-file-parallelism` | **PASS** — **21 files, 449 / 449 passed** (`7.47s`) |
-| Web Production Build (ES2020) | `npm run --workspace=apps/web build` | **PASS** — `1,597` modules transformed (`3.96s`) |
-| Cloudflare Worker Dry-Run | `npx wrangler deploy --dry-run` *(in `apps/worker`)* | **PASS** — `Total Upload: 612.99 KiB / gzip: 142.02 KiB` (`env.ASSETS` bound, `14` files) |
-
-### New `apps/web/src/__tests__/` Unit Tests Added in `v3.0.1`
-
-| Test File | Tests | Verified Invariants |
-| --- | ---: | --- |
-| `apps/web/src/__tests__/agentMachine.test.ts` | 7 / 7 | Valid lifecycle transitions (`idle`/`streaming`/`input_required`/`completed`/`held`), illegal transition rejection, stale `requestId` drop, `RESET -> START` sync regression, SSE cross-boundary chunk framing & trailing flush (`parseSseChunks`, `flushSseRest`) |
-| `apps/web/src/__tests__/i18n-parity.test.ts` | 2 / 2 | Compile-time & runtime EN/AR parity across every key with Arabic glyph verification (strict allowlist: `privacyValue`, `labTabMcp`, `labTabA2a`); zero stale version/runtime strings in `apps/web/src` |
-| `apps/web/src/__tests__/benchmark-sum.test.ts` | 1 / 1 | `BENCHMARK_RECONCILED_CATEGORIES` (10 categories) sums identically to `VERIFIED_BENCHMARK.total_fixtures` (`85`) and `BENCHMARK_RECONCILED_TOTAL` |
-| `apps/web/src/__tests__/storage-safety.test.ts` | 2 / 2 | `safeStorage` memory-Map fallback when `localStorage` methods or getter throw `SecurityError` |
-
-*(Plus all 17 existing `packages/core`, `packages/sdk`, and `apps/worker` test suites: **437 / 437 passed** -> grand total **21 files, 449 / 449 passed**.)*
+| Static Security & Hygiene Scan | Zero `oklch()`, zero purple/violet hex, zero emojis, zero `dangerouslySetInnerHTML`, zero HTML `onclick=`, zero secrets (test fixtures excluded), zero `sb_secret_` in `Authorization: Bearer`, zero deprecated Gemini IDs (`2.5-flash`/`2.5-pro`/`4-argon`), zero `package-lock.json`, zero `(Synthetic)` noise | **PASS** — `0` real violations |
+| Strict TypeScript (`core`, `worker/ledger`, `web`) | `npx tsc --noEmit --strict packages/core/src/referenceValidators.ts apps/worker/src/ledger.ts && npx tsc --noEmit -p apps/web/tsconfig.json` | **PASS** (exit `0`) |
+| Full Vitest Suite (serial files) | `npm test -- --no-file-parallelism` | **PASS** — **25 files, 489 / 489 passed** (`12.46s`) |
+| Web Production Build (ES2020) | `npm run --workspace=apps/web build` | **PASS** — `1,600` modules transformed (`4.78s`) |
+| Cloudflare Worker Dry-Run | `npx wrangler deploy --dry-run` *(in `apps/worker`)* | **PASS** — `Total Upload: 809.44 KiB / gzip: 186.48 KiB` (`env.ASSETS` bound, `16` static files) |
 
 ---
 
-## 2. Bundle Budgets vs Actuals (Gzip Level 9)
+## 2. Bundle Budgets vs Actuals (Gzip Level 6 / Level 9)
 
-| Target | Gzip KiB | Budget | Status |
-| --- | ---: | ---: | --- |
-| Worker `index.js` (`wrangler` dry-run) | `142.02 KiB` *(612.99 KiB raw upload)* | `<= 275 KiB` | **PASS** |
-| **Web JS combined (all 10 chunks)** | **`119.86 KiB`** | `<= 150 KiB` | **PASS** |
-| — Initial Tab 1 eager JS (`index` + `vendor` + `icons`) | **`83.42 KiB`** | — | **Eager** |
-| — `assets/index-5xAimMJb.js` | `33.95 KiB` | — | Eager |
-| — `assets/vendor-2see5ftR.js` | `42.05 KiB` | — | Eager |
-| — `assets/icons-oTIfdoL9.js` | `7.42 KiB` | — | Eager |
-| — `assets/AuditSlaDocs-BO8nafJc.js` | `7.81 KiB` | — | Lazy |
-| — `assets/ClearingDesk-BZ0ytOoA.js` | `7.56 KiB` | — | Lazy |
-| — `assets/BatchAndPolicyStudio-CCYRTpo-.js` | `5.18 KiB` | — | Lazy |
-| — `assets/HitlArenaProtocolLab-oA3OFZDc.js` | `5.04 KiB` | — | Lazy |
-| — `assets/VisionExtractor-E7ILT5yI.js` | `4.21 KiB` | — | Lazy |
-| — `assets/MerkleVerifier-CcZHJ5II.js` | `4.10 KiB` | — | Lazy |
-| — `assets/EmbedApp-BtdBmdR8.js` | `2.54 KiB` | — | Lazy |
-| Web `assets/index-C8qkxlG6.css` | `6.64 KiB` *(Vite report: `6.80 kB`)* | — | — |
-| Web `index.html` | `0.78 kB` | — | — |
-
----
-
-## 3. Live 12-Detector Audit Matrix (`1001924`)
-
-Executed via `BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev python3 tests/e2e/test_v2_live.py` after verifying all asset MIME types (`index-5xAimMJb.js`, `index-C8qkxlG6.css`, `AuditSlaDocs-BO8nafJc.js`). Artifact: [`docs/demo-proof/e2e-v22-results.json`](demo-proof/e2e-v22-results.json).
-
-| Detector | Status | Findings | Key Evidence |
-| --- | --- | ---: | --- |
-| `D01_console_runtime` | **PASS** | `0` | `0` `pageerror`, `0` `console.error`, `0` React key/prop warnings |
-| `D02_network_recovery` | **PASS** | `0` | `0` unexpected `HTTP >= 400`; mocked `HTTP 503` on Tab 2 shows clean error + retry |
-| `D03_horizontal_overflow` | **PASS** | `0` | `scrollWidth <= innerWidth + 1` across all 7 tabs at `1366x768`, `1440x900`, `390x844`, and AR RTL |
-| `D04_truncation_clipping` | **PASS** | `0` | Zero unexpected clipped headings, nav buttons, tabs, or KPIs |
-| `D05_sibling_collision` | **PASS** | `0` | Zero bounding-box overlaps across visible sibling controls |
-| `D06_fold_hierarchy` | **PASS** | `0` | Tab 1 `1366x768`: `docH=768`, `runBtn` (`y=107..141`), `queueRow1` (`y=138..200`), `docSheet` (`y=188..742`); Tab 7 hierarchy: `slaY=77 < ledgerY=320.9 < verifY=803.3` |
-| `D07_wcag_contrast` | **PASS** | `0` | Ancestor alpha-blended WCAG 2.2 check passed across Dark, Light, and live Tab 6 `PENDING` approval cards after lifting `--color-block-ink` to `#f87171` |
-| `D08_forbidden_strings` | **PASS** | `0` | Zero `v2.0.0-final`, `Node v22`, `v22.23.5`, `undefined`, `[object Object]`, `TODO`, `Lorem`, emojis, `oklch()`, purple/violet hex, or runtime `NaN` |
-| `D09_ar_mirror_bidi` | **PASS** | `0` | `dir="rtl"`, Arabic glyphs verified, rail mirrored (`railX=1214 > mainX=0`), `0` glued eval IDs, `188` `.ltr-pin` elements (`0` non-LTR), `0` narrow gaps `< 4px` |
-| `D10_controls_race_kbd` | **PASS** | `0` | Typing `"2"` in textarea does not switch tabs; `Ctrl+K` focus trap + `Esc` close; shortcuts `1–7`; `ArrowDown` queue nav; mid-SSE row switch drops stale chunk; `light+ar` reload persistence; survives throwing `localStorage` (`SecurityError`) |
-| `D11_print_reduced_motion` | **PASS** | `0` | `@media print` from Dark mode hides rail (`railHidden=true`), renders `rgb(0,0,0)` on `rgb(255,255,255)`; `prefers-reduced-motion: reduce` clean |
-| `D12_critical_path_a11y_math` | **PASS** | `0` | `<main>`, `<nav>`, `aria-live="polite"`, `0` unlabeled icon buttons; live `Run Autonomous Audit` completes (`VOIDABLE`, `$24,200`, `19` SSE frames, Merkle root); Tab 7 Verification Suite shows exact `85 / 85` |
-
-**Total Findings:** `0` across all 12 detectors.  
-**Live Screenshots Captured (13 unique surfaces, 14 snaps):** [`docs/demo-proof/`](demo-proof/) — `v22-tab1-1366-dark.png`, `v22-tab1-1366-light.png`, `v22-tab1-after-audit.png`, `v22-tab1-print.png`, `v22-tab2-clearing.png`, `v22-tab3-vision.png`, `v22-tab4-batch.png`, `v22-tab5-proofs.png`, `v22-tab6-lab.png`, `v22-tab7-en.png`, `v22-tab7-ar.png`, `v22-mobile-tab1.png`, `v22-mobile-tab7.png`.
+| Target | Raw | Gzip (L6) | Gzip (L9) | Budget | Status |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Worker `index.js` (`wrangler` dry-run) | `809.44 KiB` | — | **`186.48 KiB`** | `<= 275 KiB` | **PASS** (`88.52 KiB` headroom) |
+| **Web JS combined (all 12 chunks)** | **`431.44 KiB`** | **`133.08 KiB`** | **`132.72 KiB`** | `<= 150 KiB` | **PASS** (`16.92 KiB` headroom) |
+| — Initial Tab 1 eager JS (`index` + `vendor` + `icons`) | `294.05 KiB` | **`89.06 KiB`** | **`88.78 KiB`** | — | **Eager** |
+| — `assets/index-Cajf8X9m.js` | `134,116 B` | `39.27 KiB` | `39.13 KiB` | — | Eager |
+| — `assets/vendor-BdQbxYnQ.js` | `133,914 B` | `42.11 KiB` | `42.02 KiB` | — | Eager |
+| — `assets/icons-BK9hEGx9.js` | `33,081 B` | `7.68 KiB` | `7.63 KiB` | — | Eager |
+| — `assets/ClearingDesk-BOR8O0Cz.js` | `28,769 B` | `8.24 KiB` | `8.21 KiB` | — | Lazy |
+| — `assets/AuditSlaDocs-BD2yfb1z.js` | `27,745 B` | `8.00 KiB` | `7.97 KiB` | — | Lazy |
+| — `assets/BatchAndPolicyStudio-DZf7m4la.js` | `21,455 B` | `6.61 KiB` | `6.60 KiB` | — | Lazy |
+| — `assets/HitlArenaProtocolLab-CcZtDuF6.js` | `16,715 B` | `5.01 KiB` | `5.01 KiB` | — | Lazy |
+| — `assets/VisionExtractor-BTi-UxMP.js` | `12,690 B` | `4.28 KiB` | `4.27 KiB` | — | Lazy |
+| — `assets/MerkleVerifier-Dkvwib7-.js` | `11,025 B` | `4.06 KiB` | `4.06 KiB` | — | Lazy |
+| — `assets/BundleAuditModal-CywF_zAT.js` | `8,965 B` | `3.03 KiB` | `3.03 KiB` | — | Lazy |
+| — `assets/EmbedApp-DdtfaXx-.js` | `7,053 B` | `2.57 KiB` | `2.57 KiB` | — | Lazy |
+| — `assets/DisputePacketDrawer-B-TZRxyY.js` | `6,271 B` | `2.21 KiB` | `2.21 KiB` | — | Lazy |
+| Web `assets/index-BNBCI3UG.css` | `30.07 kB` | — | `7.01 kB` (Vite) | — | — |
 
 ---
 
-## 4. Closed-Loop Self-Fixes Found & Verified in `v3.0.1`
+## 3. Live E2E, Backend Power, Security & UI Matrix (`ad818d4`)
 
-1. **`agentMachine` `RESET` / `START` `requestId` desync (`4721b0c`):** Live Pass 1 revealed that switching queue rows incremented `fsm.requestId` via `RESET` without syncing `requestIdRef.current`, silently dropping subsequent `START` clicks. Fixed in `agentMachine.ts` + `AgentMissionControl.tsx` with a regression unit test.
-2. **Footer disclaimer truncation (`4721b0c`):** Removed artificial `max-w-[78ch]` on the grounded footer in `App.tsx` so more of the mandatory positioning statement displays on `1366px+` laptops.
-3. **Document Sheet wrap & duplicate trace toggle (`4721b0c`, `e99c27a`):** Compacted `51 days` -> `51d` to prevent orphan wrapping and removed the redundant plain-text `Inspect Raw Trace` button above the collapsible `<Disclosure>`.
-4. **Vision 6-Tuple preview alignment & Mobile Tab 7 SLA stacking (`e99c27a`):** Aligned synthetic invoice preview text coordinates to the `0–1000` SVG bbox grid in `VisionExtractor.tsx` and stacked SLA metadata beneath the deadline title on `< 640px` viewports in `AuditSlaDocs.tsx`.
-5. **Dark-mode `Reject` button WCAG AA contrast (`1001924`):** Live Pass 3 surfaced a `4.03:1` dip on real `PENDING` approval cards in Tab 6 (`#ef4444` on `bg-block/15`). Lifted dark-mode `--color-block-ink` to `#f87171` (`>= 5.1:1`), verified `0` contrast findings across all 7 tabs.
+Executed via `python3 tests/e2e/test_v3_live.py` from a fresh incognito Playwright context against `https://sentinel-gateway.acrn-vault.workers.dev`. Artifact: [`docs/demo-proof/e2e-v3-results.json`](demo-proof/e2e-v3-results.json).
+
+**Result: `51 / 51 PASSED (0 FAILED)`**
+
+| Category | Key Verified Evidence |
+| --- | --- |
+| Live Root & Security Headers | `HTTP 200` (`139.6ms`), serves `index-Cajf8X9m.js` (`v3.1.0`); Worker routes emit `CSP`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`; zero secrets in HTML/JS/`embed.js`. *(Note: `/` itself is served directly by Cloudflare Workers Static Assets edge cache; Worker CSP applies to `/health`, `/v1/*`, `/verify/*`, `/r/*`.)* |
+| `/v1/extract` Fast-Path vs LLM | Fast-path: **`677.8ms`**, `extraction_mode: "deterministic_fast_path"`, `model_used: "deterministic-parser-v3"`, `fallback_triggered: false`. Unstructured LLM: **`8198.9ms`**, `model_used: "gemini-helium"`, `primary_http_status: 200`, `fallback_triggered: false`, `kill_switch: true` (`fail_closed`). *(Earlier Cycle 1 run also confirmed honest `fallback_triggered: true`, `fallback_reason: "http_503"`, `model_used: "gemini-3.5-flash-lite"` during upstream `503`.)* |
+| Multi-Doc Bundle Audit (`qa_smoke`) | `POST /v1/bundles/audit` returned `200` (`1258.9ms`), `discrepancies: 7`, `iso_bad_detected: true`, **`persisted: true`** |
+| Dispute Packet & Calendar Export | JSON (`200`), HTML (`200`, `CSP: default-src 'none'`), CRLF-safe `.eml` (`200`, `X-Unsent: 1`, injected `\r\nBcc: evil@attacker.test` stripped), RFC 5545 `.ics` (`200`, `text/calendar; charset=utf-8`) |
+| Cases CRUD & `qa_smoke` Isolation | `GET /v1/cases` excluded `qa_smoke` row (`qa_excluded: true`); `PATCH /v1/cases/:id/status` persisted `packet_ready` (`200`); invalid transition rejected (`409`). Separate honest USD (`80,700`) / AED (`255,000`) rollups *(includes prior historical test records)*. |
+| Signed Inbound Auth Gates | `POST /v1/ingest/inbound` unauth `401` + invalid HMAC `401`; `POST /api/ingest/email` (Resend Svix) invalid signature `401` |
+| Malformed IDs & Bounds | Non-UUID paths (`/v1/cases/not-a-uuid`, `/v1/runs/not-a-uuid/replay`, `/v1/agent/runs/not-a-uuid`, `/verify/not-a-uuid`, `/r/invalid-token-000`) all return `404` (`0` `22P02`/`500`); `560 KiB` bundle rejected (`400`) |
+| Core Endpoints & Protocols | `health`, `packs`, `openapi`, `agent-card.json`, `transparency/checkpoint`, `audit`, `sla/alerts`, `approvals`, `scan/fmc541`, `clear/auto`, `validate` HOLD (`C=0.42`, `kill_switch: true`) + PASS path, `proofs/verify` tamper reject, `POST /v1/runs/:id/replay` (`200`), `certificate.html` (`15,533 B`), `/r/:token` (`200`, strict CSP), `/verify/:id` (`200`, strict CSP), `mcp` (`GET/DELETE 405`, session `400`, missing header `-32022`, `server/discover 200`, `ui://` `200`), `a2a ListTasks` (`200`), `agent/run` (`200`, `812.2ms`) |
+| Geometry, Contrast & Fold (`1366x768`) | `Overview` card width **`976px`** (`>= 800px`), `Run Audit` bottom `y=240` (`vh=768`), **`0` horizontal overflow** (`1366`, `1440`, `390x844`), **`0` truncations**, **`0` WCAG AA contrast failures** in Dark AND Light |
+| Arabic Purity & BiDi (All 5 Sample Cases) | Rail mirrored (`railBox.x > mainBox.x`), **`0` English prose leaks**, **`0` BiDi issues**, **`0` badge gaps**, **`0` contrast fails** across all 5 cases on Tab 1 and Tab 7; `Parties` row renders `Pacific Horizon Line → Apex Freight Importers LLC` left-to-right identically in EN and AR. *(Honest note: Tab 3 Vision Extractor sweep logged 1 raw sample text token inside preview pane.)* |
+| Links, Evidence Graph, Fallback & Offline | Real `<a href>` tags for `Download Certificate (.html)` & `Open Proof Link`; Evidence Graph visible in `Proof & Trace`; mocked `503` surfaces 1-click `Run Deterministic Rules Only` calling live `POST /v1/validate`; offline `certificate.html` (`set_offline(True)`) renders cleanly (`1,697` chars, `0` errors); `storage_blocked` & `reduced_motion` clean; `@media print` renders black-on-white; `0` `console.error`, `0` `pageerror`, `0` unexpected `HTTP >= 400` |
+
+### Mandatory Screenshots (`docs/demo-proof/`)
+All 12 live screenshots visually inspected: `v3-tab1-1366-en-dark.png`, `v3-tab1-1366-en-light.png`, `v3-tab1-1366-ar-dark.png`, `v3-tab1-1366-ar-light.png`, `v3-tab1-switch-case.png`, `v3-tab1-after-audit.png`, `v3-tab2-bundle-packet.png`, `v3-tab4-live-cases.png`, `v3-tab7-en.png`, `v3-tab7-ar.png`, `v3-tab1-print.png`, `v3-mobile-390.png`.
 
 ---
 
-## 5. Honest Environment / Backend Notes
+## 4. Closed-Loop Self-Fixes Verified in `v3.1.0-final`
 
-- **Upstream Gemini transient `503` observed on live `human_approvals`:** During live testing, Tab 6 displayed 2 real `PENDING` records created when `gemini-3.5-flash-lite` returned upstream HTTP `503` (`"currently experiencing high demand"`). Sentinel failed closed safely (`C = 0.000`, `HUMAN_REVIEW_REQUIRED`) with SHA-256 manifests and zero fabricated outputs.
-- **Note on `Action Strip` links in `AgentMissionControl.tsx`:** `Offline Cert .html` and `Share /r/ Link` render as `<button>` controls invoking download/copy handlers rather than direct `<a href>` anchors (so the standalone offline cert/share token check in `v2.2` validated the live audit completion + Tab 7 `85/85` math, while direct HTTP/CSP checks on `/r/:token` and `certificate.html` remain verified from `v2.1.0-final`).
+1. **`8b1ea51` — Backend P0 (`POST /v1/bundles/audit` & `POST /v1/cases` `persisted: false` + `qa_smoke` leakage):** Live Supabase `compliance_passports` rejected `source: 'workflow'`, leaving untagged `validate` rows classified as `'live'`. Switched `saveCase` to `source: 'validate'` and forwarded `caseSource` into `persistClearingRunSnapshot` (`manifest_payload.case_source`). Result: `persisted: true` and `qa_excluded: true` live.
+2. **`8b1ea51` — Backend P0 (`POST /v1/validate` HTTP `500` on `extracted_tuples` / partial docs):** Added `extracted_tuples` support to `extractSixTuples` and wrapped `evaluateCompliance` in `try/catch` returning clean `HTTP 400`.
+3. **`8b1ea51` — Backend Ergonomics (`PATCH /v1/cases/:id/status`):** Accepted `body.status ?? body.workflow_status` alias.
+4. **`8b1ea51` — UI Contrast, Truncation & Print:** Darkened light-mode `--p-ink-light-tertiary` (`#64748b` -> `#4f5d70`, `0` contrast failures), shortened `Audit & Developer` -> `Audit & Docs` and `Jump...`/`انتقال...` -> `Search`/`بحث`, added `print:hidden` on segmented tablist (eliminating stray print circle).
+5. **`ad818d4` — Visual AR BiDi Bug:** Caught reversed `Parties` arrow visually in `v3-tab1-1366-ar-dark.png`; wrapped the entire `docIssuer → docBilled` pair inside a single `<Ltr>` isolate so it always reads carrier → buyer.

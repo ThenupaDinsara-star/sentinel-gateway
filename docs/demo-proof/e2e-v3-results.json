@@ -1,0 +1,624 @@
+{
+  "base_url": "https://sentinel-gateway.acrn-vault.workers.dev",
+  "timestamp": "2026-12-27T15:26:56Z",
+  "checks": [
+    {
+      "name": "live_root_v310_headers",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 139.6,
+        "has_v310": true,
+        "asset": "index-Cajf8X9m.js",
+        "root_csp_note": "static_asset_edge_served",
+        "worker_csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:",
+        "worker_x_cto": "nosniff",
+        "worker_referrer": "strict-origin-when-cross-origin",
+        "worker_permissions": "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+      }
+    },
+    {
+      "name": "served_assets_no_secrets",
+      "ok": true,
+      "detail": {
+        "leaks": []
+      }
+    },
+    {
+      "name": "core_health",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 91.9
+      }
+    },
+    {
+      "name": "core_packs",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 125.9
+      }
+    },
+    {
+      "name": "core_openapi",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 350.2
+      }
+    },
+    {
+      "name": "core_agent_card",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 131.3
+      }
+    },
+    {
+      "name": "core_transparency_checkpoint",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 873.8
+      }
+    },
+    {
+      "name": "core_audit",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 300.2
+      }
+    },
+    {
+      "name": "core_sla_alerts",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 114.4
+      }
+    },
+    {
+      "name": "core_approvals_list",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 1707.9
+      }
+    },
+    {
+      "name": "extract_fast_path",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 677.8,
+        "mode": "deterministic_fast_path",
+        "model_used": "deterministic-parser-v3",
+        "fallback_triggered": false,
+        "stage_ms": {
+          "firewall": 0,
+          "dedupe_check": 210,
+          "fast_path": 0,
+          "llm_extract": 0,
+          "normalize": 0
+        },
+        "server_timing": "firewall;dur=0.000, dedupe_check;dur=210.000, fast_path;dur=0.000, llm_extract;dur=0.000, normalize;dur=0.000, total;dur=598.000"
+      }
+    },
+    {
+      "name": "extract_unstructured_diagnostic",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 8198.9,
+        "mode": "fail_closed",
+        "model_used": "gemini-helium",
+        "fallback_triggered": false,
+        "fallback_reason": null,
+        "primary_http_status": 200,
+        "kill_switch": true,
+        "stage_ms": {
+          "firewall": 0,
+          "dedupe_check": 252,
+          "fast_path": 0,
+          "llm_extract": 7272,
+          "normalize": 0
+        },
+        "server_timing": "firewall;dur=0.000, dedupe_check;dur=252.000, fast_path;dur=0.000, llm_extract;dur=7272.000, normalize;dur=0.000, total;dur=8092.000"
+      }
+    },
+    {
+      "name": "bundle_audit_contradiction_iso6346",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 1258.9,
+        "case_id": "run_f0f9fb5f-5d54-4d27-bebf-f25cd174d743",
+        "verdict": "FAIL",
+        "discrepancies": 7,
+        "iso_bad_detected": true,
+        "persisted": true
+      }
+    },
+    {
+      "name": "dispute_packet_json",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 740.8,
+        "keys": [
+          "ok",
+          "format",
+          "case_id",
+          "run_id",
+          "invoice_number",
+          "pack_id",
+          "corridor",
+          "verdict",
+          "voidable",
+          "currency"
+        ]
+      }
+    },
+    {
+      "name": "dispute_packet_html",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 716.4,
+        "csp": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; connect-src 'none';",
+        "len": 19844
+      }
+    },
+    {
+      "name": "dispute_packet_eml_crlf_safe",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 762.8,
+        "has_unsent": true,
+        "no_injected_bcc": true,
+        "content_type": "message/rfc822; charset=utf-8"
+      }
+    },
+    {
+      "name": "deadline_ics_rfc5545",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 836.6,
+        "content_type": "text/calendar; charset=utf-8",
+        "len": 583
+      }
+    },
+    {
+      "name": "cases_qa_smoke_excluded",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 958.2,
+        "live_count": 50,
+        "qa_excluded": true,
+        "rollups": {
+          "total_cases": 125,
+          "total_audited_exposure_usd": 80700,
+          "total_audited_exposure_aed": 255000,
+          "active_disputes": 1,
+          "confirmed_recovered_usd": 0,
+          "confirmed_recovered_aed": 0,
+          "overdue_deadlines": 0,
+          "by_rule_top5": [
+            {
+              "rule_id": "FMC-541-6-A4-LIABILITY",
+              "count": 23
+            },
+            {
+              "rule_id": "FMC-541-6-C3-DAILY-RATES-RECON",
+              "count": 23
+            },
+            {
+              "rule_id": "FMC-541-6-D2-URL",
+              "count": 23
+            },
+            {
+              "rule_id": "FMC-541-6-E1-CERT-COMPLIANCE",
+              "count": 23
+            },
+            {
+              "rule_id": "FMC-541-6-E2-CERT-PERFORMANCE",
+              "count": 23
+            }
+          ],
+          "empty": false
+        },
+        "empty": null
+      }
+    },
+    {
+      "name": "cases_status_transition_persist",
+      "ok": true,
+      "detail": {
+        "patch_status": 200,
+        "ms": 1753.3,
+        "detail_status": "packet_ready",
+        "patch_resp": true
+      }
+    },
+    {
+      "name": "cases_invalid_transition_rejected",
+      "ok": true,
+      "detail": {
+        "status": 409
+      }
+    },
+    {
+      "name": "inbound_auth_401_gates",
+      "ok": true,
+      "detail": {
+        "inbound_unauth": 401,
+        "inbound_bad_hmac": 401,
+        "resend_bad_sig": 401
+      }
+    },
+    {
+      "name": "malformed_ids_no_500_22P02",
+      "ok": true,
+      "detail": {
+        "/v1/cases/not-a-uuid": {
+          "status": 404,
+          "has_22P02": false
+        },
+        "/v1/runs/not-a-uuid/replay": {
+          "status": 404,
+          "has_22P02": false
+        },
+        "/v1/agent/runs/not-a-uuid": {
+          "status": 404,
+          "has_22P02": false
+        },
+        "/verify/not-a-uuid": {
+          "status": 404,
+          "has_22P02": false
+        },
+        "/r/invalid-token-000": {
+          "status": 404,
+          "has_22P02": false
+        }
+      }
+    },
+    {
+      "name": "oversized_bundle_rejected",
+      "ok": true,
+      "detail": {
+        "status": 400
+      }
+    },
+    {
+      "name": "share_token_headers_csp",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:; style-sr",
+        "x_cto": "nosniff"
+      }
+    },
+    {
+      "name": "certificate_html_live",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "len": 15533
+      }
+    },
+    {
+      "name": "replay_and_verify_page",
+      "ok": true,
+      "detail": {
+        "replay": 200,
+        "verify": 200,
+        "verify_csp": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; "
+      }
+    },
+    {
+      "name": "core_scan_fmc541",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "core_clear_auto",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "core_validate_hold_kill_switch",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "verdict": "HUMAN_REVIEW_REQUIRED",
+        "ks": true
+      }
+    },
+    {
+      "name": "core_validate_pass_path",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "verdict": "FAIL"
+      }
+    },
+    {
+      "name": "core_proofs_verify_tamper_reject",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "valid": false
+      }
+    },
+    {
+      "name": "core_mcp_stateless_guards",
+      "ok": true,
+      "detail": {
+        "get": 405,
+        "delete": 405,
+        "session": 400,
+        "missing_hdr_code": -32022,
+        "discover": 200
+      }
+    },
+    {
+      "name": "core_mcp_ui_resource",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "core_a2a_list_tasks",
+      "ok": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "core_agent_run_json",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "ms": 812.2,
+        "verdict": "HUMAN_REVIEW_REQUIRED"
+      }
+    },
+    {
+      "name": "tab1_1366_en_dark_geometry",
+      "ok": true,
+      "detail": {
+        "overview_card_w": 976,
+        "above_fold": {
+          "title_y": 211,
+          "run_btn_y": 240,
+          "vh": 768
+        },
+        "overflow_x": 0,
+        "truncations": [],
+        "contrast_fails": [],
+        "small_fonts": [
+          {
+            "text": "v3.1.0",
+            "fs": 11,
+            "tag": "BDI"
+          },
+          {
+            "text": "Clearing",
+            "fs": 12,
+            "tag": "DIV"
+          },
+          {
+            "text": "Assurance",
+            "fs": 12,
+            "tag": "DIV"
+          },
+          {
+            "text": "Platform",
+            "fs": 12,
+            "tag": "DIV"
+          },
+          {
+            "text": "C >= 0.88",
+            "fs": 12,
+            "tag": "BDI"
+          },
+          {
+            "text": "Factual verification & archiving",
+            "fs": 12,
+            "tag": "P"
+          },
+          {
+            "text": "Edge Live",
+            "fs": 12.5,
+            "tag": "SPAN"
+          },
+          {
+            "text": "43ms",
+            "fs": 11,
+            "tag": "BDI"
+          },
+          {
+            "text": "Search",
+            "fs": 12.5,
+            "tag": "SPAN"
+          },
+          {
+            "text": "EN",
+            "fs": 12,
+            "tag": "BUTTON"
+          }
+        ],
+        "forbidden": []
+      }
+    },
+    {
+      "name": "tab1_1366_en_light_contrast",
+      "ok": true,
+      "detail": {
+        "contrast_fails": [],
+        "overflow_x": 0
+      }
+    },
+    {
+      "name": "tab1_ar_purity_bidi_all5",
+      "ok": true,
+      "detail": {
+        "rail_mirrored": true,
+        "ar_dark_en": [],
+        "ar_dark_bidi": [],
+        "ar_dark_gaps": [],
+        "ar_light_en": [],
+        "ar_case_issues": {},
+        "ar_contrast_fails": []
+      }
+    },
+    {
+      "name": "tab1_live_audit_links_and_evidence_graph",
+      "ok": true,
+      "detail": {
+        "settled": true,
+        "links": [
+          {
+            "text": "Download Certificate (.html)",
+            "href": "/v1/runs/0bddb204-5045-44cf-809f-a0562bfb65c2/certificate.html"
+          },
+          {
+            "text": "Open Proof Link",
+            "href": "/verify/0bddb204-5045-44cf-809f-a0562bfb65c2"
+          }
+        ],
+        "has_cert_a": true,
+        "has_proof_a": true,
+        "evidence_graph_or_proof_visible": true
+      }
+    },
+    {
+      "name": "tab1_print_media_white_paper",
+      "ok": true,
+      "detail": {
+        "bg": "rgb(255, 255, 255)",
+        "color": "rgb(0, 0, 0)"
+      }
+    },
+    {
+      "name": "tab2_clearing_desk",
+      "ok": true,
+      "detail": {
+        "overflow_x": 0,
+        "contrast_fails": []
+      }
+    },
+    {
+      "name": "tab4_live_cases_board",
+      "ok": true,
+      "detail": {
+        "overflow_x": 0,
+        "contrast_fails": []
+      }
+    },
+    {
+      "name": "tab7_en_ar_and_85_math",
+      "ok": true,
+      "detail": {
+        "has_85": true,
+        "ar_t7_en_leaks": [],
+        "ar_t7_bidi": [],
+        "rail_mirrored": true
+      }
+    },
+    {
+      "name": "tabs_3_5_6_sweep",
+      "ok": true,
+      "detail": {
+        "tab3": {
+          "overflow_x": 0,
+          "forbidden": [],
+          "ar_en_leaks": 1,
+          "ar_bidi": 1
+        },
+        "tab5": {
+          "overflow_x": 0,
+          "forbidden": [],
+          "ar_en_leaks": 0,
+          "ar_bidi": 0
+        },
+        "tab6": {
+          "overflow_x": 0,
+          "forbidden": [],
+          "ar_en_leaks": 0,
+          "ar_bidi": 0
+        }
+      }
+    },
+    {
+      "name": "cmdk_focus_escape",
+      "ok": true,
+      "detail": {
+        "open": true,
+        "closed": true
+      }
+    },
+    {
+      "name": "desktop_1440x900_overflow",
+      "ok": true,
+      "detail": {
+        "overflow_x": -10
+      }
+    },
+    {
+      "name": "mocked_503_deterministic_fallback",
+      "ok": true,
+      "detail": {
+        "fallback_button_shown": true,
+        "validate_calls": 1
+      }
+    },
+    {
+      "name": "mobile_390x844_overflow",
+      "ok": true,
+      "detail": {
+        "overflow_x": -10
+      }
+    },
+    {
+      "name": "offline_certificate_render",
+      "ok": true,
+      "detail": {
+        "text_len": 1697,
+        "errors": []
+      }
+    },
+    {
+      "name": "storage_blocked_and_reduced_motion",
+      "ok": true,
+      "detail": {
+        "errors": []
+      }
+    },
+    {
+      "name": "console_pageerror_http_clean",
+      "ok": true,
+      "detail": {
+        "console_errors": [],
+        "page_errors": [],
+        "bad_http": []
+      }
+    }
+  ],
+  "summary": {
+    "passed": 51,
+    "total": 51,
+    "failed": 0
+  }
+}
