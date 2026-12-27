@@ -850,9 +850,11 @@ export function AgentMissionControl({
                   <div className="py-3 flex flex-col sm:flex-row sm:items-baseline justify-between gap-1.5">
                     <dt className="text-[13px] text-fg-dim shrink-0">{dict.docPartyPair}</dt>
                     <dd className="text-fg sm:text-end break-words">
-                      <Ltr className="font-medium">{docIssuer}</Ltr>
-                      <span className="text-fg-dim mx-1.5" aria-hidden="true">→</span>
-                      <Ltr>{docBilled}</Ltr>
+                      <Ltr className="inline-flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium">{docIssuer}</span>
+                        <span className="text-fg-dim" aria-hidden="true">→</span>
+                        <span>{docBilled}</span>
+                      </Ltr>
                     </dd>
                   </div>
 
