@@ -1,9 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Activity, CheckCircle2, Globe, RefreshCw, AlertTriangle, XCircle } from 'lucide-react';
-import { getApiBaseUrl, setApiBaseUrl } from '../lib/api';
+import { getApiBaseUrl, setApiBaseUrl, type ApiMeta } from '../lib/api';
 import { DICTIONARY, Ltr, formatNumber, type Locale } from '../i18n/index';
-import type { HealthState } from '../lib/health';
 import { Button } from './ui';
+
+export interface HealthState {
+  status: 'ok' | 'degraded' | 'offline' | 'loading';
+  spec?: string;
+  engine?: string;
+  timestamp?: string;
+  meta: ApiMeta | null;
+  error?: string;
+}
 
 export function HealthPill({
   health,
@@ -20,17 +28,8 @@ export function HealthPill({
 }) {
   const [open, setOpen] = useState(false);
   const [baseUrlInput, setBaseUrlInput] = useState(getApiBaseUrl());
-  const [latencySamples, setLatencySamples] = useState<number[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   const dict = DICTIONARY[locale];
-
-  useEffect(() => {
-    const elapsedMs = health.meta?.elapsedMs;
-    if (health.status !== 'ok' || typeof elapsedMs !== 'number' || !Number.isFinite(elapsedMs)) {
-      return;
-    }
-    setLatencySamples((samples) => [...samples.slice(-7), elapsedMs]);
-  }, [health]);
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -51,7 +50,7 @@ export function HealthPill({
 
   const statusText =
     health.status === 'ok'
-      ? `${onlineLabel} · ${formatNumber(health.meta?.elapsedMs ?? 0, locale, 0)}ms`
+      ? onlineLabel
       : health.status === 'loading'
         ? dict.connecting
         : health.status === 'degraded'
@@ -79,44 +78,14 @@ export function HealthPill({
     >
       <button
         type="button"
-        onClick={() => {
-          if (health.status === 'offline') {
-            onRefresh();
-            return;
-          }
-          setOpen((o) => !o);
-        }}
+        onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        aria-label={health.status === 'offline' ? dict.retry : statusText}
-        title={health.status === 'offline' ? dict.retry : undefined}
-        className={`health-capsule health-${health.status} ease-sentinel inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors`}
+        className="ease-sentinel inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-elevated hover:bg-subtle text-[12.5px] font-medium transition-colors"
       >
-        <span
-          className={`health-beacon w-1.5 h-1.5 rounded-full shrink-0 ${dotColor} ${
-            health.status === 'ok' ? 'live-pulse' : ''
-          }`}
-        />
-        <span className="text-fg-muted whitespace-nowrap">{statusText}</span>
-        <svg className="health-sparkline" viewBox="0 0 28 16" aria-hidden="true">
-          {Array.from({ length: 8 }, (_, index) => {
-            const offset = 8 - latencySamples.length;
-            const sample = latencySamples[index - offset];
-            const barHeight = sample === undefined ? 2 : 3 + (sample / Math.max(1, ...latencySamples)) * 11;
-            return (
-              <rect
-                key={index}
-                x={index * 3.5 + 0.5}
-                y={15 - barHeight}
-                width="2.2"
-                height={barHeight}
-                rx="0.5"
-                className={sample === undefined ? 'health-sparkline-empty' : 'health-sparkline-bar'}
-              />
-            );
-          })}
-        </svg>
-        {health.meta && health.status !== 'ok' ? (
-          <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim tabular-nums">
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+        <span className="hidden sm:inline text-fg-muted">{statusText}</span>
+        {health.meta ? (
+          <Ltr className="hidden md:inline font-mono text-[11px] text-fg-dim tabular-nums">
             {formatNumber(health.meta.elapsedMs, locale, 0)}ms
           </Ltr>
         ) : null}
@@ -124,7 +93,7 @@ export function HealthPill({
 
       {open ? (
         <div className="absolute end-0 pt-1.5 w-80 max-w-[calc(100vw-2rem)] z-50">
-          <div className="glass-panel bg-surface border border-border-strong rounded-md shadow-popover overflow-hidden">
+          <div className="bg-surface border border-border-strong rounded-lg shadow-popover overflow-hidden">
             <div className="px-3.5 py-2.5 border-b border-border flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {health.status === 'ok' ? (

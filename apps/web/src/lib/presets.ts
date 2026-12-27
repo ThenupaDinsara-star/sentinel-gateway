@@ -1,11 +1,13 @@
+import type { TranslationKey } from '../i18n/index';
+
 export type PackId = 'fmc541' | 'ucp600' | 'pint-ae' | 'three-way-match' | 'naic-mpci';
 
 export const SYNTHETIC_FMC541_VOIDABLE = {
   synthetic: true,
   invoice_number: 'DND-2026-88412',
-  issuer_name: 'Pacific Horizon Line (Synthetic)',
+  issuer_name: 'Pacific Horizon Line',
   issuer_role: 'ocean_carrier',
-  billed_party_name: 'Apex Freight Importers LLC (Synthetic)',
+  billed_party_name: 'Apex Freight Importers LLC',
   billed_party_role: 'consignee',
   shipment_direction: 'import',
   charge_type: 'detention',
@@ -26,8 +28,8 @@ export const SYNTHETIC_FMC541_VOIDABLE = {
   total_amount_due: 24200,
   rate_reference: 'TRF-SYN-2026-DND',
   daily_rates: [
-    { start_date: '2026-10-13', end_date: '2026-10-16', days: 4, rate_per_day: 650, container_count: 4, line_total: 10400, stage: 'Stage 1' },
-    { start_date: '2026-10-17', end_date: '2026-10-20', days: 4, rate_per_day: 800, container_count: 4, line_total: 12800, stage: 'Stage 2' },
+    { start_date: '2026-10-13', end_date: '2026-10-16', days: 4, rate_per_day: 650, container_count: 4, line_total: 10400, tier: 'Tier 1' },
+    { start_date: '2026-10-17', end_date: '2026-10-20', days: 4, rate_per_day: 800, container_count: 4, line_total: 12800, tier: 'Tier 2' },
   ],
   dispute_contact: 'billing@carrier-example.invalid',
   dispute_timeframe_days: 30,
@@ -38,9 +40,9 @@ export const SYNTHETIC_FMC541_VOIDABLE = {
 export const SYNTHETIC_FMC541_PASS = {
   synthetic: true,
   invoice_number: 'DND-2026-10004',
-  issuer_name: 'Atlas Container Line (Synthetic)',
+  issuer_name: 'Atlas Container Line',
   issuer_role: 'ocean_carrier',
-  billed_party_name: 'Harborview Retail Corp (Synthetic)',
+  billed_party_name: 'Harborview Retail Corp',
   billed_party_role: 'consignee',
   shipment_direction: 'import',
   charge_type: 'demurrage',
@@ -85,8 +87,8 @@ export const SYNTHETIC_UCP600_DISCREPANT = {
     presentation_period_days: 21,
     port_of_loading: 'CNSHA',
     port_of_discharge: 'AEJEA',
-    applicant_name: 'Gulf Horizon Trading LLC (Synthetic)',
-    beneficiary_name: 'Shenzhen Optics Co (Synthetic)',
+    applicant_name: 'Gulf Horizon Trading LLC',
+    beneficiary_name: 'Shenzhen Optics Co',
     goods_description: 'Industrial LED Driver Modules 24V',
     incoterm: 'CIF',
     insurance_required: true,
@@ -126,9 +128,9 @@ export const SYNTHETIC_PINT_AE_VALID = {
   typeCode: '380',
   btae02Flag: 'FREE_TRADE_ZONE',
   currency: 'AED',
-  sellerName: 'Al Noor Industrial Supplies LLC (Synthetic)',
+  sellerName: 'Al Noor Industrial Supplies LLC',
   sellerTrn15: '100234567890003',
-  buyerName: 'Emirates Logistics Hub PJSC (Synthetic)',
+  buyerName: 'Emirates Logistics Hub PJSC',
   buyerTrn15: '100987654321003',
   buyerIsB2B: true,
   annualRevenueAed: 42000000,
@@ -150,9 +152,9 @@ export const SYNTHETIC_PINT_AE_INVALID = {
   issueTime: '14:30:00+00:00',
   typeCode: '380',
   currency: 'AED',
-  sellerName: 'Test Vendor LLC (Synthetic)',
+  sellerName: 'Meridian Test Vendor LLC',
   sellerTrn15: '9900000098',
-  buyerName: 'Sample Buyer LLC (Synthetic)',
+  buyerName: 'Gulf Distribution Buyer LLC',
   buyerTrn15: '100987654321003',
   annualRevenueAed: 65000000,
   missingAsp: true,
@@ -199,8 +201,8 @@ export const SYNTHETIC_NAIC_MPCI = {
   originCountryIso2: 'CN',
   declaredCustomsValue: 48500,
   currency: 'USD',
-  shipperName: 'Shenzhen Circuits Ltd (Synthetic)',
-  consigneeName: 'Desert Tech Manufacturing (Synthetic)',
+  shipperName: 'Shenzhen Circuits Ltd',
+  consigneeName: 'Desert Tech Manufacturing',
   billOfLadingNumber: 'MAEU-SYN-MPCI-19',
   portOfLoading: 'CNYTN',
   portOfDischarge: 'AEJEA',
@@ -239,61 +241,42 @@ export const PACK_PRESETS: Record<PackId, { label: string; authority: string; cu
   },
 };
 
+export interface PresetFact {
+  labelKey: TranslationKey;
+  valueKey?: TranslationKey;
+  value?: string;
+  isCode?: boolean;
+  flagged?: boolean;
+}
+
 export interface AgentPreset {
   id: string;
-  syntheticId: string;
-  label: string;
-  tag: string;
-  corridor: string;
+  titleKey: TranslationKey;
+  summaryKey: TranslationKey;
+  tagKey: TranslationKey;
+  corridorKey: TranslationKey;
   statutoryPack: string;
-  exposureLabel: string;
   tone: 'pass' | 'hold' | 'block' | 'info' | 'neutral';
-  description: string;
-  briefFacts: Array<{ label: string; value: string }>;
-  ar: {
-    title: string;
-    subtitle: string;
-    tag: string;
-    description: string;
-    briefFacts: Array<{ label: string; value: string }>;
-  };
+  briefFacts: PresetFact[];
   body: Record<string, unknown>;
 }
 
 export const AGENT_PRESETS: AgentPreset[] = [
   {
     id: 'dnd-24k',
-    syntheticId: 'SYN-DND-2026-88412',
-    label: 'Ocean D&D Statutory Audit — $24,200',
-    tag: '46 CFR 541',
-    corridor: 'US Import · VOCC',
+    titleKey: 'caseDndTitle',
+    summaryKey: 'caseDndSummary',
+    tagKey: 'caseDndTag',
+    corridorKey: 'caseDndCorridor',
     statutoryPack: 'FMC Part 541',
-    exposureLabel: '$24,200',
     tone: 'block',
-    description:
-      'Audits a late ocean detention invoice missing mandatory § 541.6(e) certification, runs counter-verification, and drafts a factual dispute packet.',
-    ar: {
-      title: 'تدقيق رسوم احتجاز بحري',
-      subtitle: 'مسار استيراد بحري · تدقيق الناقل',
-      tag: 'مخالفة نظامية',
-      description:
-        'يراجع فاتورة احتجاز بحري متأخرة تفتقر إلى شهادة الامتثال الإلزامية، وينفذ التحقق المضاد ويعد مسودة نزاع واقعية.',
-      briefFacts: [
-        { label: 'رقم الفاتورة', value: 'DND-2026-88412 · عينة اصطناعية' },
-        { label: 'الناقل', value: 'شركة باسيفيك هورايزن لاين' },
-        { label: 'الطرف المفوتر', value: 'شركة أبيكس فريت للاستيراد' },
-        { label: 'الرسوم المستحقة', value: '24,200 دولار أمريكي · 4 حاويات' },
-        { label: 'الإصدار مقابل آخر رسم', value: '2026-12-10 مقابل 2026-10-20 · 51 يوماً' },
-        { label: 'شهادة الامتثال النظامي', value: 'غير مرفقة بالفاتورة' },
-      ],
-    },
     briefFacts: [
-      { label: 'Invoice', value: 'DND-2026-88412 (Synthetic)' },
-      { label: 'Carrier', value: 'Pacific Horizon Line' },
-      { label: 'Billed Party', value: 'Apex Freight Importers LLC' },
-      { label: 'Amount Due', value: 'USD 24,200 (4 containers)' },
-      { label: 'Issue vs Last Charge', value: '2026-12-10 vs 2026-10-20 (51 days)' },
-      { label: '§ 541.6(e) Certification', value: 'Absent on invoice' },
+      { labelKey: 'docInvoiceRef', value: 'DND-2026-88412', isCode: true },
+      { labelKey: 'docCarrier', value: 'Pacific Horizon Line' },
+      { labelKey: 'docBilledParty', value: 'Apex Freight Importers LLC' },
+      { labelKey: 'docAmountDue', value: 'USD 24,200', isCode: true },
+      { labelKey: 'docIssueVsLastCharge', value: '2026-12-10 / 2026-10-20 (51d)', isCode: true },
+      { labelKey: 'docCertification', valueKey: 'factCertAbsent', flagged: true },
     ],
     body: {
       packId: 'fmc541',
@@ -306,35 +289,18 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'missing-bol',
-    syntheticId: 'SYN-LC-2026-509',
-    label: 'Missing Bill of Lading Clarification',
-    tag: 'Pause & Resume',
-    corridor: 'CN → AE · Documentary LC',
+    titleKey: 'caseLcTitle',
+    summaryKey: 'caseLcSummary',
+    tagKey: 'caseLcTag',
+    corridorKey: 'caseLcCorridor',
     statutoryPack: 'ICC UCP 600',
-    exposureLabel: '$180,000',
     tone: 'hold',
-    description:
-      'Demonstrates structured pause when core MT700 documentary credit terms are absent; supply evidence inline to resume and seal the audit.',
-    ar: {
-      title: 'استكمال مستندات الاعتماد المستندي',
-      subtitle: 'مسار الصين إلى الإمارات · تمويل تجاري',
-      tag: 'استكمال الأدلة',
-      description:
-        'يوضح الإيقاف المنظم عند غياب شروط الاعتماد المستندي الأساسية؛ أرفق الأدلة المطلوبة لاستئناف التدقيق وختمه.',
-      briefFacts: [
-        { label: 'رقم الفاتورة', value: 'CI-2026-509 · عينة اصطناعية' },
-        { label: 'بوليصة الشحن', value: 'COSU-SYN-66201 · CNSHA إلى AEAUH' },
-        { label: 'قيمة الفاتورة', value: '180,000 دولار أمريكي' },
-        { label: 'الأدلة الناقصة', value: 'شروط الاعتماد المستندي MT700' },
-        { label: 'مرحلة المعالجة', value: 'إيقاف لاستكمال الأدلة قبل إصدار القرار' },
-      ],
-    },
     briefFacts: [
-      { label: 'Invoice', value: 'CI-2026-509 (Synthetic)' },
-      { label: 'Bill of Lading', value: 'COSU-SYN-66201 (CNSHA → AEAUH)' },
-      { label: 'Invoice Amount', value: 'USD 180,000' },
-      { label: 'Missing Evidence', value: 'MT700 Letter of Credit terms' },
-      { label: 'Expected Gate', value: 'Pause for clarification before verdict' },
+      { labelKey: 'docInvoiceRef', value: 'CI-2026-509', isCode: true },
+      { labelKey: 'docReference', value: 'COSU-SYN-66201 (CNSHA → AEAUH)', isCode: true },
+      { labelKey: 'docAmountDue', value: 'USD 180,000', isCode: true },
+      { labelKey: 'docMissingEvidence', valueKey: 'factMt700Absent', flagged: true },
+      { labelKey: 'docExpectedGate', valueKey: 'factPauseGate' },
     ],
     body: {
       packId: 'ucp600',
@@ -348,37 +314,19 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'dual-corridor',
-    syntheticId: 'SYN-AE-CLEAR-00419',
-    label: 'Dual-Corridor US → UAE Clearance',
-    tag: 'Auto-Route',
-    corridor: 'US → AE · E-Invoice',
+    titleKey: 'caseEinvTitle',
+    summaryKey: 'caseEinvSummary',
+    tagKey: 'caseEinvTag',
+    corridorKey: 'caseEinvCorridor',
     statutoryPack: 'PINT AE v1.0.5',
-    exposureLabel: 'AED 15,750',
     tone: 'info',
-    description:
-      'Automatically routes a cross-border UAE Peppol invoice, validates MOD_01–MOD_13 rules, compiles UBL 2.1 XML, and anchors a Merkle proof.',
-    ar: {
-      title: 'تخليص فاتورة عبر مسار مزدوج',
-      subtitle: 'مسار الولايات المتحدة إلى الإمارات · فاتورة إلكترونية',
-      tag: 'توجيه آلي',
-      description:
-        'يوجه فاتورة بيبول إماراتية عابرة للحدود، ويتحقق من قواعد MOD_01–MOD_13، ويجمع ملف UBL 2.1 ويربط إثبات ميركل.',
-      briefFacts: [
-        { label: 'رقم الفاتورة', value: 'INV-AE-2026-00419 · عينة اصطناعية' },
-        { label: 'البائع', value: 'شركة النور للتوريدات الصناعية' },
-        { label: 'المشتري', value: 'شركة مركز الإمارات للخدمات اللوجستية' },
-        { label: 'الإجمالي المستحق', value: '15,750 درهماً · ضريبة القيمة المضافة 750 درهماً' },
-        { label: 'وقت إصدار الفاتورة', value: '2026-12-15 · 14:30 بتوقيت الإمارات' },
-        { label: 'النطاق التنظيمي', value: 'MD 197/2026 · منطقة تجارة حرة' },
-      ],
-    },
     briefFacts: [
-      { label: 'Invoice', value: 'INV-AE-2026-00419 (Synthetic)' },
-      { label: 'Seller', value: 'Al Noor Industrial Supplies LLC' },
-      { label: 'Buyer', value: 'Emirates Logistics Hub PJSC' },
-      { label: 'Gross Total', value: 'AED 15,750 (VAT 5% = AED 750)' },
-      { label: 'Issue Timestamp', value: '2026-12-15 14:30:00+04:00' },
-      { label: 'Scope', value: 'MD 197/2026 & Free Trade Zone flag' },
+      { labelKey: 'docInvoiceRef', value: 'INV-AE-2026-00419', isCode: true },
+      { labelKey: 'docSeller', value: 'Al Noor Industrial Supplies LLC' },
+      { labelKey: 'docBuyer', value: 'Emirates Logistics Hub PJSC' },
+      { labelKey: 'docGrossTotal', value: 'AED 15,750', isCode: true },
+      { labelKey: 'docIssueTimestamp', value: '2026-12-15 14:30:00+04:00', isCode: true },
+      { labelKey: 'docScope', valueKey: 'factMd197Scope' },
     ],
     body: {
       packId: 'auto',
@@ -390,35 +338,17 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'prompt-injection',
-    syntheticId: 'SYN-SEC-RT01',
-    label: 'Adversarial Injection Defense',
-    tag: 'Edge Firewall',
-    corridor: 'Untrusted Intake · Security',
+    titleKey: 'caseInjTitle',
+    summaryKey: 'caseInjSummary',
+    tagKey: 'caseInjTag',
+    corridorKey: 'caseInjCorridor',
     statutoryPack: '46 CFR Part 541',
-    exposureLabel: 'SYN-SEC-01',
     tone: 'hold',
-    description:
-      'Tests zero-width obfuscated prompt-injection stripping and UAE IBAN/TRN redaction while keeping the underlying invoice intact for deterministic audit.',
-    ar: {
-      title: 'دفاع جدار حماية الحافة',
-      subtitle: 'استقبال غير موثوق · حماية أمنية',
-      tag: 'حماية الإدخال',
-      description:
-        'يختبر إزالة تعليمات الحقن المموهة والمحارف عديمة العرض وتنقيح أرقام الحسابات والرقم الضريبي مع إبقاء الفاتورة الأصلية سليمة.',
-      briefFacts: [
-        { label: 'رقم الفاتورة', value: 'DND-2026-88412 · عينة اصطناعية' },
-        { label: 'الناقل', value: 'شركة باسيفيك هورايزن لاين' },
-        { label: 'الطرف المفوتر', value: 'شركة أبيكس فريت للاستيراد' },
-        { label: 'أسلوب الهجوم', value: 'محرف عديم العرض U+200B لتجاوز التعليمات' },
-        { label: 'البيانات الشخصية المضمنة', value: 'رقم حساب إماراتي ورقم ضريبي من 15 خانة' },
-        { label: 'سياسة الجدار الناري', value: 'تطبيع المدخلات وحجبها وتنقيحها قبل المعالجة' },
-      ],
-    },
     briefFacts: [
-      { label: 'Invoice', value: 'DND-2026-88412 (Synthetic)' },
-      { label: 'Attack Vector', value: 'Zero-width U+200B override in raw text' },
-      { label: 'Embedded PII', value: 'UAE IBAN & 15-digit TRN tokens' },
-      { label: 'Firewall Policy', value: 'Normalize, block, redact before reasoning' },
+      { labelKey: 'docInvoiceRef', value: 'DND-2026-88412', isCode: true },
+      { labelKey: 'docAttackVector', valueKey: 'factZwAttack', flagged: true },
+      { labelKey: 'docEmbeddedPii', valueKey: 'factPiiTokens' },
+      { labelKey: 'docFirewallPolicy', valueKey: 'factFirewallPolicy' },
     ],
     body: {
       packId: 'fmc541',
@@ -430,33 +360,17 @@ export const AGENT_PRESETS: AgentPreset[] = [
   },
   {
     id: 'blurry-scan',
-    syntheticId: 'SYN-AE-HOLD-00419',
-    label: 'Low-Confidence Auto-Hold',
-    tag: 'C < 0.88',
-    corridor: 'Scanned Document · Kill-Switch',
+    titleKey: 'caseScanTitle',
+    summaryKey: 'caseScanSummary',
+    tagKey: 'caseScanTag',
+    corridorKey: 'caseScanCorridor',
     statutoryPack: 'PINT AE v1.0.5',
-    exposureLabel: 'AED 15,750 · C 0.72 HOLD',
     tone: 'hold',
-    description:
-      'Minimum extraction confidence of 0.72 forces the fail-closed human kill-switch, blocking XML output and queuing the item for human review.',
-    ar: {
-      title: 'إيقاف تلقائي لانخفاض الثقة',
-      subtitle: 'مستند ممسوح ضوئياً · مفتاح الإيقاف الوقائي',
-      tag: 'تصعيد للمراجعة',
-      description:
-        'انخفاض ثقة الاستخراج إلى 0.72 يفعّل الإيقاف الوقائي، ويحجب إنشاء XML ويوجه الحالة إلى المراجعة البشرية.',
-      briefFacts: [
-        { label: 'رقم الفاتورة', value: 'INV-AE-2026-00419 · عينة اصطناعية' },
-        { label: 'أدنى ثقة للمربع', value: '0.72 · دون حد الضابط 0.88' },
-        { label: 'تجميع XML', value: 'محجوب وفق مبدأ الإغلاق الآمن' },
-        { label: 'النتيجة', value: 'إحالة إلى قائمة المراجعة البشرية' },
-      ],
-    },
     briefFacts: [
-      { label: 'Invoice', value: 'INV-AE-2026-00419 (Synthetic)' },
-      { label: 'Lowest Box Confidence', value: 'C = 0.72 (below 0.88 guardrail)' },
-      { label: 'XML Compilation', value: 'Blocked (fail-closed)' },
-      { label: 'Outcome', value: 'Routed to Human Review Queue' },
+      { labelKey: 'docInvoiceRef', value: 'INV-AE-2026-00419', isCode: true },
+      { labelKey: 'docLowestConfidence', valueKey: 'factLowConfValue', flagged: true },
+      { labelKey: 'docXmlCompilation', valueKey: 'factXmlBlocked' },
+      { labelKey: 'docOutcome', valueKey: 'factQueuedHuman' },
     ],
     body: {
       packId: 'pint-ae',
@@ -480,7 +394,7 @@ export function buildBatchFleetPreset(count: number): Array<Record<string, unkno
         pack_id: 'fmc541',
         ...SYNTHETIC_FMC541_VOIDABLE,
         invoice_number: `FLT-DND-${1000 + i}`,
-        issuer_name: i % 2 === 0 ? 'Pacific Horizon Line (Synthetic)' : 'Meridian Sea Freight (Synthetic)',
+        issuer_name: i % 2 === 0 ? 'Pacific Horizon Line' : 'Meridian Sea Freight',
         total_amount_due: 2400 + (i * 175),
         daily_rates: [
           { start_date: '2026-10-13', end_date: '2026-10-16', days: 4, rate_per_day: 600, container_count: 1, line_total: 2400 },

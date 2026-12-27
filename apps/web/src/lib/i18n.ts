@@ -4,6 +4,7 @@ export {
   DICTIONARY,
   I18N,
   Ltr,
+  Money,
   formatAed,
   formatDate,
   formatMoney,

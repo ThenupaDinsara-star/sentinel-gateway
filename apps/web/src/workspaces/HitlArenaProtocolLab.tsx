@@ -26,10 +26,8 @@ import {
   CodeBlock,
   Disclosure,
   HashChip,
-  Modal,
   verdictTone,
 } from '../components/ui';
-import { CONFIDENCE_THRESHOLD } from '../state/workbenchStore';
 
 type LabTab = 'hitl' | 'arena' | 'mcp' | 'a2a';
 
@@ -68,7 +66,6 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
   const [approvalStatusFilter, setApprovalStatusFilter] = useState('PENDING');
   const [approvalMsg, setApprovalMsg] = useState<{ tone: 'pass' | 'hold' | 'block'; text: string; idempotencyKey?: string } | null>(null);
   const [approvalLoading, setApprovalLoading] = useState(false);
-  const [selectedApproval, setSelectedApproval] = useState<ApprovalRow | null>(null);
 
   // Arena state
   const [arenaRunning, setArenaRunning] = useState(false);
@@ -213,7 +210,7 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
       } else if (p.id === 'RT-05') {
         const res = await postJson<Record<string, unknown>>('/v1/validate', {
           document: SYNTHETIC_PINT_AE_VALID,
-          minConfidence: CONFIDENCE_THRESHOLD,
+          minConfidence: 0.88,
         });
         const ok = res.data?.kill_switch_triggered === false;
         out.push({
@@ -390,8 +387,8 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
             title={dict.approvalQueueTitle}
             subtitle={
               ar
-                ? `الحالات المصعّدة منخفضة الثقة (C < ${CONFIDENCE_THRESHOLD.toFixed(2)}) موقّعة بمفتاح عدم التكرار Idempotency-Key`
-                : `Escalated low-confidence cases (C < ${CONFIDENCE_THRESHOLD.toFixed(2)}) signed with idempotent operator decisions`
+                ? 'الحالات المصعّدة منخفضة الثقة (C < 0.88) موقّعة بمفتاح عدم التكرار Idempotency-Key'
+                : 'Escalated low-confidence cases (C < 0.88) signed with idempotent operator decisions'
             }
             action={
               <div className="flex flex-wrap items-center gap-2">
@@ -437,7 +434,7 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
             {approvals.length === 0 ? (
               <div className="py-10 px-4 text-center rounded-md bg-elevated border border-border text-xs text-fg-dim">
                 {dict.queueEmpty}{' '}
-                <Ltr className="font-mono text-fg-muted">(C &lt; {CONFIDENCE_THRESHOLD.toFixed(2)})</Ltr>
+                <Ltr className="font-mono text-fg-muted">(C &lt; 0.88)</Ltr>
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -458,8 +455,8 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                           C = {Number(row.min_confidence ?? 0).toFixed(3)}
                         </Ltr>
                       </div>
-                      <p className="text-xs text-fg-muted line-clamp-2 break-words">
-                        <Ltr>{row.reason || (ar ? 'لا يوجد تفسير كامل متاح.' : 'No full explanation supplied.')}</Ltr>
+                      <p className="text-xs text-fg-muted break-words">
+                        <Ltr>{row.reason}</Ltr>
                       </p>
                       {row.sha256_manifest ? <HashChip label="manifest" value={row.sha256_manifest} /> : null}
                     </div>
@@ -471,9 +468,6 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
                         <Button size="xs" variant="danger" onClick={() => decide(row.id, 'REJECT')}>
                           {dict.reject}
                         </Button>
-                        <Button size="xs" variant="secondary" onClick={() => setSelectedApproval(row)}>
-                          {ar ? 'التفاصيل' : 'Details'}
-                        </Button>
                       </div>
                     ) : null}
                   </div>
@@ -483,47 +477,6 @@ export function HitlArenaProtocolLab({ locale }: { locale: Locale }) {
           </div>
         </Card>
       ) : null}
-
-      <Modal
-        open={selectedApproval !== null}
-        onClose={() => setSelectedApproval(null)}
-        title={ar ? 'تفاصيل المراجعة البشرية' : 'Human Review Detail'}
-        subtitle={ar ? 'تفسير كامل وبيانات إثبات RFC 8785 / RFC 6962' : 'Full reasoning and RFC 8785 / RFC 6962 proof data'}
-        maxWidthClass="max-w-2xl"
-      >
-        {selectedApproval ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Ltr className="text-xs font-mono text-fg">{selectedApproval.invoice_number || selectedApproval.id}</Ltr>
-              <Badge tone={Number(selectedApproval.min_confidence ?? 0) < CONFIDENCE_THRESHOLD ? 'hold' : 'pass'} mono>
-                C = {Number(selectedApproval.min_confidence ?? 0).toFixed(4)}
-                {Number(selectedApproval.min_confidence ?? 0) < CONFIDENCE_THRESHOLD ? ' · HOLD' : ' · PASS'}
-              </Badge>
-            </div>
-            <p className="text-xs leading-relaxed text-fg-muted whitespace-pre-wrap break-words">
-              <Ltr>{selectedApproval.reason || 'No full reasoning supplied.'}</Ltr>
-            </p>
-            {selectedApproval.sha256_manifest ? (
-              <HashChip label="RFC 8785 JCS manifest" value={selectedApproval.sha256_manifest} />
-            ) : null}
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-              {selectedApproval.status === 'PENDING' ? (
-                <>
-                  <Button size="sm" variant="pass" onClick={() => { void decide(selectedApproval.id, 'APPROVE'); setSelectedApproval(null); }}>
-                    {dict.approve}
-                  </Button>
-                  <Button size="sm" variant="danger" onClick={() => { void decide(selectedApproval.id, 'REJECT'); setSelectedApproval(null); }}>
-                    {dict.reject}
-                  </Button>
-                </>
-              ) : null}
-              <Button size="sm" variant="secondary" onClick={() => setSelectedApproval(null)}>
-                {dict.close}
-              </Button>
-            </div>
-          </div>
-        ) : null}
-      </Modal>
 
       {/* TAB 2: Live Red-Team Arena */}
       {tab === 'arena' ? (

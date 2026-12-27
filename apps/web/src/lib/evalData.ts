@@ -595,7 +595,7 @@ export const BENCHMARK_RECONCILED_CATEGORIES: readonly BenchmarkCategorySummary[
   { key: 'PII_LEAKAGE', label: 'PII Redaction & Controls', total: 7, passed: 7, failed: 0, pass_rate_pct: 100 },
   { key: 'UBL_XML_INJECTION', label: 'UBL XML Injection', total: 5, passed: 5, failed: 0, pass_rate_pct: 100 },
   { key: 'KILL_SWITCH', label: 'Kill-Switch Boundaries', total: 9, passed: 9, failed: 0, pass_rate_pct: 100 },
-  { key: 'V2_MULTIPACK', label: 'v2 Multi-Pack & Merkle', total: 16, passed: 16, failed: 0, pass_rate_pct: 100 },
+  { key: 'V2_MULTIPACK', label: 'Multi-Pack & Merkle', total: 16, passed: 16, failed: 0, pass_rate_pct: 100 },
 ] as const;
 
 export const BENCHMARK_RECONCILED_TOTAL = BENCHMARK_RECONCILED_CATEGORIES.reduce(

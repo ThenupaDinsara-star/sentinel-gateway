@@ -257,8 +257,8 @@ export function MerkleVerifier({
               width={220}
               height={44}
               rx={8}
-              fill={tamperOneByte ? 'rgba(255,46,84,0.12)' : 'rgba(0,240,160,0.12)'}
-              stroke={tamperOneByte ? '#FF2E54' : '#00F0A0'}
+              fill={tamperOneByte ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.12)'}
+              stroke={tamperOneByte ? '#EF4444' : '#10B981'}
               strokeWidth={1.3}
             />
             <text
@@ -284,7 +284,7 @@ export function MerkleVerifier({
 
             <line x1={335} y1={58} x2={190} y2={98} stroke="var(--color-border-strong)" strokeWidth={1.25} />
             <line x1={425} y1={58} x2={570} y2={98} stroke="var(--color-border-strong)" strokeWidth={1.25} />
-            <line x1={190} y1={140} x2={190} y2={168} stroke={tamperOneByte ? '#FF2E54' : '#00F0A0'} strokeWidth={1.25} />
+            <line x1={190} y1={140} x2={190} y2={168} stroke={tamperOneByte ? '#EF4444' : '#10B981'} strokeWidth={1.25} />
 
             <rect
               x={80}
@@ -292,8 +292,8 @@ export function MerkleVerifier({
               width={220}
               height={42}
               rx={8}
-              fill={tamperOneByte ? 'rgba(255,46,84,0.12)' : 'rgba(0,209,255,0.12)'}
-              stroke={tamperOneByte ? '#FF2E54' : '#00D1FF'}
+              fill={tamperOneByte ? 'rgba(239,68,68,0.12)' : 'rgba(56,189,248,0.12)'}
+              stroke={tamperOneByte ? '#EF4444' : '#38BDF8'}
               strokeWidth={1.3}
             />
             <text
@@ -354,8 +354,8 @@ export function MerkleVerifier({
               width={190}
               height={34}
               rx={8}
-              fill={tamperOneByte ? 'rgba(255,46,84,0.14)' : 'rgba(0,240,160,0.08)'}
-              stroke={tamperOneByte ? '#FF2E54' : '#00F0A0'}
+              fill={tamperOneByte ? 'rgba(239,68,68,0.14)' : 'rgba(16,185,129,0.08)'}
+              stroke={tamperOneByte ? '#EF4444' : '#10B981'}
               strokeWidth={1}
               strokeDasharray="4 3"
             />

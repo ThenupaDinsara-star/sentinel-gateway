@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { ar, en, formatAed, formatMoney, formatUsd } from '../i18n/index';
 import { INITIAL_HEALTH_STATE, requestHealth } from '../lib/health';
 import { EvidenceGraphPanel, formatGateTiming } from '../workspaces/AgentMissionControl';
-import { syntheticTuples } from '../workspaces/VisionExtractor';
 import { AGENT_PRESETS } from '../lib/presets';
 import {
   CONFIDENCE_THRESHOLD,
@@ -112,27 +111,19 @@ describe('terminal display precision', () => {
     expect(held.phase).toBe('HALTED_APPROVAL');
     expect(isTerminalProofAllowed(held)).toBe(false);
   });
-  it('keeps synthetic USD and AED grounding tuples scoped to the selected invoice', () => {
-    const usd = syntheticTuples('INV-005');
-    const aed = syntheticTuples('INV-AE-2026-00419');
-    expect(usd.find((tuple) => tuple.field_name === 'grossTotal')?.value).toBe(1564);
-    expect(usd.find((tuple) => tuple.field_name === 'grossTotal')?.source_quote).toBe('Total Due: USD 1,564.00');
-    expect(aed.find((tuple) => tuple.field_name === 'grossTotal')?.value).toBe(15750);
-    expect(aed.find((tuple) => tuple.field_name === 'grossTotal')?.source_quote).toBe('Total Due: AED 15,750.00');
+  it('assigns every queue scenario a unique ID and localized metadata', () => {
+    expect(new Set(AGENT_PRESETS.map((preset) => preset.id)).size).toBe(AGENT_PRESETS.length);
+    expect(AGENT_PRESETS.every((preset) => preset.titleKey in en && preset.statutoryPack.length > 0)).toBe(true);
   });
-  it('assigns every queue scenario a unique synthetic ID and exposure label', () => {
-    expect(new Set(AGENT_PRESETS.map((preset) => preset.syntheticId)).size).toBe(AGENT_PRESETS.length);
-    expect(new Set(AGENT_PRESETS.map((preset) => preset.exposureLabel)).size).toBe(AGENT_PRESETS.length);
-  });
-  it('formats currencies once with stable code-first grouping in EN and AR', () => {
-    expect(formatUsd(24_200)).toBe('US$ 24,200');
+  it('formats currencies once with stable ISO code-first grouping in EN and AR', () => {
+    expect(formatUsd(24_200)).toBe('USD 24,200');
     expect(formatAed(55_720)).toBe('AED 55,720');
-    expect(formatUsd(180_000)).toBe('US$ 180,000');
-    expect(formatMoney(24_200, 'USD', 'ar')).toBe('US$ 24,200');
-    expect(formatMoney(Number.NaN, 'USD')).toBe('US$ 0');
+    expect(formatUsd(180_000)).toBe('USD 180,000');
+    expect(formatMoney(24_200, 'USD', 'ar')).toBe('USD 24,200');
+    expect(formatMoney(Number.NaN, 'USD')).toBe('USD 0');
 
     for (const value of [formatUsd(24_200), formatMoney(24_200, 'USD', 'ar')]) {
-      expect(value).not.toMatch(/\$US\$|24,20024,200/);
+      expect(value).not.toMatch(/\$US\$|US\$|24,20024,200/);
     }
   });
 
@@ -150,7 +141,7 @@ describe('terminal display precision', () => {
     expect(
       enKeys.filter((key) => {
         const typedKey = key as keyof typeof en;
-        return ar[typedKey] === en[typedKey] && !['privacyValue', 'labTabMcp', 'labTabA2a'].includes(key);
+        return ar[typedKey] === en[typedKey] && !['privacyValue', 'labTabMcp', 'labTabA2a', 'caseDndTag'].includes(key);
       })
     ).toEqual([]);
   });

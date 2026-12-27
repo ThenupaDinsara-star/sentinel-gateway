@@ -3,18 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="google" content="notranslate" />
-    <meta name="app-version" content="v3.0.1" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
-      rel="stylesheet"
-    />
     <title>Sentinel Gateway — Trade Compliance Clearinghouse</title>
     <meta
       name="description"
-      content="Automated Invoice Verification, Cryptographic Archiving & Factual Draft Generation — Not Legal Advice, Not a Bank, Not a Customs Broker, Not an FTA-Accredited ASP."
+      content="Automated Invoice Verification, Cryptographic Archiving & Factual Draft Generation — NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP."
     />
     <script>
       (function () {
@@ -38,6 +30,7 @@
         root.classList.toggle('dark', theme === 'dark');
         root.dir = locale === 'ar' ? 'rtl' : 'ltr';
         root.lang = locale;
+        root.style.colorScheme = theme;
       })();
     </script>
   </head>

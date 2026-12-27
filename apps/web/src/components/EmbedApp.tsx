@@ -3,7 +3,7 @@ import { ShieldAlert, Play, ExternalLink, Lock, Download } from 'lucide-react';
 import { APP_VERSION } from '../config/version';
 import { postJson, resolveApiUrl, safeHref } from '../lib/api';
 import { SYNTHETIC_FMC541_VOIDABLE } from '../lib/presets';
-import { I18N, Ltr, formatNumber, formatUsd, type Locale } from '../i18n/index';
+import { I18N, Ltr, Money, formatNumber, formatUsd, type Locale } from '../i18n/index';
 import { Badge, Button, Card, Disclosure, HashChip, verdictTone } from './ui';
 import { SentinelLogo } from './Icons';
 
@@ -13,6 +13,7 @@ interface TeaserResult {
   verdict?: string;
   voidable?: boolean;
   total_unenforceable_usd?: number;
+  unlock_price_usd?: number;
   roi_multiple?: number;
   sha256_manifest?: string;
   leaf_hash?: string;
@@ -155,9 +156,9 @@ export function EmbedApp() {
                   </div>
                 </div>
                 <div className="bg-elevated rounded-md p-3 border border-border">
-                  <div className="text-[11px] text-fg-dim">{dict.unenforceableUsd}</div>
-                  <div className="text-base font-semibold font-mono tabular-nums text-block-ink mt-1">
-                    <Ltr>{formatUsd(Number(result.total_unenforceable_usd ?? 0), locale)}</Ltr>
+                  <div className="text-[12px] text-fg-dim">{dict.unenforceableUsd}</div>
+                  <div className="text-[18px] font-semibold text-block-ink mt-1">
+                    <Money amount={Number(result.total_unenforceable_usd ?? 0)} currency="USD" />
                   </div>
                 </div>
                 <div className="bg-elevated rounded-md p-3 border border-border">
@@ -189,7 +190,9 @@ export function EmbedApp() {
                       ? `تم رصد ${result.locked_defects_count} مخالفة إضافية في العرض المختصر`
                       : `${result.locked_defects_count} additional defect(s) detected in teaser mode`}
                   </span>
-                  <span>{ar ? 'عرض واقعي كامل بعد التدقيق' : 'Full factual view after audit'}</span>
+                  <Ltr className="font-mono text-fg tabular-nums">
+                    {ar ? 'تفعيل' : 'Unlock'} {formatUsd(Number(result.unlock_price_usd ?? 149), locale)}
+                  </Ltr>
                 </div>
               ) : null}
 

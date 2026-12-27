@@ -76,16 +76,16 @@
   wrapper.style.borderRadius = '10px';
   wrapper.style.overflow = 'hidden';
   wrapper.style.border =
-    theme === 'light' ? '1px solid #E4E4E7' : '1px solid #27272A';
-  wrapper.style.backgroundColor = theme === 'light' ? '#FFFFFF' : '#111113';
+    theme === 'light' ? '1px solid #E2E8F0' : '1px solid rgba(255, 255, 255, 0.08)';
+  wrapper.style.backgroundColor = theme === 'light' ? '#FFFFFF' : '#12151C';
   wrapper.style.boxShadow =
     theme === 'light'
-      ? '0 1px 2px rgba(9, 9, 11, 0.04), 0 8px 24px rgba(9, 9, 11, 0.04)'
+      ? '0 1px 3px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.04)'
       : '0 8px 24px -14px rgba(0, 0, 0, 0.65)';
 
   const iframe = document.createElement('iframe');
   iframe.src = iframeUrl.toString();
-  iframe.title = 'Sentinel Gateway Invoice Scanner v3.0.1';
+  iframe.title = 'Sentinel Gateway Invoice Scanner v3.1.0';
   iframe.loading = 'lazy';
   iframe.setAttribute(
     'sandbox',
@@ -96,17 +96,17 @@
   iframe.style.height = `${DEFAULT_HEIGHT}px`;
   iframe.style.border = '0';
   iframe.style.display = 'block';
-  iframe.style.backgroundColor = theme === 'light' ? '#FAFAFA' : '#09090B';
+  iframe.style.backgroundColor = theme === 'light' ? '#F5F6F8' : '#0B0D11';
 
   const fallback = document.createElement('div');
-  fallback.style.padding = '9px 14px';
-  fallback.style.fontSize = '12px';
-  fallback.style.lineHeight = '1.4';
+  fallback.style.padding = '10px 16px';
+  fallback.style.fontSize = '12.5px';
+  fallback.style.lineHeight = '1.45';
   fallback.style.fontFamily =
-    '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif';
+    'system-ui, -apple-system, "Inter", "Segoe UI", sans-serif';
   fallback.style.borderTop =
-    theme === 'light' ? '1px solid #E4E4E7' : '1px solid #27272A';
-  fallback.style.color = theme === 'light' ? '#52525B' : '#8F8F98';
+    theme === 'light' ? '1px solid #E2E8F0' : '1px solid rgba(255, 255, 255, 0.07)';
+  fallback.style.color = theme === 'light' ? '#475569' : '#8F98A8';
   fallback.style.display = 'flex';
   fallback.style.flexWrap = 'wrap';
   fallback.style.justifyContent = 'space-between';
@@ -114,14 +114,14 @@
   fallback.style.gap = '12px';
 
   const label = document.createElement('span');
-  label.textContent = 'Sentinel Gateway v3.0.1 Verification Widget';
+  label.textContent = 'Sentinel Gateway v3.1.0 Verification Widget';
 
   const link = document.createElement('a');
   link.href = iframeUrl.toString();
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   link.textContent = 'Open standalone scanner';
-  link.style.color = theme === 'light' ? '#09090B' : '#FAFAFA';
+  link.style.color = theme === 'light' ? '#0F172A' : '#F4F5F7';
   link.style.textDecoration = 'underline';
   link.style.whiteSpace = 'nowrap';
 

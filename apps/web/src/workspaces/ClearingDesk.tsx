@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, Suspense, lazy } from 'react';
 import {
   FileUp,
   Play,
   Printer,
   Download,
   Lock,
+  Unlock,
   ShieldAlert,
   ShieldCheck,
   CheckCircle2,
@@ -14,12 +15,14 @@ import {
   Share2,
   Check,
   Scale,
+  CreditCard,
   Mail,
+  Plus,
+  BookmarkPlus,
+  FileWarning,
 } from 'lucide-react';
 import { APP_VERSION } from '../config/version';
-import { CONFIDENCE_THRESHOLD } from '../state/workbenchStore';
 import { postJson, resolveApiUrl, safeHref } from '../lib/api';
-import { writeTextToClipboard } from '../lib/clipboard';
 import {
   PACK_PRESETS,
   SYNTHETIC_FMC541_PASS,
@@ -28,7 +31,7 @@ import {
   SYNTHETIC_PINT_AE_VALID,
   type PackId,
 } from '../lib/presets';
-import { DICTIONARY, I18N, Ltr, formatAed, formatMoney, formatNumber, formatUsd, type Locale } from '../i18n/index';
+import { I18N, Ltr, Money, formatAed, formatNumber, formatUsd, type Locale } from '../i18n/index';
 import {
   Badge,
   Button,
@@ -41,6 +44,13 @@ import {
   Modal,
   verdictTone,
 } from '../components/ui';
+
+const BundleAuditModal = lazy(() =>
+  import('../components/BundleAuditModal').then((m) => ({ default: m.BundleAuditModal }))
+);
+const DisputePacketDrawer = lazy(() =>
+  import('../components/DisputePacketDrawer').then((m) => ({ default: m.DisputePacketDrawer }))
+);
 
 interface Finding {
   packId?: string;
@@ -88,9 +98,13 @@ export function ClearingDesk({
   const [hoverRuleId, setHoverRuleId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
-  const [shareCopyError, setShareCopyError] = useState(false);
 
   const [rebuttalOpen, setRebuttalOpen] = useState(false);
+  const [bundleOpen, setBundleOpen] = useState(false);
+  const [disputeCaseId, setDisputeCaseId] = useState<string | null>(null);
+  const [savingCase, setSavingCase] = useState(false);
+  const [savedCaseId, setSavedCaseId] = useState<string | null>(null);
+  const [checkoutInfo, setCheckoutInfo] = useState<Record<string, unknown> | null>(null);
   const [contingencyOpen, setContingencyOpen] = useState(false);
   const [leadForm, setLeadForm] = useState({ email: '', company: '', exposure_usd: '24200', notes: '' });
   const [leadResult, setLeadResult] = useState<Record<string, unknown> | null>(null);
@@ -102,6 +116,42 @@ export function ClearingDesk({
     setResult(null);
     setValidateExtra(null);
     setError(null);
+    setSavedCaseId(null);
+  };
+
+  const handleSaveToCases = async () => {
+    if (!result) return;
+    setSavingCase(true);
+    let parsed: Record<string, unknown> = {};
+    try {
+      parsed = JSON.parse(payloadText) as Record<string, unknown>;
+    } catch {
+      parsed = {};
+    }
+    const invNum = String(parsed.invoice_number ?? parsed.invoiceNumber ?? result.run_id ?? packId);
+    const res = await postJson<{ case?: { case_id?: string } }>('/v1/cases', {
+      run_id: typeof result.run_id === 'string' ? result.run_id : undefined,
+      invoice_number: invNum,
+      pack_id: String(result.pack_id ?? packId),
+      verdict: String(result.verdict ?? result.status ?? 'FAIL'),
+      currency: String(result.currency ?? PACK_PRESETS[packId].currency),
+      exposure_amount: Number(result.total_unenforceable_usd ?? result.total_exposure ?? 0),
+      counterparty: String(parsed.issuer_name ?? parsed.sellerName ?? '') || undefined,
+      bol_number: typeof parsed.bol_number === 'string' ? parsed.bol_number : undefined,
+      container_number: typeof parsed.container_number === 'string' ? parsed.container_number : undefined,
+      case_source: 'live',
+      findings: findings.map((f) => ({
+        ruleId: f.ruleId || 'RULE',
+        clause: f.clause || '',
+        severity: f.severity || 'HIGH',
+        message: f.message || '',
+        remediation: f.remediation,
+      })),
+    });
+    setSavingCase(false);
+    if (res.data?.case?.case_id) {
+      setSavedCaseId(res.data.case.case_id);
+    }
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -122,6 +172,7 @@ export function ClearingDesk({
 
   const runScan = async () => {
     setError(null);
+    setCheckoutInfo(null);
     setCopiedShare(false);
     let parsed: Record<string, unknown>;
     try {
@@ -132,13 +183,13 @@ export function ClearingDesk({
     }
 
     setLoading(true);
-    if (confidenceOverride < CONFIDENCE_THRESHOLD || packId === 'pint-ae') {
+    if (confidenceOverride < 0.88 || packId === 'pint-ae') {
       const valRes = await postJson<Record<string, unknown>>('/v1/validate', {
         document: parsed,
         minConfidence: confidenceOverride,
       });
       setValidateExtra(valRes.data);
-      if (confidenceOverride < CONFIDENCE_THRESHOLD) {
+      if (confidenceOverride < 0.88) {
         setResult(valRes.data);
         setLoading(false);
         if (valRes.error) setError(valRes.error);
@@ -176,6 +227,13 @@ export function ClearingDesk({
     }
   };
 
+  const triggerCheckoutPreview = async () => {
+    const res = await postJson<Record<string, unknown>>('/v1/unlock/checkout', {
+      run_id: result?.run_id ?? null,
+      tier: 'standard',
+    });
+    setCheckoutInfo(res.data);
+  };
 
   const submitContingencyLead = async () => {
     setLeadErr(null);
@@ -190,21 +248,15 @@ export function ClearingDesk({
     else setLeadResult(res.data);
   };
 
-  const copyShareLink = async () => {
+  const copyShareLink = () => {
     const sharePath = typeof result?.share_url === 'string' ? result.share_url : null;
     const valid = safeHref(sharePath);
     if (!valid) return;
     const abs = resolveApiUrl(valid);
     const finalUrl = abs.startsWith('http') ? abs : `${window.location.origin}${abs}`;
-    try {
-      await writeTextToClipboard(finalUrl);
-      setShareCopyError(false);
-      setCopiedShare(true);
-      window.setTimeout(() => setCopiedShare(false), 1800);
-    } catch {
-      setCopiedShare(false);
-      setShareCopyError(true);
-    }
+    navigator.clipboard?.writeText(finalUrl).catch(() => {});
+    setCopiedShare(true);
+    setTimeout(() => setCopiedShare(false), 1800);
   };
 
   const findings: Finding[] = Array.isArray(result?.findings)
@@ -217,7 +269,13 @@ export function ClearingDesk({
   const verdict = String(result?.verdict ?? result?.status ?? '');
   const currency = String(result?.currency ?? PACK_PRESETS[packId].currency);
   const totalUnenforceable = Number(result?.total_unenforceable_usd ?? result?.total_exposure ?? 0);
-  const roiMultiple = typeof result?.roi_multiple === 'number' ? result.roi_multiple : 0;
+  const unlockPrice = Number(result?.unlock_price_usd ?? 149);
+  const roiMultiple =
+    typeof result?.roi_multiple === 'number'
+      ? result.roi_multiple
+      : unlockPrice > 0
+        ? totalUnenforceable / unlockPrice
+        : 0;
   const clocks = ((result?.artifacts as Record<string, unknown> | undefined)?.clocks ?? null) as Record<string, unknown> | null;
   const elapsedDays = Number(clocks?.issuance_days_elapsed ?? 0);
   const clockPct = Math.min(100, Math.max(0, (elapsedDays / 30) * 100));
@@ -237,6 +295,8 @@ export function ClearingDesk({
   const certHref = result?.run_id
     ? safeHref(resolveApiUrl(`/v1/runs/${encodeURIComponent(String(result.run_id))}/certificate.html`))
     : null;
+  const checkoutHref =
+    typeof checkoutInfo?.checkout_url === 'string' ? safeHref(checkoutInfo.checkout_url) : null;
 
   const matchedRebuttal =
     hoverRuleId && rebuttals?.entries
@@ -296,6 +356,10 @@ export function ClearingDesk({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button size="xs" variant="secondary" onClick={() => setBundleOpen(true)}>
+              <Plus className="w-3.5 h-3.5" strokeWidth={1.7} />
+              {dict.auditRealBundle}
+            </Button>
             <button
               type="button"
               onClick={() => setAutoCorridor((v) => !v)}
@@ -366,7 +430,7 @@ export function ClearingDesk({
             <div className="space-y-2 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={verdict ? verdictTone(verdict) : 'neutral'} mono>
-                  <Ltr>{verdict || (ar ? 'لم يبدأ التدقيق' : 'Audit Not Started')}</Ltr>
+                  <Ltr>{verdict || dict.readyForAudit}</Ltr>
                 </Badge>
                 {roiMultiple > 0 && result ? (
                   <Badge tone="pass" mono>
@@ -384,18 +448,20 @@ export function ClearingDesk({
               </div>
 
               <div className="flex flex-wrap items-baseline gap-2.5">
-                <div className="text-2xl sm:text-3xl font-semibold font-mono tracking-[-0.03em] tabular-nums text-fg leading-none">
-                  <Ltr>
-                    {result ? formatMoney(totalUnenforceable, currency, locale) : `${currency} --`}
-                  </Ltr>
+                <div className="text-[28px] sm:text-[32px] font-semibold tracking-[-0.03em] text-fg leading-none">
+                  {result ? (
+                    <Money amount={totalUnenforceable} currency={currency} />
+                  ) : (
+                    <Ltr className="font-mono text-fg-dim">{currency} --</Ltr>
+                  )}
                 </div>
-                <span className="text-xs text-fg-dim">{dict.unenforceableUsd}</span>
+                <span className="text-[13px] text-fg-dim">{dict.unenforceableUsd}</span>
               </div>
 
-              <p className="text-xs text-fg-muted max-w-2xl leading-relaxed">
+              <p className="text-[13.5px] text-fg-muted max-w-2xl leading-relaxed">
                 {!result
                   ? ar
-                    ? 'افحص الفاتورة الاصطناعية المحمّلة أو أسقط ملف JSON لحساب التعرض والمواعيد النظامية ومسودة النزاع.'
+                    ? 'افحص الفاتورة المحمّلة أو أسقط ملف JSON لحساب التعرض والمواعيد النظامية ومسودة النزاع.'
                     : 'Evaluate the loaded invoice or drop a JSON file below to compute unenforceable exposure, statutory clocks, and a factual dispute draft.'
                   : killSwitchTriggered
                     ? dict.killSwitchDesc
@@ -414,32 +480,42 @@ export function ClearingDesk({
                     <a
                       href={certHref}
                       download={`sentinel-cert-${String(result.run_id)}.html`}
-                      className="ease-sentinel inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-fg text-bg hover:opacity-90 whitespace-nowrap"
+                      className="ease-sentinel inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-medium rounded-md bg-fg text-bg hover:opacity-90 whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" strokeWidth={1.6} />
                       {dict.offlineCertBtn}
                     </a>
                   ) : null}
-                  <Button size="sm" variant="secondary" onClick={() => window.print()}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void handleSaveToCases()}
+                    disabled={savingCase || Boolean(savedCaseId)}
+                  >
+                    {savedCaseId ? <Check className="w-3.5 h-3.5 text-pass-ink" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+                    {savedCaseId ? dict.savedToCases : dict.saveToCasesBtn}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setDisputeCaseId(savedCaseId || String(result.run_id))}
+                  >
+                    <FileWarning className="w-3.5 h-3.5" strokeWidth={1.6} />
+                    {dict.disputePacketBtn}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => window.print()}>
                     <Printer className="w-3.5 h-3.5" strokeWidth={1.6} />
                     {dict.printPacket}
                   </Button>
                   {typeof result.share_url === 'string' && safeHref(result.share_url) ? (
-                    <>
-                      <Button size="sm" variant="secondary" onClick={copyShareLink}>
-                        {copiedShare ? (
-                          <Check className="w-3.5 h-3.5 text-pass-ink" strokeWidth={1.75} />
-                        ) : (
-                          <Share2 className="w-3.5 h-3.5" strokeWidth={1.6} />
-                        )}
-                        {copiedShare ? dict.linkCopied : dict.shareLinkBtn}
-                      </Button>
-                      {shareCopyError ? (
-                        <span className="text-[10px] text-block-ink" role="alert">
-                          {DICTIONARY[locale].copyActionFailed}
-                        </span>
-                      ) : null}
-                    </>
+                    <Button size="sm" variant="ghost" onClick={copyShareLink}>
+                      {copiedShare ? (
+                        <Check className="w-3.5 h-3.5 text-pass-ink" strokeWidth={1.75} />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" strokeWidth={1.6} />
+                      )}
+                      {copiedShare ? dict.linkCopied : dict.shareLinkBtn}
+                    </Button>
                   ) : null}
                 </>
               ) : (
@@ -565,7 +641,7 @@ export function ClearingDesk({
                   <span className="font-medium text-fg">{dict.minConfidence}</span>
                   <Ltr
                     className={`font-mono font-semibold tabular-nums ${
-                      confidenceOverride < CONFIDENCE_THRESHOLD ? 'text-hold-ink' : 'text-pass-ink'
+                      confidenceOverride < 0.88 ? 'text-hold-ink' : 'text-pass-ink'
                     }`}
                   >
                     C = {confidenceOverride.toFixed(2)}
@@ -583,7 +659,7 @@ export function ClearingDesk({
                 />
                 <div className="flex justify-between text-[10.5px] font-mono text-fg-dim">
                   <Ltr>0.50 (Hold)</Ltr>
-                  <Ltr className="text-hold-ink">{CONFIDENCE_THRESHOLD.toFixed(2)}</Ltr>
+                  <Ltr className="text-hold-ink">0.88</Ltr>
                   <Ltr>1.00 (Pass)</Ltr>
                 </div>
               </div>
@@ -756,6 +832,55 @@ export function ClearingDesk({
                 </div>
               ) : null}
 
+              {Number(result?.locked_defects_count ?? 0) > 0 ? (
+                <div className="p-3.5 rounded-md bg-elevated border border-border flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Lock className="w-4 h-4 text-hold-ink shrink-0" strokeWidth={1.6} />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-fg">
+                        {ar
+                          ? `${String(result?.locked_defects_count)} مخالفة إضافية في العرض المختصر`
+                          : `${String(result?.locked_defects_count)} additional defect(s) in teaser view`}
+                      </div>
+                      <div className="text-[11px] text-fg-muted">
+                        {dict.unlockCheckout} (<Ltr className="font-mono">{formatUsd(unlockPrice, locale)}</Ltr>)
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button size="xs" variant="secondary" onClick={triggerCheckoutPreview}>
+                      <CreditCard className="w-3 h-3" strokeWidth={1.5} />
+                      <Ltr>{formatUsd(unlockPrice, locale)}</Ltr>
+                    </Button>
+                    <Button size="xs" variant="ghost" onClick={() => setContingencyOpen(true)}>
+                      <Mail className="w-3 h-3" strokeWidth={1.5} />
+                      {ar ? 'استفسار الاسترداد' : 'Contingency Inquiry'}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {checkoutInfo ? (
+                <div className="p-3.5 rounded-md bg-info/10 border border-info/25 text-xs space-y-1">
+                  <div className="font-semibold text-info-ink flex items-center gap-1.5">
+                    <Unlock className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} />
+                    <span>Stripe Checkout</span> (<Ltr className="font-mono">{String(checkoutInfo.mode ?? 'sandbox-preview')}</Ltr>)
+                  </div>
+                  <p className="text-[11px] text-fg-muted">
+                    <Ltr>{String(checkoutInfo.disclaimer ?? 'Sandbox preview — no real charge processed.')}</Ltr>
+                  </p>
+                  {checkoutHref ? (
+                    <a
+                      href={checkoutHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-info-ink underline font-mono text-[11px]"
+                    >
+                      {ar ? 'الانتقال إلى جلسة الدفع' : 'Proceed to Checkout Session'}
+                    </a>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
 
             {result?.run_id ? (
@@ -931,6 +1056,32 @@ export function ClearingDesk({
           </div>
         </div>
       </Modal>
+
+      {bundleOpen ? (
+        <Suspense fallback={null}>
+          <BundleAuditModal
+            open={bundleOpen}
+            onClose={() => setBundleOpen(false)}
+            locale={locale}
+            defaultPack={packId}
+            onOpenDispute={(cid) => {
+              setBundleOpen(false);
+              setDisputeCaseId(cid);
+            }}
+          />
+        </Suspense>
+      ) : null}
+
+      {disputeCaseId ? (
+        <Suspense fallback={null}>
+          <DisputePacketDrawer
+            open={Boolean(disputeCaseId)}
+            caseId={disputeCaseId}
+            onClose={() => setDisputeCaseId(null)}
+            locale={locale}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

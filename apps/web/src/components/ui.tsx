@@ -1,23 +1,8 @@
-import React, { useState } from 'react';
-import { AlertCircle, Check, ChevronDown, ChevronRight, Copy, X } from 'lucide-react';
-import { writeTextToClipboard } from '../lib/clipboard';
-import { DICTIONARY, Ltr } from '../i18n/index';
+import React, { useState, useEffect } from 'react';
+import { Check, ChevronDown, ChevronRight, Copy, X } from 'lucide-react';
+import { Ltr, Money } from '../i18n/index';
 
-export { Ltr };
-
-export function BdiToken({
-  children,
-  className = '',
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <bdi dir="ltr" className={`unicode-isolate tabular-nums font-mono ${className}`}>
-      {children}
-    </bdi>
-  );
-}
+export { Ltr, Money };
 
 export function Card({
   children,
@@ -30,7 +15,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`print-card glass-panel bg-surface border border-border rounded-xl ${
+      className={`print-card card-elevated rounded-xl ${
         hero ? 'hero-specular' : ''
       } ${className}`}
     >
@@ -51,15 +36,15 @@ export function CardHeader({
   icon?: React.ReactNode;
 }) {
   return (
-    <div className="glass-header px-4 py-3 border-b border-border flex flex-wrap items-start justify-between gap-2.5">
+    <div className="px-5 py-4 border-b border-border flex flex-wrap items-start justify-between gap-3">
       <div className="flex items-start gap-2.5 min-w-0 flex-1">
         {icon ? <div className="mt-0.5 text-fg-muted shrink-0">{icon}</div> : null}
         <div className="min-w-0">
-          <h3 className="text-[13px] font-semibold tracking-[-0.02em] text-fg leading-snug break-words">
+          <h3 className="text-[14px] font-semibold tracking-[-0.015em] text-fg leading-snug break-words">
             {title}
           </h3>
           {subtitle ? (
-            <p className="text-xs text-fg-dim mt-0.5 leading-snug break-words">{subtitle}</p>
+            <p className="text-[13px] text-fg-dim mt-0.5 leading-snug break-words">{subtitle}</p>
           ) : null}
         </div>
       </div>
@@ -71,10 +56,10 @@ export function CardHeader({
 export type Tone = 'pass' | 'hold' | 'block' | 'info' | 'neutral';
 
 const TONE_CLASSES: Record<Tone, string> = {
-  pass: 'bg-pass/10 text-pass-ink',
-  hold: 'bg-hold/10 text-hold-ink',
-  block: 'bg-block/10 text-block-ink',
-  info: 'bg-info/10 text-info-ink',
+  pass: 'bg-pass/12 text-pass-ink',
+  hold: 'bg-hold/12 text-hold-ink',
+  block: 'bg-block/12 text-block-ink',
+  info: 'bg-info/12 text-info-ink',
   neutral: 'bg-elevated text-fg-muted',
 };
 
@@ -91,7 +76,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`status-badge inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold tracking-[0.015em] rounded-full whitespace-nowrap ${
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[12px] font-medium rounded-md whitespace-nowrap shrink-0 ${
         mono ? 'font-mono tracking-normal tabular-nums' : ''
       } ${TONE_CLASSES[tone]} ${className}`}
     >
@@ -112,7 +97,9 @@ export function verdictTone(status?: string | null): Tone {
     s === 'BLOCKED' ||
     s === 'REDACTED' ||
     s === 'NEUTRALIZED' ||
-    s === 'DEFENDED'
+    s === 'DEFENDED' ||
+    s === 'WAIVED' ||
+    s === 'SETTLED'
   ) {
     return 'pass';
   }
@@ -135,7 +122,10 @@ export function verdictTone(status?: string | null): Tone {
     s === 'ADVISORY' ||
     s === 'WARNING_7D' ||
     s === 'CRITICAL_48H' ||
-    s === 'HIGH'
+    s === 'HIGH' ||
+    s === 'DISPUTED' ||
+    s === 'PACKET_READY' ||
+    s === 'WARN'
   ) {
     return 'hold';
   }
@@ -153,23 +143,23 @@ export function Button({
   size?: 'xs' | 'sm' | 'md';
 }) {
   const v = {
-    primary: 'bg-fg text-bg border border-transparent hover:opacity-90',
-    emerald: 'bg-pass text-black border border-transparent font-semibold hover:brightness-105',
+    primary: 'bg-fg text-bg border border-transparent hover:opacity-90 font-medium',
+    emerald: 'bg-pass text-[#04140e] border border-transparent font-semibold hover:brightness-105',
     secondary: 'bg-elevated text-fg border border-border-strong hover:bg-subtle',
     danger: 'bg-block/15 text-block-ink border border-block/30 hover:bg-block/20',
     pass: 'bg-pass/15 text-pass-ink border border-pass/30 hover:bg-pass/20',
     ghost: 'bg-transparent text-fg-muted border border-transparent hover:bg-elevated hover:text-fg',
   }[variant];
   const s = {
-    xs: 'px-2.5 py-1 text-[11px] gap-1.5',
-    sm: 'px-3 py-1.5 text-xs gap-1.5',
-    md: 'px-3.5 py-2 text-xs gap-2',
+    xs: 'px-2.5 py-1.5 text-[12px] gap-1.5',
+    sm: 'px-3.5 py-2 text-[13px] gap-1.5',
+    md: 'px-4 py-2.5 text-[14px] gap-2',
   }[size];
   return (
     <button
       type="button"
       {...props}
-      className={`ui-button ease-sentinel inline-flex items-center justify-center font-medium rounded-lg transition-[background-color,color,opacity,border-color,filter] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${v} ${s} ${className}`}
+      className={`ease-sentinel inline-flex items-center justify-center font-medium rounded-md transition-[background-color,color,opacity,border-color,filter] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap ${v} ${s} ${className}`}
     >
       {children}
     </button>
@@ -186,38 +176,27 @@ export function HashChip({
   truncate?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const locale = typeof document !== 'undefined' && document.documentElement.lang === 'ar' ? 'ar' : 'en';
-  const dict = DICTIONARY[locale];
-  if (!value) return <span className="text-[11px] font-mono text-fg-dim">--</span>;
+  if (!value) return <span className="text-[12px] font-mono text-fg-dim">--</span>;
   const shown = truncate && value.length > 22 ? `${value.slice(0, 10)}...${value.slice(-8)}` : value;
-  const onCopy = async () => {
-    setCopyFailed(false);
-    try {
-      await writeTextToClipboard(value);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      setCopied(false);
-      setCopyFailed(true);
-    }
+  const onCopy = () => {
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1400);
   };
   return (
     <button
       type="button"
       onClick={onCopy}
-      title={copyFailed ? dict.copyActionFailed : value}
-      aria-label={copyFailed ? dict.copyActionFailed : dict.copy}
-      className="proof-chip ltr-pin ease-sentinel inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg bg-elevated hover:bg-subtle text-[11px] font-mono text-fg-muted hover:text-fg transition-colors max-w-full"
+      title={value}
+      data-code="true"
+      className="ltr-pin ease-sentinel inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-elevated hover:bg-subtle text-[12px] font-mono text-fg-muted hover:text-fg transition-colors max-w-full"
     >
-      {label ? <Ltr className="text-fg-dim">{label}:</Ltr> : null}
-      <Ltr className="truncate">{shown}</Ltr>
-      {copyFailed ? (
-        <AlertCircle className="w-3 h-3 text-block-ink shrink-0" strokeWidth={1.75} />
-      ) : copied ? (
-        <Check className="w-3 h-3 text-pass-ink shrink-0" strokeWidth={1.75} />
+      {label ? <span className="text-fg-dim">{label}:</span> : null}
+      <span className="truncate">{shown}</span>
+      {copied ? (
+        <Check className="w-3.5 h-3.5 text-pass-ink shrink-0" strokeWidth={1.75} />
       ) : (
-        <Copy className="w-3 h-3 text-fg-dim shrink-0" strokeWidth={1.5} />
+        <Copy className="w-3.5 h-3.5 text-fg-dim shrink-0" strokeWidth={1.5} />
       )}
     </button>
   );
@@ -233,45 +212,34 @@ export function CodeBlock({
   label?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const locale = typeof document !== 'undefined' && document.documentElement.lang === 'ar' ? 'ar' : 'en';
-  const dict = DICTIONARY[locale];
-  const copy = async () => {
-    setCopyFailed(false);
-    try {
-      await writeTextToClipboard(code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1400);
-    } catch {
-      setCopied(false);
-      setCopyFailed(true);
-    }
+  const copy = () => {
+    navigator.clipboard?.writeText(code).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1400);
   };
   return (
-    <div className="print-proof glass-panel rounded-xl overflow-hidden bg-bg border border-border">
+    <div className="print-proof rounded-lg overflow-hidden bg-bg border border-border">
       {label ? (
-        <div className="px-3 py-1.5 border-b border-border bg-elevated flex items-center justify-between gap-2">
-          <Ltr className="text-[11px] font-mono text-fg-muted truncate">{label}</Ltr>
+        <div className="px-3.5 py-2 border-b border-border bg-elevated flex items-center justify-between gap-2">
+          <Ltr className="text-[12px] font-mono text-fg-muted truncate">{label}</Ltr>
           <button
             type="button"
             onClick={copy}
-            title={copyFailed ? dict.copyActionFailed : undefined}
-            className="no-print ease-sentinel inline-flex items-center gap-1 text-[11px] text-fg-muted hover:text-fg shrink-0"
+            className="no-print ease-sentinel inline-flex items-center gap-1 text-[12px] text-fg-muted hover:text-fg shrink-0"
           >
-            {copyFailed ? (
-              <AlertCircle className="w-3 h-3 text-block-ink" strokeWidth={1.75} />
-            ) : copied ? (
-              <Check className="w-3 h-3 text-pass-ink" strokeWidth={1.75} />
+            {copied ? (
+              <Check className="w-3.5 h-3.5 text-pass-ink" strokeWidth={1.75} />
             ) : (
-              <Copy className="w-3 h-3" strokeWidth={1.5} />
+              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
             )}
-            {copied ? dict.copied : copyFailed ? dict.copyActionFailed : dict.copy}
+            {copied ? 'Copied' : 'Copy'}
           </button>
         </div>
       ) : null}
       <pre
         style={{ maxHeight }}
-        className="ltr-pin text-[11px] leading-relaxed font-mono p-3 overflow-auto text-fg-muted"
+        data-code="true"
+        className="ltr-pin text-[12px] leading-relaxed font-mono p-3.5 overflow-auto text-fg-muted"
       >
         {code}
       </pre>
@@ -309,19 +277,19 @@ export function Disclosure({
         type="button"
         onClick={toggle}
         aria-expanded={isOpen}
-        className="ease-sentinel w-full px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-fg-muted hover:text-fg hover:bg-elevated/60 transition-colors"
+        className="ease-sentinel w-full px-5 py-3 flex items-center justify-between gap-3 text-[13.5px] text-fg-muted hover:text-fg hover:bg-elevated/50 transition-colors"
       >
         <span className="inline-flex items-center gap-2 font-medium">
           {isOpen ? (
-            <ChevronDown className="w-3.5 h-3.5 text-fg-dim" strokeWidth={1.6} />
+            <ChevronDown className="w-4 h-4 text-fg-dim" strokeWidth={1.6} />
           ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-fg-dim rtl:rotate-180" strokeWidth={1.6} />
+            <ChevronRight className="w-4 h-4 text-fg-dim rtl:rotate-180" strokeWidth={1.6} />
           )}
           {label}
         </span>
-        {summary ? <span className="text-[11px] text-fg-dim">{summary}</span> : null}
+        {summary ? <span className="text-[12px] text-fg-dim">{summary}</span> : null}
       </button>
-      {isOpen ? <div className="px-4 pb-4 pt-1">{children}</div> : null}
+      {isOpen ? <div className="px-5 pb-5 pt-1">{children}</div> : null}
     </div>
   );
 }
@@ -341,25 +309,34 @@ export function Drawer({
   children: React.ReactNode;
   widthClass?: string;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
-    <div className="no-print fixed inset-0 z-50 flex justify-end bg-black/65">
-      <div className="flex-1" onClick={onClose} />
+    <div className="no-print fixed inset-0 z-50 flex justify-end bg-black/65" onClick={onClose}>
       <div
-        className={`glass-panel relative w-full ${widthClass} h-full bg-surface border-s border-border-strong flex flex-col shadow-popover`}
+        className={`relative w-full ${widthClass} h-full bg-surface border-s border-border-strong flex flex-col shadow-popover`}
         role="dialog"
         aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-3.5 border-b border-border flex items-start justify-between gap-3">
+        <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-sm font-semibold tracking-[-0.02em] text-fg">{title}</h2>
-            {subtitle ? <p className="text-xs text-fg-dim mt-0.5">{subtitle}</p> : null}
+            <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-fg">{title}</h2>
+            {subtitle ? <p className="text-[13px] text-fg-dim mt-0.5">{subtitle}</p> : null}
           </div>
           <Button variant="ghost" size="xs" onClick={onClose} aria-label="Close drawer">
-            <X className="w-4 h-4" strokeWidth={1.5} />
+            <X className="w-4 h-4" strokeWidth={1.6} />
           </Button>
         </div>
-        <div className="flex-1 overflow-auto p-5">{children}</div>
+        <div className="flex-1 overflow-auto p-6">{children}</div>
       </div>
     </div>
   );
@@ -371,7 +348,7 @@ export function Modal({
   title,
   subtitle,
   children,
-  maxWidthClass = 'max-w-lg',
+  maxWidthClass = 'max-w-xl',
 }: {
   open: boolean;
   onClose: () => void;
@@ -380,6 +357,15 @@ export function Modal({
   children: React.ReactNode;
   maxWidthClass?: string;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div
@@ -390,18 +376,18 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className={`glass-panel w-full ${maxWidthClass} bg-surface border border-border-strong rounded-md shadow-popover overflow-hidden`}
+        className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col bg-surface border border-border-strong rounded-xl shadow-popover overflow-hidden`}
       >
-        <div className="px-5 py-3.5 border-b border-border flex items-start justify-between gap-3">
+        <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3 shrink-0">
           <div>
-            <h2 className="text-sm font-semibold tracking-[-0.02em] text-fg">{title}</h2>
-            {subtitle ? <p className="text-xs text-fg-dim mt-0.5">{subtitle}</p> : null}
+            <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-fg">{title}</h2>
+            {subtitle ? <p className="text-[13px] text-fg-dim mt-0.5">{subtitle}</p> : null}
           </div>
           <Button variant="ghost" size="xs" onClick={onClose} aria-label="Close modal">
-            <X className="w-4 h-4" strokeWidth={1.5} />
+            <X className="w-4 h-4" strokeWidth={1.6} />
           </Button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="p-6 overflow-y-auto">{children}</div>
       </div>
     </div>
   );
@@ -426,12 +412,12 @@ export function StatTile({
     neutral: 'text-fg',
   }[tone];
   return (
-    <div className="print-card bg-surface rounded-md px-3.5 py-2.5 border border-border">
-      <div className="text-[11px] font-medium text-fg-dim">{label}</div>
-      <div className={`text-base font-semibold tabular-nums tracking-[-0.02em] mt-0.5 leading-tight ${accent}`}>
+    <div className="print-card card-elevated rounded-lg px-4 py-3.5">
+      <div className="text-[12.5px] font-medium text-fg-dim">{label}</div>
+      <div className={`text-[20px] font-semibold tabular-nums tracking-[-0.02em] mt-1 leading-tight ${accent}`}>
         {value}
       </div>
-      {sub ? <div className="text-[11px] text-fg-muted mt-0.5 leading-snug">{sub}</div> : null}
+      {sub ? <div className="text-[12px] text-fg-muted mt-1 leading-snug">{sub}</div> : null}
     </div>
   );
 }
@@ -441,7 +427,7 @@ export function Skeleton({
 }: {
   className?: string;
 }) {
-  return <div aria-hidden="true" className={`rounded-sm skeleton-shimmer ${className}`} />;
+  return <div aria-hidden="true" className={`rounded-md skeleton-shimmer ${className}`} />;
 }
 
 export function EmptyState({
@@ -456,11 +442,11 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-10 px-5 rounded-md bg-elevated">
-      <div className="text-fg-dim mb-2.5">{icon}</div>
-      <p className="text-[13px] font-medium text-fg">{title}</p>
-      <p className="text-xs text-fg-muted mt-1 max-w-md leading-relaxed">{description}</p>
-      {action ? <div className="mt-3.5">{action}</div> : null}
+    <div className="flex flex-col items-center justify-center text-center py-12 px-6 rounded-xl bg-elevated/60">
+      <div className="text-fg-dim mb-3">{icon}</div>
+      <p className="text-[14px] font-semibold text-fg">{title}</p>
+      <p className="text-[13.5px] text-fg-muted mt-1 max-w-md leading-relaxed">{description}</p>
+      {action ? <div className="mt-4">{action}</div> : null}
     </div>
   );
 }

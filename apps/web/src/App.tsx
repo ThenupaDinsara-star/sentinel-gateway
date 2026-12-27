@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useReducer, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, Suspense, lazy } from 'react';
 import {
   Radar,
   Scale,
@@ -7,7 +7,6 @@ import {
   GitBranch,
   ShieldCheck,
   FileText,
-  Play,
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
@@ -18,15 +17,15 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { APP_VERSION } from './config/version';
-import { useHealth } from './lib/health';
+import { apiRequest } from './lib/api';
 import { safeStorage, STORAGE_KEYS } from './lib/storage';
 import { DICTIONARY, I18N, Ltr, type Locale, type WorkspaceId } from './i18n/index';
-import { HealthPill } from './components/HealthPill';
+import { SentinelLogo } from './components/Icons';
+import { HealthPill, type HealthState } from './components/HealthPill';
 import { CommandPalette } from './components/CommandPalette';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Skeleton } from './components/ui';
-import { INITIAL_WORKBENCH_STATE, workbenchReducer } from './state/workbenchStore';
-// Tab 1 eager-loaded for fast initial paint & minimal entry chunk
+// Tab 1 eager-loaded for fast initial paint & lean entry chunk
 import { AgentMissionControl } from './workspaces/AgentMissionControl';
 
 // Tabs 2–7 and /embed code-split via React.lazy
@@ -91,32 +90,6 @@ const SHORTCUT_MAP: Record<string, WorkspaceId> = {
   '7': 'audit',
 };
 
-function SentinelHexCore({ className = '' }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path
-        d="M12 2.5 20.25 7.25v9.5L12 21.5l-8.25-4.75v-9.5L12 2.5Z"
-        stroke="currentColor"
-        strokeWidth="1.35"
-        strokeLinejoin="round"
-      />
-      <path
-        d="m12 7.1 4.25 2.45v4.9L12 16.9l-4.25-2.45v-4.9L12 7.1Z"
-        stroke="currentColor"
-        strokeWidth="1.15"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="12" r="1.25" fill="currentColor" />
-    </svg>
-  );
-}
-
 function readInitialTheme(): 'dark' | 'light' {
   const saved = safeStorage.getItem(STORAGE_KEYS.theme);
   return saved === 'light' || saved === 'dark' ? saved : 'dark';
@@ -132,23 +105,15 @@ function WorkspaceSkeleton({ label }: { label: string }) {
     <div
       role="status"
       aria-label={label}
-      className="p-5 space-y-4 min-h-[420px] max-w-[1480px] mx-auto w-full"
+      className="py-6 space-y-5 min-h-[420px] max-w-[1040px] mx-auto w-full"
     >
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
-        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-5 space-y-3">
-          <Skeleton className="h-64 w-full" />
-        </div>
-        <div className="lg:col-span-7 space-y-3">
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="h-20 w-full" />
-        </div>
-      </div>
+      <Skeleton className="h-64 w-full" />
     </div>
   );
 }
@@ -167,23 +132,10 @@ export function App() {
 
 function WorkbenchShell() {
   const [workspace, setWorkspace] = useState<WorkspaceId>('mission');
-  const [collapsed, setCollapsed] = useState(true);
-  const [railHovered, setRailHovered] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>(readInitialTheme);
-  const [workbench, dispatchWorkbench] = useReducer(
-    workbenchReducer,
-    INITIAL_WORKBENCH_STATE,
-    (initial) => ({ ...initial, locale: readInitialLocale() })
-  );
-  const locale = workbench.locale;
-  const activeDocumentId = workbench.activeDocumentId ?? 'INV-AE-2026-00419';
-  const setLocale = (next: Locale | ((current: Locale) => Locale)) => {
-    dispatchWorkbench({
-      type: 'SET_LOCALE',
-      locale: typeof next === 'function' ? next(workbench.locale) : next,
-    });
-  };
+  const [locale, setLocale] = useState<Locale>(readInitialLocale);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [latestRun, setLatestRun] = useState<{
     runId: string;
@@ -192,37 +144,53 @@ function WorkbenchShell() {
     checkpoint?: unknown;
     packId?: string;
   } | null>(null);
-  const { health, pingHealth } = useHealth();
-  const runAuditRef = useRef<(() => void) | null>(null);
-  const [auditRunning, setAuditRunning] = useState(false);
-
-  const handleRunCreated = useCallback((run: {
-    runId: string;
-    leafPayload?: unknown;
-    proof?: unknown;
-    checkpoint?: unknown;
-    packId?: string;
-  }) => {
-    setLatestRun(run);
-    dispatchWorkbench({ type: 'AUDIT_STARTED', startedAt: new Date().toISOString() });
-    dispatchWorkbench({
-      type: 'AUDIT_SEALED',
-      runId: run.runId,
-      completedAt: new Date().toISOString(),
-    });
-  }, []);
+  const [health, setHealth] = useState<HealthState>({
+    status: 'loading',
+    meta: null,
+  });
 
   const t = I18N[locale];
   const dict = DICTIONARY[locale];
+
+  const pingHealth = useCallback(async () => {
+    setHealth((h) => ({ ...h, status: 'loading' }));
+    const res = await apiRequest<{ status?: string; spec?: string; engine?: string; timestamp?: string }>('/health');
+    if (res.meta.ok && res.data?.status === 'ok') {
+      setHealth({
+        status: 'ok',
+        spec: res.data.spec,
+        engine: res.data.engine,
+        timestamp: res.data.timestamp,
+        meta: res.meta,
+      });
+    } else if (res.meta.status > 0) {
+      setHealth({
+        status: 'degraded',
+        meta: res.meta,
+        error: res.error || `HTTP ${res.meta.status}`,
+      });
+    } else {
+      setHealth({
+        status: 'offline',
+        meta: res.meta,
+        error: res.error || dict.offline,
+      });
+    }
+  }, [dict.offline]);
+
+  useEffect(() => {
+    void pingHealth();
+  }, [pingHealth]);
 
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.theme = theme;
     root.classList.toggle('dark', theme === 'dark');
+    root.style.colorScheme = theme;
     safeStorage.setItem(STORAGE_KEYS.theme, theme);
   }, [theme]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const root = document.documentElement;
     root.dir = locale === 'ar' ? 'rtl' : 'ltr';
     root.lang = locale;
@@ -263,21 +231,16 @@ function WorkbenchShell() {
     setMobileOpen(false);
   }, []);
 
-  const isTerminalView = workspace === 'mission';
-  const railExpanded = !collapsed || railHovered;
-
   const renderNavGroups = (isCollapsed: boolean) => (
-    <div className="py-3 space-y-4">
-      {NAV_GROUPS.map((group, groupIndex) => (
-        <div key={group.groupKey} className="space-y-0.5">
+    <div className="py-4 space-y-5">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.groupKey} className="space-y-1">
           {!isCollapsed ? (
-            <div className="px-3 pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-fg-dim">
+            <div className="px-3.5 pb-1 text-[12px] font-medium text-fg-dim">
               {t.groups[group.groupKey]}
             </div>
-          ) : groupIndex > 0 ? (
-            <div className="nav-group-divider" aria-hidden="true" />
           ) : null}
-          <div className={`space-y-0.5 ${isCollapsed ? 'px-1.5' : 'px-2'}`}>
+          <div className="space-y-0.5 px-2">
             {group.items.map(({ id, icon: Icon, shortcut }) => {
               const active = workspace === id;
               return (
@@ -287,12 +250,10 @@ function WorkbenchShell() {
                   onClick={() => selectWorkspace(id)}
                   title={t.nav[id].label}
                   aria-current={active ? 'page' : undefined}
-                  className={`nav-route ease-sentinel relative flex items-center gap-2 rounded-xl text-[12.5px] font-medium transition-colors ${
-                    isCollapsed ? 'w-9 h-9 mx-auto justify-center p-0' : 'w-full px-2 py-1.5'
-                  } ${
+                  className={`ease-sentinel relative w-full h-9 flex items-center gap-2.5 px-2.5 rounded-md text-[14px] font-medium transition-colors ${
                     active
-                      ? 'bg-subtle text-fg'
-                      : 'bg-transparent text-fg-muted hover:bg-subtle/60 hover:text-fg'
+                      ? 'bg-elevated text-fg'
+                      : 'bg-transparent text-fg-muted hover:bg-elevated/60 hover:text-fg'
                   }`}
                 >
                   {active ? (
@@ -301,18 +262,16 @@ function WorkbenchShell() {
                       className="absolute start-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-pass"
                     />
                   ) : null}
-                  <span className={`nav-icon-tile ${active ? 'nav-icon-tile-active' : ''}`}>
-                    <Icon
-                      className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-pass-ink' : 'text-fg-dim'}`}
-                      strokeWidth={1.6}
-                    />
-                  </span>
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-pass-ink' : 'text-fg-dim'}`}
+                    strokeWidth={1.6}
+                  />
                   {!isCollapsed ? (
                     <>
                       <span className="text-start flex-1 leading-tight truncate">
                         {t.nav[id].label}
                       </span>
-                      <Ltr className="font-mono text-[10px] text-fg-dim">{shortcut}</Ltr>
+                      <Ltr className="font-mono text-[11px] text-fg-dim">{shortcut}</Ltr>
                     </>
                   ) : null}
                 </button>
@@ -325,89 +284,85 @@ function WorkbenchShell() {
   );
 
   return (
-    <div className="app-shell relative min-h-screen overflow-x-hidden lg:h-[100dvh] lg:overflow-hidden bg-bg text-fg flex">
-      {/* Desktop icon dock expands over the workspace instead of squeezing it. */}
+    <div className="min-h-screen bg-bg text-fg flex">
+      {/* Slim Desktop Left Rail (208px) */}
       <aside
-        onMouseEnter={() => collapsed && setRailHovered(true)}
-        onMouseLeave={() => setRailHovered(false)}
-        className={`nav-dock no-print hidden lg:flex flex-col border-e border-border bg-surface shadow-popover transition-[width] duration-200 absolute start-0 top-0 bottom-0 z-40 ${
-          railExpanded ? 'is-expanded' : ''
-        } ${
-          railExpanded ? 'w-[248px]' : 'w-[52px]'
+        className={`no-print hidden lg:flex flex-col border-e border-border bg-surface shrink-0 sticky top-0 h-screen transition-[width] duration-150 ${
+          collapsed ? 'w-[56px]' : 'w-[208px]'
         }`}
       >
-        <div className="h-12 px-2 border-b border-border flex items-center justify-between gap-1.5 shrink-0">
+        <div className="h-[52px] px-3.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="brand-core shrink-0">
-              <SentinelHexCore className="w-[22px] h-[22px] text-pass-ink" />
-            </span>
-            {railExpanded ? (
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
-                  Sentinel Gateway
+            <SentinelLogo className="w-[18px] h-[18px] shrink-0 text-fg" />
+            {!collapsed ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-fg whitespace-nowrap">
+                  {dict.appName}
                 </span>
-                <Ltr className="px-1.5 py-0.5 rounded-sm bg-elevated text-[10px] font-mono text-fg-dim shrink-0 leading-none">
+                <Ltr className="px-1.5 py-0.5 rounded bg-elevated text-[11px] font-mono text-fg-dim shrink-0 leading-none">
                   {APP_VERSION}
                 </Ltr>
               </div>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setCollapsed((value) => !value);
-              setRailHovered(false);
-            }}
-            className="ease-sentinel p-1.5 rounded-lg hover:bg-elevated text-fg-dim hover:text-fg shrink-0"
-            aria-label={railExpanded ? dict.collapseSidebar : dict.expandSidebar}
-            title={railExpanded ? dict.collapseSidebar : dict.expandSidebar}
-          >
-            {railExpanded ? (
-              <PanelLeftClose className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.5} />
-            ) : (
-              <PanelLeftOpen className="w-3.5 h-3.5 rtl:rotate-180" strokeWidth={1.5} />
-            )}
-          </button>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto" aria-label={dict.groupClearing}>
-          {renderNavGroups(railExpanded)}
-        </nav>
-
-        <div
-          className={`border-t border-border shrink-0 ${
-            railExpanded ? 'px-3 py-2.5 space-y-1' : 'py-2.5 flex justify-center'
-          }`}
-          title={dict.guardrailValue}
-        >
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-pass-ink">
-            <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
-            {railExpanded ? <Ltr>{dict.guardrailValue}</Ltr> : null}
-          </div>
-          {railExpanded ? (
-            <p className="text-[10.5px] text-fg-dim leading-snug">{dict.disclaimerShort}</p>
+          {!collapsed ? (
+            <button
+              type="button"
+              onClick={() => setCollapsed(true)}
+              className="ease-sentinel p-1 rounded-md hover:bg-elevated text-fg-dim hover:text-fg"
+              aria-label={dict.collapseSidebar}
+            >
+              <PanelLeftClose className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} />
+            </button>
           ) : null}
         </div>
+
+        {collapsed ? (
+          <div className="flex justify-center pt-3">
+            <button
+              type="button"
+              onClick={() => setCollapsed(false)}
+              className="ease-sentinel p-1.5 rounded-md hover:bg-elevated text-fg-dim hover:text-fg"
+              aria-label={dict.expandSidebar}
+            >
+              <PanelLeftOpen className="w-4 h-4 rtl:rotate-180" strokeWidth={1.5} />
+            </button>
+          </div>
+        ) : null}
+
+        <nav className="flex-1 overflow-y-auto" aria-label={dict.groupClearing}>
+          {renderNavGroups(collapsed)}
+        </nav>
+
+        {!collapsed ? (
+          <div className="px-4 py-3.5 border-t border-border space-y-1 shrink-0">
+            <div className="flex items-center gap-1.5 text-[12px] font-medium text-pass-ink">
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} />
+              <Ltr>C &gt;= 0.88</Ltr>
+            </div>
+            <p className="text-[12px] text-fg-dim leading-snug">{dict.disclaimerShort}</p>
+          </div>
+        ) : null}
       </aside>
 
-      {/* Mobile Slide-Over Navigation Drawer from inline-start */}
+      {/* Mobile Slide-Over Drawer */}
       {mobileOpen ? (
         <div className="no-print fixed inset-0 z-50 lg:hidden flex bg-black/70">
-          <div className="w-[248px] max-w-[84vw] bg-surface border-e border-border-strong flex flex-col h-full shadow-popover">
-            <div className="h-[44px] px-3 border-b border-border flex items-center justify-between">
+          <div className="w-[260px] max-w-[85vw] bg-surface border-e border-border-strong flex flex-col h-full shadow-popover">
+            <div className="h-[52px] px-4 border-b border-border flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <SentinelHexCore className="w-5 h-5 text-pass-ink" />
-                <span translate="no" className="notranslate text-[13px] font-semibold tracking-[-0.02em] text-fg">
-                  Sentinel Gateway
+                <SentinelLogo className="w-[18px] h-[18px] text-fg" />
+                <span className="text-[14.5px] font-semibold tracking-[-0.02em] text-fg">
+                  {dict.appName}
                 </span>
-                <Ltr className="px-1.5 py-0.5 rounded-sm bg-elevated text-[10px] font-mono text-fg-dim leading-none">
+                <Ltr className="px-1.5 py-0.5 rounded bg-elevated text-[11px] font-mono text-fg-dim leading-none">
                   {APP_VERSION}
                 </Ltr>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileOpen(false)}
-                className="p-1 rounded-sm hover:bg-elevated text-fg-muted"
+                className="p-1.5 rounded-md hover:bg-elevated text-fg-muted"
                 aria-label={dict.closeNav}
               >
                 <X className="w-4 h-4" strokeWidth={1.5} />
@@ -416,7 +371,7 @@ function WorkbenchShell() {
             <nav className="flex-1 overflow-y-auto" aria-label={dict.openNav}>
               {renderNavGroups(false)}
             </nav>
-            <div className="px-3 py-3 border-t border-border text-[11px] text-fg-dim leading-snug">
+            <div className="px-4 py-3.5 border-t border-border text-[12px] text-fg-dim leading-snug">
               {dict.disclaimerShort}
             </div>
           </div>
@@ -425,56 +380,24 @@ function WorkbenchShell() {
       ) : null}
 
       {/* Main Content Shell */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 lg:ms-[52px]">
-        {/* Floating glass command bar */}
-        <header className="no-print app-header h-12 min-h-12 px-3 md:px-4 border-b border-border flex flex-nowrap items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        {/* Minimal Top Bar (52px, NO second ticker bar) */}
+        <header className="no-print app-header sticky top-0 z-30 min-h-[52px] px-4 md:px-6 py-2 border-b border-border bg-surface/95 backdrop-blur flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
-              className="nav-icon-tile lg:hidden"
+              className="lg:hidden p-1.5 rounded-md bg-elevated text-fg-muted hover:text-fg"
               aria-label={dict.openNav}
             >
-              <Menu className="w-4 h-4" strokeWidth={1.5} />
+              <Menu className="w-4 h-4" strokeWidth={1.6} />
             </button>
-            <div className="brand-lockup" dir="ltr">
-              <span className="brand-core">
-                <SentinelHexCore className="w-[22px] h-[22px] text-pass-ink" />
-              </span>
-              <span dir="ltr" translate="no" className="notranslate text-[12px] font-semibold tracking-[0.08em] uppercase text-fg whitespace-nowrap">
-                Sentinel Gateway
-              </span>
-              <Ltr className="brand-version">{APP_VERSION} // NEURO-SYMBOLIC</Ltr>
-            </div>
-            <span className="hidden sm:block command-divider" />
-            <div className="min-w-0 hidden sm:block">
-              <h1 className="text-[13px] font-semibold tracking-[-0.02em] text-fg leading-tight truncate">
-                {t.nav[workspace].label}
-              </h1>
-              <span className="hidden lg:block text-[10px] text-fg-dim truncate mt-0.5">
-                {dict.appSubtitle}
-              </span>
-            </div>
+            <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-fg leading-none truncate">
+              {t.nav[workspace].label}
+            </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {workspace === 'mission' ? (
-              <button
-                type="button"
-                onClick={() => runAuditRef.current?.()}
-                className={`ease-sentinel inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.045em] transition-colors whitespace-nowrap ${
-                  auditRunning ? 'command-stop' : 'command-primary'
-                }`}
-              >
-                {auditRunning ? (
-                  <X className="w-3 h-3" strokeWidth={1.9} />
-                ) : (
-                  <Play className="w-3 h-3" strokeWidth={1.9} />
-                )}
-                {auditRunning ? dict.stopAudit : dict.runAgent}
-              </button>
-            ) : null}
-
             <HealthPill
               health={health}
               onRefresh={pingHealth}
@@ -486,27 +409,26 @@ function WorkbenchShell() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="ease-sentinel hidden 2xl:inline-flex items-center gap-2 px-2 py-1 rounded-md bg-elevated hover:bg-subtle text-[11px] text-fg-muted hover:text-fg transition-colors"
+              className="ease-sentinel hidden md:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md bg-elevated hover:bg-subtle text-[12.5px] text-fg-muted hover:text-fg transition-colors"
             >
-              <Search className="w-3 h-3 text-fg-dim" strokeWidth={1.6} />
+              <Search className="w-3.5 h-3.5 text-fg-dim" strokeWidth={1.6} />
               <span>{dict.commandHint}</span>
-              <kbd className="ltr-pin px-1 py-0.5 text-[10px] font-mono rounded-sm bg-bg text-fg-dim leading-none">
+              <kbd className="ltr-pin px-1.5 py-0.5 text-[11px] font-mono rounded bg-bg text-fg-dim leading-none">
                 <Ltr>Cmd+K</Ltr>
               </kbd>
             </button>
 
             <div
-              dir="ltr"
-              className="locale-switch inline-flex items-center p-0.5 rounded-full"
+              className="inline-flex items-center p-0.5 rounded-md bg-elevated"
               role="group"
-              aria-label={locale === 'ar' ? 'اللغة' : 'Language'}
+              aria-label="Language"
             >
               <button
                 type="button"
                 onClick={() => setLocale('en')}
                 aria-pressed={locale === 'en'}
-                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-sans font-medium transition-colors ${
-                  locale === 'en' ? 'is-active' : ''
+                className={`ease-sentinel px-2 py-1 rounded text-[12px] font-mono font-medium transition-colors ${
+                  locale === 'en' ? 'bg-surface text-fg shadow-card' : 'text-fg-dim hover:text-fg'
                 }`}
               >
                 EN
@@ -515,25 +437,25 @@ function WorkbenchShell() {
                 type="button"
                 onClick={() => setLocale('ar')}
                 aria-pressed={locale === 'ar'}
-                className={`locale-option ease-sentinel px-2.5 py-1 rounded-full text-[10.5px] font-sans font-medium transition-colors ${
-                  locale === 'ar' ? 'is-active' : ''
+                className={`ease-sentinel px-2 py-1 rounded text-[12px] font-mono font-medium transition-colors ${
+                  locale === 'ar' ? 'bg-surface text-fg shadow-card' : 'text-fg-dim hover:text-fg'
                 }`}
               >
-                عربي
+                AR
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => setTheme((th) => (th === 'dark' ? 'light' : 'dark'))}
-              className="ease-sentinel p-1.5 rounded-md bg-elevated hover:bg-subtle text-fg-muted hover:text-fg transition-colors"
+              className="ease-sentinel p-2 rounded-md bg-elevated hover:bg-subtle text-fg-muted hover:text-fg transition-colors"
               title={theme === 'dark' ? dict.switchToLight : dict.switchToDark}
               aria-label={theme === 'dark' ? dict.switchToLight : dict.switchToDark}
             >
               {theme === 'dark' ? (
-                <Sun className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <Sun className="w-4 h-4" strokeWidth={1.5} />
               ) : (
-                <Moon className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <Moon className="w-4 h-4" strokeWidth={1.5} />
               )}
             </button>
           </div>
@@ -546,85 +468,51 @@ function WorkbenchShell() {
               <h1 className="text-base font-semibold text-fg">
                 {dict.appFullName} — Forensic Evidence Packet
               </h1>
-              <p className="text-[11px] text-fg-muted mt-0.5">{dict.disclaimerBanner}</p>
+              <p className="text-[12px] text-fg-muted mt-0.5">{dict.disclaimerBanner}</p>
             </div>
-            <Ltr className="text-[10px] font-mono text-fg-dim whitespace-nowrap">
+            <Ltr className="text-[11px] font-mono text-fg-dim whitespace-nowrap">
               {new Date().toISOString()}
             </Ltr>
           </div>
         </div>
 
-        {/* Workspace Viewport */}
-        <main
-          className={`print-full flex-1 min-h-0 min-w-0 ${
-            isTerminalView
-              ? 'flex flex-col lg:overflow-hidden'
-              : 'overflow-y-auto px-4 py-4 md:px-6 md:py-5'
-          }`}
-        >
+        {/* Naturally Scrollable Workspace Viewport */}
+        <main className="print-full flex-1 min-w-0">
           {workspace === 'mission' ? (
             <ErrorBoundary locale={locale} label={t.nav.mission.label}>
               <AgentMissionControl
                 locale={locale}
                 onNavigate={selectWorkspace}
-                onRunCreated={handleRunCreated}
-                runActionRef={runAuditRef}
-                onRunningChange={(running) => {
-                  setAuditRunning(running);
-                  if (running) {
-                    dispatchWorkbench({
-                      type: 'AUDIT_STARTED',
-                      startedAt: new Date().toISOString(),
-                    });
-                  }
-                }}
-                onGateStatusChange={(gate, status) =>
-                  dispatchWorkbench({ type: 'SET_GATE_STATUS', gate, status })
-                }
-                onAuditHalted={() =>
-                  dispatchWorkbench({
-                    type: 'AUDIT_HALTED',
-                    completedAt: new Date().toISOString(),
-                  })
-                }
+                onRunCreated={setLatestRun}
               />
             </ErrorBoundary>
-          ) : null}
-
-          {workspace !== 'mission' ? (
-            <div className="max-w-[1480px] w-full mx-auto">
+          ) : (
+            <div className="max-w-[1160px] w-full mx-auto px-5 md:px-8 py-6">
               {workspace === 'clearing' ? (
                 <ErrorBoundary locale={locale} label={t.nav.clearing.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <ClearingDesk locale={locale} onRunCreated={handleRunCreated} />
+                    <ClearingDesk locale={locale} onRunCreated={setLatestRun} />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
               {workspace === 'vision' ? (
                 <ErrorBoundary locale={locale} label={t.nav.vision.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <VisionExtractor
-                      key={activeDocumentId}
-                      locale={locale}
-                      documentId={activeDocumentId}
-                      onDocumentChange={(documentId) =>
-                        dispatchWorkbench({ type: 'SET_DOCUMENT', documentId })
-                      }
-                    />
+                    <VisionExtractor locale={locale} />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
               {workspace === 'studio' ? (
                 <ErrorBoundary locale={locale} label={t.nav.studio.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <BatchAndPolicyStudio latestRunId={latestRun?.runId} />
+                    <BatchAndPolicyStudio locale={locale} latestRunId={latestRun?.runId} />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
               {workspace === 'merkle' ? (
                 <ErrorBoundary locale={locale} label={t.nav.merkle.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <MerkleVerifier latestProof={latestRun} />
+                    <MerkleVerifier locale={locale} latestProof={latestRun} />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
@@ -638,24 +526,18 @@ function WorkbenchShell() {
               {workspace === 'audit' ? (
                 <ErrorBoundary locale={locale} label={t.nav.audit.label}>
                   <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
-                    <AuditSlaDocs
-                      locale={locale}
-                      onRunAudit={() => selectWorkspace('mission')}
-                      onLedgerCountChange={(count) =>
-                        dispatchWorkbench({ type: 'SET_LEDGER_COUNT', count })
-                      }
-                    />
+                    <AuditSlaDocs locale={locale} />
                   </Suspense>
                 </ErrorBoundary>
               ) : null}
             </div>
-          ) : null}
+          )}
         </main>
 
-        {/* Slim Grounded Footer (26px desktop) */}
-        <footer className="app-footer no-print min-h-[30px] lg:h-[30px] border-t border-border bg-surface px-3 md:px-4 py-1 lg:py-0 text-[10px] text-fg-dim flex flex-wrap items-center justify-between gap-2 shrink-0 z-50">
-          <span className="flex-1 min-w-0 truncate" dir="ltr">{dict.disclaimerBanner}</span>
-          <Ltr className="hidden md:inline font-mono text-[10px] text-fg-dim whitespace-nowrap">
+        {/* Clean Un-Truncated Wrapping Footer */}
+        <footer className="app-footer border-t border-border bg-surface px-5 md:px-8 py-3 text-[12px] text-fg-dim flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <p className="leading-relaxed max-w-4xl">{dict.disclaimerBanner}</p>
+          <Ltr className="hidden sm:inline font-mono text-[11px] text-fg-dim whitespace-nowrap">
             {dict.kbdHints}
           </Ltr>
         </footer>

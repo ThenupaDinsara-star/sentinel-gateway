@@ -1,4 +1,2 @@
-import { RELEASE_TAG } from '../state/workbenchStore';
-
-export const APP_VERSION = RELEASE_TAG;
-export const APP_RELEASE = RELEASE_TAG;
+export const APP_VERSION = 'v3.1.0' as const;
+export const APP_RELEASE = 'v3.1.0-final' as const;

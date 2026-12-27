@@ -89,7 +89,7 @@ export function CommandPalette({
     {
       id: 'act-locale',
       group: dict.preferences,
-      label: locale === 'en' ? 'Arabic (RTL)' : 'English (LTR)',
+      label: locale === 'en' ? 'العربية (RTL)' : 'English (LTR)',
       desc: 'EN / AR BiDi',
       icon: <Languages className="w-3.5 h-3.5 text-info-ink" strokeWidth={1.5} />,
       action: () => {

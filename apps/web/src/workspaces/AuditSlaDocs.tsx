@@ -12,6 +12,7 @@ import {
   Plus,
   KeyRound,
   FileSpreadsheet,
+  Mail,
 } from 'lucide-react';
 import { APP_RELEASE, APP_VERSION } from '../config/version';
 import {
@@ -28,7 +29,7 @@ import {
   VERIFIED_AGENT_EVALS,
   VERIFIED_BENCHMARK,
 } from '../lib/evalData';
-import { I18N, Ltr, formatMoney, formatNumber, type Locale } from '../i18n/index';
+import { I18N, Ltr, Money, formatNumber, type Locale } from '../i18n/index';
 import {
   Badge,
   Button,
@@ -40,7 +41,7 @@ import {
   verdictTone,
 } from '../components/ui';
 
-type DevTab = 'keys' | 'webhooks' | 'openapi';
+type DevTab = 'keys' | 'webhooks' | 'inbound' | 'openapi';
 
 function useDocumentLocale(propLocale?: Locale): Locale {
   const [domLocale, setDomLocale] = useState<Locale>(() =>
@@ -65,15 +66,7 @@ function escapeCsvCell(val: unknown): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function AuditSlaDocs({
-  locale: propLocale,
-  onRunAudit,
-  onLedgerCountChange,
-}: {
-  locale?: Locale;
-  onRunAudit?: () => void;
-  onLedgerCountChange?: (count: number) => void;
-}) {
+export function AuditSlaDocs({ locale: propLocale }: { locale?: Locale }) {
   const locale = useDocumentLocale(propLocale);
   const ar = locale === 'ar';
   const dict = I18N[locale].t;
@@ -102,7 +95,6 @@ export function AuditSlaDocs({
     );
     setAudit(Array.isArray(res.data?.items) ? res.data.items : []);
     setAuditTotal(Number(res.data?.pagination?.total ?? 0));
-    onLedgerCountChange?.(Number(res.data?.pagination?.total ?? 0));
   };
 
   const loadWebhooks = async () => {
@@ -327,27 +319,7 @@ export function AuditSlaDocs({
         />
         <div className="p-4">
           {audit.length === 0 ? (
-            <div className="border border-border rounded-md px-4 py-8 text-center" role="status">
-              <p className="text-xs font-medium text-fg">{dict.noLedgerRows}</p>
-              <p className="text-[11px] text-fg-dim mt-1">
-                {ar ? 'لم يتم تسجيل عملية مكتملة بعد لهذا الفلتر.' : 'No completed run is currently persisted for this filter.'}
-              </p>
-              <div className="mt-3 flex items-center justify-center gap-2">
-                <Button size="xs" variant="emerald" onClick={onRunAudit}>
-                  {ar ? 'تشغيل التدقيق' : 'Run Audit'}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => {
-                    setAuditOffset(0);
-                    void loadAudit(0);
-                  }}
-                >
-                  {ar ? 'إعادة تعيين الفلتر' : 'Reset Filter'}
-                </Button>
-              </div>
-            </div>
+            <p className="text-xs text-fg-dim text-center py-8">{dict.noLedgerRows}</p>
           ) : (
             <div className="rounded-md overflow-x-auto border border-border">
               <table className="w-full text-xs min-w-[560px]">
@@ -378,14 +350,11 @@ export function AuditSlaDocs({
                             <Ltr>{String(row.verdict)}</Ltr>
                           </Badge>
                         </td>
-                        <td className="px-4 py-2.5 text-end font-mono tabular-nums text-fg">
-                          <Ltr>
-                            {formatMoney(
-                              Number(row.total_exposure ?? 0),
-                              String(row.currency ?? 'USD'),
-                              locale
-                            )}
-                          </Ltr>
+                        <td className="px-4 py-2.5 text-end">
+                          <Money
+                            amount={Number(row.total_exposure ?? 0)}
+                            currency={String(row.currency ?? 'USD')}
+                          />
                         </td>
                         <td className="px-4 py-2.5 text-end whitespace-nowrap">
                           <div className="inline-flex items-center gap-3">
@@ -429,6 +398,7 @@ export function AuditSlaDocs({
               [
                 { id: 'keys' as DevTab, label: ar ? 'مفاتيح API والحوكمة' : 'API Keys', icon: <KeyRound className="w-3.5 h-3.5" strokeWidth={1.5} /> },
                 { id: 'webhooks' as DevTab, label: dict.auditTabWebhooks, icon: <Webhook className="w-3.5 h-3.5" strokeWidth={1.5} /> },
+                { id: 'inbound' as DevTab, label: dict.auditTabInbound, icon: <Mail className="w-3.5 h-3.5" strokeWidth={1.5} /> },
                 { id: 'openapi' as DevTab, label: dict.openApiSpec, icon: <BookOpen className="w-3.5 h-3.5" strokeWidth={1.5} /> },
               ] as const
             ).map((item) => {
@@ -484,24 +454,11 @@ export function AuditSlaDocs({
                   <Ltr className="font-mono text-pass-ink">store: false (ZDR)</Ltr>
                 </div>
               </div>
-              <div className="space-y-2">
-                <div
-                  role="note"
-                  dir="ltr"
-                  className="rounded-md border border-hold/30 bg-hold/10 px-3 py-2.5 text-[11px] text-hold-ink"
-                >
-                  <div className="font-semibold tracking-[0.04em]">NON-PRODUCTION EXAMPLE</div>
-                  <div className="mt-1 text-fg-muted">
-                    Headers and tenant values below are synthetic placeholders. Never use them with live data,
-                    and never send sb_secret_* in Authorization: Bearer.
-                  </div>
-                </div>
-                <CodeBlock
-                  label={ar ? 'مصادقة الرؤوس والتكامل' : 'Tenant Scope & Header Contract'}
-                  code={`# NON-PRODUCTION EXAMPLE - synthetic tenant only\n# Non-JWT secret keys (sb_secret_*) go in apikey header ONLY.\n# Never send sb_secret_* inside Authorization: Bearer.\n\nX-Tenant-Id: 11111111-1111-4111-8111-111111111111\nContent-Type: application/json\n\n# OpenAPI 3.1 live routes: ${openApiPaths.length || '--'}`}
-                  maxHeight="200px"
-                />
-              </div>
+              <CodeBlock
+                label={ar ? 'مصادقة الرؤوس والتكامل' : 'Tenant Scope & Header Contract'}
+                code={`# Non-JWT secret keys (sb_secret_*) go in apikey header ONLY.\n# Never send sb_secret_* inside Authorization: Bearer.\n\nX-Tenant-Id: ${tenantId}\nContent-Type: application/json\n\n# OpenAPI 3.1 live routes: ${openApiPaths.length || '--'}`}
+                maxHeight="200px"
+              />
             </div>
           ) : null}
 
@@ -564,6 +521,22 @@ export function AuditSlaDocs({
                   );
                 })}
               </div>
+            </div>
+          ) : null}
+
+          {devTab === 'inbound' ? (
+            <div className="space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[13.5px] text-fg-muted">{dict.inboundAutoAuditDesc}</p>
+                <Badge tone="info" mono>
+                  <Ltr>POST /v1/ingest/inbound</Ltr>
+                </Badge>
+              </div>
+              <CodeBlock
+                label="Signed Inbound Auto-Audit (HMAC-SHA256 or x-api-key)"
+                code={`curl -X POST ${origin}/v1/ingest/inbound \\\n  -H "Content-Type: application/json" \\\n  -H "X-Ingest-Signature: sha256=<HMAC_SHA256_HEX>" \\\n  -d '{"pack_id":"fmc541","message_id":"<msg-001>","text":"Invoice DND-2026-88412 USD 24200"}'\n\n# Template forwarder: templates/email-forwarder/\n# Fail-closed HTTP 401 when unsigned or invalid key.`}
+                maxHeight="200px"
+              />
             </div>
           ) : null}
 
