@@ -63,9 +63,7 @@ const BundleAuditModal = lazy(() =>
 const DisputePacketDrawer = lazy(() =>
   import('../components/DisputePacketDrawer').then((m) => ({ default: m.DisputePacketDrawer }))
 );
-const V4CashRecoveryPanel = lazy(() =>
-  import('../components/V4CashRecoveryPanel').then((m) => ({ default: m.V4CashRecoveryPanel }))
-);
+import { V4CashRecoveryPanel } from '../components/V4CashRecoveryPanel';
 
 type ViewTab = 'overview' | 'document' | 'rules' | 'proof';
 type DocSubMode = 'formatted' | 'edit' | 'json';
@@ -607,6 +605,7 @@ export function AgentMissionControl({
 
   return (
     <div className="max-w-[1040px] w-full mx-auto px-5 md:px-8 py-6 space-y-6">
+      <V4CashRecoveryPanel locale={locale} />
       {/* 1. Top Action Bar (40px, flex-wrap safe) */}
       <div className="min-h-[40px] flex flex-wrap items-center justify-between gap-2.5">
         <div className="relative" ref={switcherRef}>
