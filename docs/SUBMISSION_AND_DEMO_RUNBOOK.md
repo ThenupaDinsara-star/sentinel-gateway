@@ -1,4 +1,22 @@
-# Sentinel Gateway `v3.1.0-final` — Submission & Demo Runbook
+# Sentinel Gateway `v4.0.0-rc1` — Submission & Demo Runbook (Rollback: `v3.1.0-final`)
+
+## v4.0 2-Minute Autonomous Cash-Recovery Demo Path (Zero Login)
+1. **Engine 1 — Retail 1P Deductions:** Open `/` and click **Amazon Line-Item Shortage (\$18,450)** -> observe CaMeL quarantine `CLEAN (0)`, ReAct trace steps, `RECOVERABLE_HIGH_CONFIDENCE`, and `HALTED_APPROVAL` Exact-Effect Token. Click **Walmart OTIF 3% Fine (\$12,900)** to verify prepaid `90%` On-Time / `95%` In-Full recovery.
+2. **Engine 2 — Agentic Mandate Dispute:** Click **Visa 4.1.23 Mandate Dispute (\$2,400)** -> verify `DEFENSIBLE_WITH_MANDATE_PROOF` and VAMP ratio guard.
+3. **Adversarial Defense:** Click **Adversarial Prompt-Injection Payload** -> confirm CaMeL strips hidden HTML/CSS, zero-width chars, and injection tokens (`BLOCKED`).
+4. **1-Byte Drift Kill Switch (`403`):** Click **Test 1-Byte Parameter Drift (403)** -> verify HTTP `403` aborts state transition to `SEALED`. Then click **Approve & Seal** -> `SEALED` and download JSON/CSV/`.html`/`.eml`/`.ics`.
+5. **Free Forever `/verify/:id` Tamper Check:** Click **Verify Clean Proof** (`VERIFIED`), then **Simulate 1-Byte Tamper** (`TAMPER DETECTED — FAILED`).
+6. **Toll-Gate & Self-Serve Key:** After 3 free unauthenticated audits, `/api/v4/recover` returns HTTP `402`. Click **Generate API Key** (`sg_live_...`) for \$0-upfront / 20% contingency onboarding, and click `/.well-known/agent.json` to inspect the 5 priced MCP tools (`\$0` discovery & verify, `\$15` audit, `\$49` dossier or `\$0` under contingency).
+
+## Rollback to Frozen `v3.1.0-final` Baseline
+Tag `v3.1.0-final` (`84427c5`) and `origin/main` are untouched:
+```bash
+git checkout v3.1.0-final
+```
+
+---
+
+## Previous Baseline: Sentinel Gateway `v3.1.0-final` — Submission & Demo Runbook
 
 **Production URL:** https://sentinel-gateway.acrn-vault.workers.dev/  
 **Positioning Disclaimer:** *Automated invoice verification, cryptographic archiving, and factual draft generation only — NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.*
