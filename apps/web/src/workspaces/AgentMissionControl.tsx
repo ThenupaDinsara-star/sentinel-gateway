@@ -63,6 +63,9 @@ const BundleAuditModal = lazy(() =>
 const DisputePacketDrawer = lazy(() =>
   import('../components/DisputePacketDrawer').then((m) => ({ default: m.DisputePacketDrawer }))
 );
+const V4CashRecoveryPanel = lazy(() =>
+  import('../components/V4CashRecoveryPanel').then((m) => ({ default: m.V4CashRecoveryPanel }))
+);
 
 type ViewTab = 'overview' | 'document' | 'rules' | 'proof';
 type DocSubMode = 'formatted' | 'edit' | 'json';
