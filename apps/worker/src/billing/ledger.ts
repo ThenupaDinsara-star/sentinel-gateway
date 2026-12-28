@@ -1,12 +1,13 @@
 /**
  * Append-Only Recovery & Toll Ledger (`apps/worker/src/billing/ledger.ts`).
  *
- * Security & Honesty invariants:
+ * Security & Performance invariants:
  * - Strictly append-only (no update/delete APIs exposed; records are frozen).
  * - Excludes `qa_smoke` entries from live KPI aggregates.
- * - Zero-500 graceful fallback: if Supabase is unconfigured or returns 42P01 (table not yet migrated),
- *   falls back to Workers KV (if bound) or in-memory append-only ledger and honestly reports
- *   `storage_mode: 'supabase' | 'kv_fallback' | 'memory_fallback'`.
+ * - 10-minute isolate circuit-breaker: when `SUPABASE_V4_LEDGER_ENABLED !== 'true'` or
+ *   Supabase returns 42P01 (table not migrated), caches fallback state inside the Worker
+ *   isolate for 10 minutes and writes straight to Workers KV (if bound) or fast in-memory store
+ *   so warm `POST /api/v4/mandates/seal` stays well under 200ms on Cloudflare edge.
  */
 
 import { jcsSha256Hex } from '../../../../packages/core/src/jcs';
@@ -17,6 +18,7 @@ export type LedgerStorageMode = 'supabase' | 'kv_fallback' | 'memory_fallback';
 export interface LedgerPersistEnv {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
+  SUPABASE_V4_LEDGER_ENABLED?: string;
   KV?: {
     get: (key: string) => Promise<string | null>;
     put: (key: string, value: string) => Promise<void>;
@@ -41,12 +43,29 @@ export interface RecoveryLedgerEntry {
   storage_mode?: LedgerStorageMode;
 }
 
+const CIRCUIT_BREAKER_COOLDOWN_MS = 10 * 60 * 1000;
 const entries: RecoveryLedgerEntry[] = [];
 const MAX_IN_MEMORY_ENTRIES = 1000;
 let lastStorageMode: LedgerStorageMode = 'memory_fallback';
+let supabaseCircuitOpenUntilMs = 0;
 
 export function getLedgerStorageMode(): LedgerStorageMode {
   return lastStorageMode;
+}
+
+async function writeFallback(
+  env: LedgerPersistEnv | undefined,
+  entry: RecoveryLedgerEntry
+): Promise<{ persisted: boolean; mode: LedgerStorageMode }> {
+  if (env?.KV) {
+    try {
+      await env.KV.put(`v4_ledger:${entry.ledger_id}`, JSON.stringify(entry));
+      return { persisted: true, mode: 'kv_fallback' };
+    } catch {
+      return { persisted: false, mode: 'memory_fallback' };
+    }
+  }
+  return { persisted: false, mode: 'memory_fallback' };
 }
 
 async function tryPersistToSupabase(
@@ -55,16 +74,11 @@ async function tryPersistToSupabase(
 ): Promise<{ persisted: boolean; mode: LedgerStorageMode }> {
   const url = env?.SUPABASE_URL?.trim();
   const key = env?.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) {
-    if (env?.KV) {
-      try {
-        await env.KV.put(`v4_ledger:${entry.ledger_id}`, JSON.stringify(entry));
-        return { persisted: true, mode: 'kv_fallback' };
-      } catch {
-        return { persisted: false, mode: 'memory_fallback' };
-      }
-    }
-    return { persisted: false, mode: 'memory_fallback' };
+  const explicitlyEnabled = (env?.SUPABASE_V4_LEDGER_ENABLED ?? '').trim().toLowerCase() === 'true';
+
+  // Fast path: skip remote round-trip when flag is off or isolate circuit breaker is open.
+  if (!url || !key || !explicitlyEnabled || Date.now() < supabaseCircuitOpenUntilMs) {
+    return writeFallback(env, entry);
   }
 
   try {
@@ -96,26 +110,12 @@ async function tryPersistToSupabase(
     if (res.ok) {
       return { persisted: true, mode: 'supabase' };
     }
-    // Graceful zero-500 fallback on 42P01 (relation missing) or any upstream status
-    if (env?.KV) {
-      try {
-        await env.KV.put(`v4_ledger:${entry.ledger_id}`, JSON.stringify(entry));
-        return { persisted: true, mode: 'kv_fallback' };
-      } catch {
-        return { persisted: false, mode: 'memory_fallback' };
-      }
-    }
-    return { persisted: false, mode: 'memory_fallback' };
+    // Open isolate circuit breaker for 10 minutes on 42P01 / 404 / upstream failure.
+    supabaseCircuitOpenUntilMs = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS;
+    return writeFallback(env, entry);
   } catch {
-    if (env?.KV) {
-      try {
-        await env.KV.put(`v4_ledger:${entry.ledger_id}`, JSON.stringify(entry));
-        return { persisted: true, mode: 'kv_fallback' };
-      } catch {
-        return { persisted: false, mode: 'memory_fallback' };
-      }
-    }
-    return { persisted: false, mode: 'memory_fallback' };
+    supabaseCircuitOpenUntilMs = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS;
+    return writeFallback(env, entry);
   }
 }
 
@@ -222,4 +222,5 @@ export function summarizeRecoveryLedger(options?: { excludeQaSmoke?: boolean }) 
 export function resetRecoveryLedgerForTests(): void {
   entries.length = 0;
   lastStorageMode = 'memory_fallback';
+  supabaseCircuitOpenUntilMs = 0;
 }

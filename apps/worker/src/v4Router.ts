@@ -48,6 +48,14 @@ import {
   type ExactEffectParams,
   type ExactEffectToken,
 } from './gateway/actionGate';
+import {
+  confirmSettlementIntent,
+  createSettlementIntent,
+  getSettlementRailsSummary,
+  listSettlementIntents,
+  type SettlementEnv,
+  type SettlementRailId,
+} from './settlement/collectionRail';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -160,10 +168,11 @@ function getWebhookSecret(env?: { INGEST_WEBHOOK_SECRET?: string; SENTINEL_WEBHO
   );
 }
 
-type V4Env = LedgerPersistEnv & {
-  INGEST_WEBHOOK_SECRET?: string;
-  SENTINEL_WEBHOOK_SECRET?: string;
-};
+type V4Env = LedgerPersistEnv &
+  SettlementEnv & {
+    INGEST_WEBHOOK_SECRET?: string;
+    SENTINEL_WEBHOOK_SECRET?: string;
+  };
 
 async function handleRecoverRequest(c: Context<{ Bindings: V4Env }>) {
   const apiKey = c.req.header('X-Sentinel-Key') || c.req.header('Authorization');
@@ -172,7 +181,7 @@ async function handleRecoverRequest(c: Context<{ Bindings: V4Env }>) {
     clientFingerprint: getClientFingerprint(c.req.raw),
   });
   if (!gate.allowed) {
-    return c.json(gate, 402);
+    return c.json({ ...gate, settlement_rails: getSettlementRailsSummary(c.env) }, 402);
   }
 
   let body: Record<string, unknown>;
@@ -277,14 +286,14 @@ async function handleActionGateVerify(c: Context<{ Bindings: V4Env }>) {
 export function createV4Router() {
   const router = new Hono<{ Bindings: V4Env }>();
 
-  // A2A v4.0.0-final Agent Card
+  // A2A v4.0.1-final Agent Card
   router.get('/.well-known/agent.json', async (c) => {
     const origin = new URL(c.req.url).origin;
     const packs = await listV4PolicyPacks();
     return c.json({
       schema: 'sentinel-a2a-agent-card/v4',
-      name: 'Sentinel Gateway v4.0.0-final — Autonomous Agentic-Commerce Liability Clearinghouse & Commercial Cash-Recovery Agent',
-      version: '4.0.0-final',
+      name: 'Sentinel Gateway v4.0.1-final — Autonomous Agentic-Commerce Liability Clearinghouse & Commercial Cash-Recovery Agent',
+      version: '4.0.1-final',
       identity: 'autonomous_agentic_liability_clearinghouse',
       positioning:
         'Pre-Checkout Mandate Seal ($0.05) + Autonomous Dispute Audit ($15) + $0-Upfront / 20% Contingency Cash Recovery',
@@ -298,6 +307,7 @@ export function createV4Router() {
         payg_dossier_usd: 49.0,
         dossier_under_contingency_usd: 0.0,
       },
+      settlement_rails: getSettlementRailsSummary(c.env),
       endpoints: {
         agent_card: `${origin}/.well-known/agent.json`,
         a2a_jsonrpc: `${origin}/a2a`,
@@ -305,6 +315,9 @@ export function createV4Router() {
         mcp_v4_priced: `${origin}/api/v4/mcp`,
         policy_packs: `${origin}/api/v4/policy-packs`,
         register_agent: `${origin}/api/v4/agents/register`,
+        settlement_rails: `${origin}/api/v4/settlement/rails`,
+        settlement_intent: `${origin}/api/v4/settlement/intent`,
+        settlement_confirm: `${origin}/api/v4/settlement/confirm`,
         mandates_seal: `${origin}/api/v4/mandates/seal`,
         webhooks_ingest: `${origin}/api/v4/webhooks/ingest`,
         recover: `${origin}/api/v4/recover`,
@@ -399,10 +412,54 @@ export function createV4Router() {
       append_only: true,
       excludes_qa_smoke: true,
       storage_mode: getLedgerStorageMode(),
+      accounting_separation: 'ledger_accrued_vs_verified_collected',
       summary,
       entries,
       drift_blocks: getDriftAuditLog().slice(-20).reverse(),
     });
+  });
+
+  // Provider-Agnostic Multi-Rail Collection Point
+  router.get('/api/v4/settlement/rails', (c) => {
+    return c.json({
+      ok: true,
+      ...getSettlementRailsSummary(c.env),
+      recent_intents: listSettlementIntents(10),
+    });
+  });
+
+  router.post('/api/v4/settlement/intent', async (c) => {
+    let body: {
+      amount_usd?: number;
+      purpose?: string;
+      agent_id?: string;
+      preferred_rail?: SettlementRailId;
+    } = {};
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      body = {};
+    }
+    const intent = await createSettlementIntent(
+      {
+        amount_usd: typeof body.amount_usd === 'number' ? body.amount_usd : 15.0,
+        purpose: typeof body.purpose === 'string' && body.purpose.trim() ? body.purpose.trim() : 'recovery_audit_toll',
+        agent_id: body.agent_id,
+        preferred_rail: body.preferred_rail,
+      },
+      c.env
+    );
+    return c.json({ ok: true, intent, settlement_rails: getSettlementRailsSummary(c.env) }, 200);
+  });
+
+  router.post('/api/v4/settlement/confirm', async (c) => {
+    const rawBody = await c.req.text();
+    const res = await confirmSettlementIntent({
+      rawBody,
+      signatureHeader: c.req.header('X-Settlement-Signature'),
+      env: c.env,
+    });
+    return c.json(res, res.httpStatus);
   });
 
   // NEW PRODUCTION ENDPOINT 1 — Pre-Checkout Agentic Mandate Seal ($0.05)
@@ -749,7 +806,18 @@ export function createV4Router() {
         clientFingerprint: getClientFingerprint(c.req.raw),
       });
       if (!gate.allowed) {
-        return c.json({ jsonrpc: '2.0', id, error: { code: 402, message: gate.message, data: gate } }, 402);
+        return c.json(
+          {
+            jsonrpc: '2.0',
+            id,
+            error: {
+              code: 402,
+              message: gate.message,
+              data: { ...gate, settlement_rails: getSettlementRailsSummary(c.env) },
+            },
+          },
+          402
+        );
       }
       const bundle = (args.bundle as Record<string, unknown>) ?? args;
       const runRes = await runV4AutonomousAgent({

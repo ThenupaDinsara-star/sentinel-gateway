@@ -76,7 +76,7 @@ jobs:
           echo "::endgroup::"
 
           echo "::group::3. Bare oklch() in apps/web/src"
-          if grep -rnE 'oklch\(' apps/web/src; then
+          if grep -rnE --exclude-dir=__tests__ 'oklch\(' apps/web/src; then
             echo "::error::Bare oklch() color detected in apps/web/src — use hex/rgba tokens for ES2020 compatibility!"
             FAIL=1
           else

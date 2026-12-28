@@ -96,7 +96,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     const cardRes = await app.request('/.well-known/agent.json');
     expect(cardRes.status).toBe(200);
     const card = (await cardRes.json()) as any;
-    expect(card.version).toBe('4.0.0-final');
+    expect(card.version).toBe('4.0.1-final');
     expect(card.commercial_model.pre_checkout_mandate_seal_usd).toBe(0.05);
     expect(card.mcp_tools).toHaveLength(6);
     expect(card.endpoints.mandates_seal).toContain('/api/v4/mandates/seal');
@@ -294,4 +294,68 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     });
     expect(((await vBad.json()) as any).status).toBe('TAMPER DETECTED — FAILED');
   });
+
+  it('supports provider-agnostic multi-rail settlement: status, failover, 401 unsigned confirm, and COLLECTED_VERIFIED', async () => {
+    // 1. Default unconfigured state
+    const railsRes = await app.request('/api/v4/settlement/rails');
+    expect(railsRes.status).toBe(200);
+    const rails = (await railsRes.json()) as any;
+    expect(rails.collection_active).toBe(false);
+    expect(rails.rails).toHaveLength(3);
+    expect(rails.accounting_separation).toBe('ledger_accrued_vs_verified_collected');
+
+    // 2. Unsigned confirm fails closed 401
+    const unsigned = await app.request('/api/v4/settlement/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ intent_id: 'stl_missing' }),
+    });
+    expect(unsigned.status).toBe(401);
+
+    // 3. Automatic failover when primary rail is disabled -> routes to DIRECT_B2B_INVOICE_WIRE
+    const failoverEnv = {
+      SETTLEMENT_MOR_DISABLED: 'true',
+      SETTLEMENT_CHECKOUT_URL: 'https://checkout.example.invalid/pay',
+      SETTLEMENT_WEBHOOK_SECRET: 'settle_secret_test',
+      SETTLEMENT_INVOICE_ENTITY: 'Sentinel Clearing LLC',
+      SETTLEMENT_WIRE_INSTRUCTIONS_REF: 'WIRE-REF-001',
+    };
+    const intentRes = await app.request(
+      '/api/v4/settlement/intent',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount_usd: 15, purpose: 'audit_toll', agent_id: 'agt_rail' }),
+      },
+      failoverEnv
+    );
+    expect(intentRes.status).toBe(200);
+    const intentJson = (await intentRes.json()) as any;
+    expect(intentJson.intent.selected_rail).toBe('DIRECT_B2B_INVOICE_WIRE');
+    expect(intentJson.intent.state).toBe('PENDING_SETTLEMENT');
+
+    // 4. Valid HMAC confirmation transitions PENDING_SETTLEMENT -> COLLECTED_VERIFIED
+    const confirmBody = JSON.stringify({
+      intent_id: intentJson.intent.intent_id,
+      tx_or_provider_ref: 'wire_tx_2026_001',
+    });
+    const sig = await hmacSha256Hex('settle_secret_test', confirmBody);
+    const confirmRes = await app.request(
+      '/api/v4/settlement/confirm',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Settlement-Signature': `sha256=${sig}`,
+        },
+        body: confirmBody,
+      },
+      failoverEnv
+    );
+    expect(confirmRes.status).toBe(200);
+    const confirmJson = (await confirmRes.json()) as any;
+    expect(confirmJson.intent.state).toBe('COLLECTED_VERIFIED');
+    expect(confirmJson.quota_unlocked).toBe(true);
+  });
 });
+

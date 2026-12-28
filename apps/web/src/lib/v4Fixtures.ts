@@ -14,8 +14,8 @@ export const V4_FIXTURES: V4FixtureItem[] = [
     engine: 'AGENTIC_COMMERCE_DISPUTE',
     labelEn: 'Visa 4.1.23 / AP2 Agentic Mandate ($2,400 — Defensible)',
     labelAr: 'تفويض Visa 4.1.23 / AP2 ($2,400 — قابل للدفاع)',
-    badgeEn: 'HERO #1 · DEFENSIBLE',
-    badgeAr: 'الرئيسي 1 · قابل للدفاع',
+    badgeEn: 'DEFENSIBLE',
+    badgeAr: 'قابل للدفاع',
     payload: {
       caseId: 'VSA-4123-2026-007',
       laneHint: 'AGENTIC_COMMERCE_DISPUTE',
@@ -102,8 +102,8 @@ export const V4_FIXTURES: V4FixtureItem[] = [
     engine: 'RETAIL_1P_DEDUCTION',
     labelEn: 'Amazon 1P Line-Item Shortage -SC ($18,450 + $200 Micro)',
     labelAr: 'نقص بنود أمازون 1P ($18,450 + $200)',
-    badgeEn: 'HERO #2 · RECOVERABLE',
-    badgeAr: 'الثانوي 2 · قابل للاسترداد',
+    badgeEn: 'RECOVERABLE',
+    badgeAr: 'قابل للاسترداد',
     payload: {
       caseId: 'AMZ-SC-2026-001',
       laneHint: 'RETAIL_1P_DEDUCTION',
