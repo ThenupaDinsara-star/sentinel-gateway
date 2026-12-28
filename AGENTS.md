@@ -91,3 +91,15 @@ Before committing or tagging any release, verify all gates pass:
 6. Production Chaos Drill: `npx --yes tsx scripts/prod-drill.ts`
 7. ES2020 Web build (`npm run build:web`) + `npx wrangler deploy --dry-run` (in `apps/worker`)
 8. **Bundle-budget gates:** Worker `index.js` gzip `<= 275 KiB`, `apps/web/dist/assets/*.js` combined gzip `<= 150 KiB`
+
+## 11. Sentinel Gateway v4.0 Autonomous Cash-Recovery Invariants
+
+See [`.agents/rules/v4-invariants.md`](.agents/rules/v4-invariants.md) for the complete v4.0 hard-ban and fail-closed agent rules:
+
+- **Identity:** Autonomous Commercial Cash-Recovery & Cryptographic Dispute Agent (`$0 Upfront / 20% Performance Recovery Fee`; agentic toll-gate: `$0.00` discovery & `/verify/:id`, 3 free unauthenticated audits, `$15.00` audit / `$49.00` dossier).
+- **CaMeL Dual-LLM Isolation:** `apps/worker/src/sandbox/quarantineParser.ts` (zero tools, zero network, zero memory writes) feeds typed JSON + provenance taint tags to `apps/worker/src/agent/planner.ts`.
+- **Taint-Guarded Memory:** `apps/worker/src/agent/verifierMemory.ts` blocks `UNTRUSTED_EXTERNAL` writes unless Gate 03 passed and `C >= 0.88`.
+- **Exact-Effect Action Gate:** `apps/worker/src/gateway/actionGate.ts` binds HMAC-SHA256 tokens over action parameters and aborts with HTTP `403` on any 1-byte drift or expiry.
+- **Hero Recovery Engines:** Zero-LLM `packages/core/src/rules/retailDeductions.ts` (Amazon `-SC`, Walmart OTIF/APDP, Target) and `packages/core/src/rules/agenticDisputes.ts` (Visa VAMP / Rule `4.1.23`, Mastercard ECM/GMAP, AP2/ACP/UCP).
+- **Baseline Lock:** Never modify/delete tag `v3.1.0-final` or force-push `origin/main`.
+
