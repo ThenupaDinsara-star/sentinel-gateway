@@ -10,9 +10,10 @@ import {
   XCircle,
   Upload,
   FileCode2,
+  Lock,
 } from 'lucide-react';
 import { Ltr, type Locale } from '../i18n/index';
-import { V4_FIXTURES, type V4FixtureItem } from '../lib/v4Fixtures';
+import { PRE_CHECKOUT_MANDATE_SAMPLE, V4_FIXTURES, type V4FixtureItem } from '../lib/v4Fixtures';
 
 interface TraceStep {
   step: number;
@@ -31,6 +32,8 @@ interface V4RunResponse {
   lane: string;
   state: 'HALTED_APPROVAL' | 'NEED_EVIDENCE' | 'SEALED';
   verdict: string;
+  verify_url?: string;
+  storage_mode?: string;
   recoverableUsd: number;
   estimatedContingencyFeeUsd: number;
   confidence: {
@@ -88,11 +91,17 @@ function downloadText(filename: string, content: string, mime = 'text/plain;char
 
 export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
-  const [engine, setEngine] = useState<'RETAIL_1P_DEDUCTION' | 'AGENTIC_COMMERCE_DISPUTE'>(
-    'RETAIL_1P_DEDUCTION'
+  const [engine, setEngine] = useState<'AGENTIC_COMMERCE_DISPUTE' | 'RETAIL_1P_DEDUCTION'>(
+    'AGENTIC_COMMERCE_DISPUTE'
   );
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] = useState<V4RunResponse | null>(null);
+  const [sealResult, setSealResult] = useState<{
+    token: string;
+    verifyUrl: string;
+    merkleRoot: string;
+    ms: number;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gateStatus, setGateStatus] = useState<{
     state: 'IDLE' | 'HALTED_APPROVAL' | 'DRIFT_BLOCKED_403' | 'SEALED';
@@ -102,6 +111,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [freeUsed, setFreeUsed] = useState<number>(0);
   const [freeRemaining, setFreeRemaining] = useState<number>(3);
+  const [storageMode, setStorageMode] = useState<string>('memory_fallback');
   const [ledgerRows, setLedgerRows] = useState<Array<Record<string, unknown>>>([]);
   const [agentCardPreview, setAgentCardPreview] = useState<Record<string, unknown> | null>(null);
   const [showCard, setShowCard] = useState(false);
@@ -118,13 +128,15 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
           setFreeUsed(Number(u.free_audits.used ?? 0));
           setFreeRemaining(Number(u.free_audits.remaining ?? 3));
         }
+        if (u.storage_mode) setStorageMode(String(u.storage_mode));
       }
       if (lRes.ok) {
         const l = (await lRes.json()) as any;
         setLedgerRows(Array.isArray(l.entries) ? l.entries : []);
+        if (l.storage_mode) setStorageMode(String(l.storage_mode));
       }
     } catch {
-      // keep UI resilient when backend unreachable
+      // keep UI resilient
     }
   }, []);
 
@@ -160,6 +172,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
         return;
       }
       setRunResult(data as V4RunResponse);
+      if (data.storage_mode) setStorageMode(String(data.storage_mode));
       setGateStatus({
         state: data.state === 'HALTED_APPROVAL' ? 'HALTED_APPROVAL' : 'IDLE',
         message: data.exactEffectToken
@@ -178,6 +191,32 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
     }
   };
 
+  const sealPreCheckoutMandate = async () => {
+    setErrorMsg(null);
+    try {
+      const res = await fetch('/api/v4/mandates/seal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(PRE_CHECKOUT_MANDATE_SAMPLE),
+      });
+      const data = (await res.json()) as any;
+      if (res.ok && data.seal) {
+        setSealResult({
+          token: String(data.mandate_seal_token),
+          verifyUrl: String(data.verify_url),
+          merkleRoot: String(data.seal.merkleRoot),
+          ms: Number(data.elapsed_ms ?? 0),
+        });
+        if (data.storage_mode) setStorageMode(String(data.storage_mode));
+        void refreshTelemetry();
+      } else {
+        setErrorMsg(data.error || `HTTP ${res.status}`);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Seal failed');
+    }
+  };
+
   const runFixture = (item: V4FixtureItem) => {
     setEngine(item.engine);
     void executeRecovery(item.payload);
@@ -188,8 +227,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      void executeRecovery(parsed);
+      void executeRecovery(JSON.parse(text) as Record<string, unknown>);
     } catch {
       setErrorMsg(isAr ? 'ملف JSON غير صالح.' : 'Invalid JSON upload.');
     }
@@ -198,7 +236,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
   const testOneByteDrift = async () => {
     if (!runResult?.exactEffectToken) return;
     const token = runResult.exactEffectToken;
-    const res = await fetch('/api/v4/action-gate/verify', {
+    const res = await fetch('/api/v4/action/execute', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -219,24 +257,21 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
   const approveAndSeal = async () => {
     if (!runResult?.exactEffectToken) return;
     const token = runResult.exactEffectToken;
-    const res = await fetch('/api/v4/action-gate/verify', {
+    const res = await fetch('/api/v4/action/execute', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token, executionParams: token.params }),
     });
     const data = (await res.json()) as any;
     if (res.ok && data.state === 'SEALED') {
-      setGateStatus({
-        state: 'SEALED',
-        message: `HTTP 200 SEALED at ${data.sealedAt}`,
-      });
+      setGateStatus({ state: 'SEALED', message: `HTTP 200 SEALED at ${data.sealedAt}` });
       setVerifyStatus('VERIFIED');
     } else {
       setGateStatus({ state: 'DRIFT_BLOCKED_403', message: data.error || `HTTP ${res.status}` });
     }
   };
 
-  const simulateMerkleTamper = async () => {
+  const verifyProof = async (tamper: boolean) => {
     if (!runResult) return;
     const proof =
       runResult.retailArtifacts?.inclusionProof ?? runResult.agenticArtifacts?.inclusionProof;
@@ -245,32 +280,12 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
       ? {
           kind: 'audit_summary',
           verdict: runResult.verdict,
-          recoverableUsd: runResult.recoverableUsd + 1, // 1-byte tamper
+          recoverableUsd: tamper ? runResult.recoverableUsd + 1 : runResult.recoverableUsd,
           bundleJcsSha256: runResult.retailArtifacts.bundleJcsSha256,
         }
-      : { step: 'INTENT_MANDATE', tampered: true };
-    const res = await fetch('/api/v4/verify', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ leafPayload, proof }),
-    });
-    const data = (await res.json()) as any;
-    setVerifyStatus(data.valid ? 'VERIFIED' : 'TAMPER DETECTED — FAILED');
-  };
-
-  const verifyCleanProof = async () => {
-    if (!runResult) return;
-    const proof =
-      runResult.retailArtifacts?.inclusionProof ?? runResult.agenticArtifacts?.inclusionProof;
-    if (!proof) return;
-    const leafPayload = runResult.retailArtifacts
-      ? {
-          kind: 'audit_summary',
-          verdict: runResult.verdict,
-          recoverableUsd: runResult.recoverableUsd,
-          bundleJcsSha256: runResult.retailArtifacts.bundleJcsSha256,
-        }
-      : JSON.parse(runResult.agenticArtifacts!.intentChainJson).leaves[0];
+      : tamper
+        ? { step: 'INTENT_MANDATE', tampered: true }
+        : JSON.parse(runResult.agenticArtifacts!.intentChainJson).leaves[0];
     const res = await fetch('/api/v4/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -307,59 +322,77 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
 
   return (
     <section
-      aria-label="Sentinel Gateway v4.0 Autonomous Cash-Recovery Command Center"
+      aria-label="Sentinel Gateway v4.0.0-final Agentic-Commerce Liability Clearinghouse"
       className="mb-6 rounded-xl border border-border bg-surface p-4 sm:p-5 space-y-5"
     >
-      {/* 1. Hero Command Center */}
+      {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-border pb-4">
         <div className="space-y-1.5 max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-elevated px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-pass-ink">
-            <span>{isAr ? 'v4.0 وكيل استرداد نقدي ذاتي' : 'v4.0 AUTONOMOUS CASH-RECOVERY AGENT'}</span>
+          <div className="inline-flex flex-wrap items-center gap-2 rounded-full border border-border bg-elevated px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-pass-ink">
+            <span>{isAr ? 'v4.0.0-final غرفة مقاصة التزامات التجارة الوكيلة' : 'v4.0.0-final AGENTIC-COMMERCE LIABILITY CLEARINGHOUSE'}</span>
             <span className="text-fg-dim">|</span>
-            <span>{isAr ? '$0 مقدمًا / 20% من المسترد' : '$0 Upfront / 20% Recovery Fee'}</span>
+            <span>{isAr ? '$0.05 ختم · $0 مقدمًا / 20%' : '$0.05 Mandate Seal · $0 Upfront / 20% Fee'}</span>
           </div>
           <h2 className="text-lg sm:text-xl font-bold tracking-tight text-fg">
             {isAr
-              ? 'استرداد خصومات التجزئة 1P ونزاعات التفويض الوكيل بإثبات تشفيري'
-              : 'Autonomous Commercial Cash-Recovery & Cryptographic Dispute Agent'}
+              ? 'إثبات التفويض قبل الدفع واسترداد النزاعات التجارية بإثبات تشفيري'
+              : 'Autonomous Agentic-Commerce Liability Clearinghouse & Cash-Recovery Agent'}
           </h2>
           <p className="text-xs sm:text-sm text-fg-muted">
             {isAr
-              ? 'تشغيل مباشر بدون تسجيل دخول: 3 تدقيقات مجانية، ثم $15 للتدقيق أو $0 مقدمًا بنظام 20% على المبالغ المستردة.'
-              : '100% ungated live sandbox: 3 free recovery audits, then $15.00 USD/audit or $49.00/dossier ($0.00 under 20% contingency). Discovery & /verify/:id free forever.'}
+              ? 'ختم تفويض ما قبل الدفع ($0.05) + 3 تدقيقات مجانية، ثم $15 للتدقيق و$49 للملف ($0 ضمن نظام 20%).'
+              : 'Pre-checkout Visa 4.1.23 / AP2 / ACP / EMVCo seal ($0.05), 3 free recovery audits, then $15/audit & $49/dossier ($0 under 20% contingency).'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={sealPreCheckoutMandate}
+            className="inline-flex items-center gap-1.5 rounded-md border border-pass-ink bg-elevated px-3 py-1.5 font-semibold text-pass-ink hover:bg-subtle"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>{isAr ? 'ختم تفويض ($0.05)' : 'Seal Pre-Checkout Mandate ($0.05)'}</span>
+          </button>
           <span className="rounded-md border border-border bg-elevated px-2.5 py-1 font-mono text-fg">
-            {isAr ? 'المتبقي مجانًا:' : 'Free audits:'}{' '}
+            {isAr ? 'مجاني:' : 'Free:'}{' '}
             <Ltr>
-              {freeRemaining}/3 ({freeUsed} used)
+              {freeRemaining}/3 ({freeUsed})
             </Ltr>
           </span>
           <label className="inline-flex items-center gap-1.5 rounded-md border border-border bg-elevated px-2.5 py-1 cursor-pointer hover:bg-subtle text-fg">
             <Upload className="w-3.5 h-3.5" />
-            <span>{isAr ? 'رفع JSON' : 'Upload JSON'}</span>
+            <span>{isAr ? 'رفع' : 'Upload'}</span>
             <input type="file" accept="application/json" className="sr-only" onChange={handleFileUpload} />
           </label>
         </div>
       </div>
 
-      {/* Engine Toggle + 1-Click Fixtures */}
+      {sealResult && (
+        <div className="rounded-lg border border-pass-ink bg-elevated p-3 text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="font-semibold text-pass-ink">
+              {isAr ? 'تم ختم التفويض بنجاح ($0.05)' : 'Pre-Checkout Mandate Sealed ($0.05 Toll Recorded)'}
+              {' · '}
+              <Ltr>{sealResult.ms}ms</Ltr>
+            </div>
+            <div className="font-mono text-[11px] text-fg-muted break-all">
+              <Ltr>{sealResult.token} · Merkle {sealResult.merkleRoot.slice(0, 20)}...</Ltr>
+            </div>
+          </div>
+          <a
+            href={sealResult.verifyUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 rounded border border-border bg-surface px-2.5 py-1 font-mono text-[11px] text-info-ink hover:bg-subtle"
+          >
+            <Ltr>/verify/...</Ltr>
+          </a>
+        </div>
+      )}
+
+      {/* Engine Tabs + 4 Fixtures */}
       <div className="space-y-3">
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setEngine('RETAIL_1P_DEDUCTION')}
-            className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
-              engine === 'RETAIL_1P_DEDUCTION'
-                ? 'border-pass-ink bg-subtle text-fg'
-                : 'border-border bg-elevated text-fg-muted hover:text-fg'
-            }`}
-          >
-            {isAr
-              ? 'المحرك 1: خصومات التجزئة 1P (أمازون / وولمارت / تارجت)'
-              : 'Engine 1: Retail 1P Deductions (Amazon -SC / Walmart OTIF / Target)'}
-          </button>
           <button
             type="button"
             onClick={() => setEngine('AGENTIC_COMMERCE_DISPUTE')}
@@ -370,8 +403,21 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
             }`}
           >
             {isAr
-              ? 'المحرك 2: VAMP وتفويضات التجارة الوكيلة (Visa 4.1.23)'
-              : 'Engine 2: VAMP & Agentic Mandate Disputes (Visa 4.1.23 / AP2 / ACP)'}
+              ? 'البطل 1: تفويضات التجارة الوكيلة (Visa 4.1.23 / AP2 / ACP / VAMP)'
+              : 'Hero #1: Agentic Commerce Mandate & VAMP Clearinghouse (Default)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEngine('RETAIL_1P_DEDUCTION')}
+            className={`rounded-md border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              engine === 'RETAIL_1P_DEDUCTION'
+                ? 'border-pass-ink bg-subtle text-fg'
+                : 'border-border bg-elevated text-fg-muted hover:text-fg'
+            }`}
+          >
+            {isAr
+              ? 'البطل 2: استرداد خصومات التجزئة 1P (أمازون / وولمارت / تارجت)'
+              : 'Hero #2: Retail 1P Deductions (Amazon -SC / Walmart OTIF / Target)'}
           </button>
         </div>
 
@@ -399,16 +445,13 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
       </div>
 
       {errorMsg && (
-        <div
-          role="alert"
-          className="rounded-lg border border-block-ink bg-elevated p-3 text-xs text-block-ink flex items-center gap-2"
-        >
+        <div role="alert" className="rounded-lg border border-block-ink bg-elevated p-3 text-xs text-block-ink flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
       )}
 
-      {/* 2. Live Autonomous Agent Trace & CaMeL Quarantine Panel */}
+      {/* Trace + Gate */}
       {runResult && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-lg border border-border bg-elevated p-3.5 space-y-3">
@@ -423,10 +466,10 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
             <div className="grid grid-cols-2 gap-2 text-xs">
               <div className="rounded border border-border bg-surface p-2">
                 <div className="text-[10px] text-fg-muted">{isAr ? 'القرار' : 'Verdict'}</div>
-                <div className="font-mono font-bold text-pass-ink">{runResult.verdict}</div>
+                <div className="font-mono font-bold text-pass-ink break-all">{runResult.verdict}</div>
               </div>
               <div className="rounded border border-border bg-surface p-2">
-                <div className="text-[10px] text-fg-muted">{isAr ? 'القابل للاسترداد' : 'Recoverable'}</div>
+                <div className="text-[10px] text-fg-muted">{isAr ? 'المبلغ المسترد' : 'Recoverable / Defensible'}</div>
                 <div className="font-mono font-bold text-fg">
                   <Ltr>${runResult.recoverableUsd.toLocaleString()}</Ltr>
                 </div>
@@ -438,7 +481,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
                 </div>
               </div>
               <div className="rounded border border-border bg-surface p-2">
-                <div className="text-[10px] text-fg-muted">{isAr ? 'حظر حقن التعليمات' : 'CaMeL Telemetry'}</div>
+                <div className="text-[10px] text-fg-muted">{isAr ? 'حجر CaMeL' : 'CaMeL Telemetry'}</div>
                 <div className={`font-mono font-bold ${runResult.injectionTelemetry.blocked ? 'text-hold-ink' : 'text-pass-ink'}`}>
                   {runResult.injectionTelemetry.blocked
                     ? `BLOCKED (${runResult.injectionTelemetry.total_stripped})`
@@ -461,11 +504,10 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
             </ol>
           </div>
 
-          {/* 3. Exact-Effect Approvals & 1-Byte Drift Kill Switch + Verifier */}
           <div className="rounded-lg border border-border bg-elevated p-3.5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-fg">
-                {isAr ? 'بوابة الأثر الدقيق واختبار التلاعب' : 'Exact-Effect Gate (403) & Merkle Verifier'}
+                {isAr ? 'بوابة الأثر الدقيق (403) والتحقق' : 'Exact-Effect Gate (403) & Merkle Verifier'}
               </h3>
               <span className="rounded border border-border bg-surface px-2 py-0.5 font-mono text-[10px] text-hold-ink">
                 {gateStatus.state === 'IDLE' ? runResult.state : gateStatus.state}
@@ -480,7 +522,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
                   className="inline-flex items-center gap-1.5 rounded-md border border-block-ink bg-surface px-3 py-1.5 text-xs font-semibold text-block-ink hover:bg-subtle"
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'اختبار انحراف بايت واحد (403)' : 'Test 1-Byte Parameter Drift (403)'}</span>
+                  <span>{isAr ? 'اختبار انحراف بايت واحد (403)' : 'Test 1-Byte Parameter Drift (HTTP 403)'}</span>
                 </button>
                 <button
                   type="button"
@@ -488,7 +530,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
                   className="inline-flex items-center gap-1.5 rounded-md border border-pass-ink bg-surface px-3 py-1.5 text-xs font-semibold text-pass-ink hover:bg-subtle"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>{isAr ? 'موافقة وختم' : 'Approve & Seal'}</span>
+                  <span>{isAr ? 'موافقة وختم Merkle' : 'Approve & Merkle Seal'}</span>
                 </button>
               </div>
             )}
@@ -499,7 +541,6 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
               </div>
             )}
 
-            {/* Free Forever Merkle Verifier */}
             <div className="rounded border border-border bg-surface p-2.5 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-fg">
@@ -519,82 +560,76 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={verifyCleanProof}
+                  onClick={() => verifyProof(false)}
                   className="rounded border border-border bg-elevated px-2.5 py-1 text-[11px] font-medium text-fg hover:bg-subtle"
                 >
-                  {isAr ? 'تحقق من الإثبات السليم' : 'Verify Clean Proof'}
+                  {isAr ? 'تحقق سليم' : 'Verify Clean Proof'}
                 </button>
                 <button
                   type="button"
-                  onClick={simulateMerkleTamper}
+                  onClick={() => verifyProof(true)}
                   className="rounded border border-hold-ink bg-elevated px-2.5 py-1 text-[11px] font-medium text-hold-ink hover:bg-subtle"
                 >
-                  {isAr ? 'محاكاة تلاعب بايت واحد' : 'Simulate 1-Byte Tamper'}
+                  {isAr ? 'محاكاة تلاعب بايت واحد' : 'Simulate 1-Byte Tamper (FAIL)'}
                 </button>
+                {runResult.verify_url && (
+                  <a
+                    href={runResult.verify_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded border border-border bg-elevated px-2.5 py-1 font-mono text-[11px] text-info-ink hover:bg-subtle"
+                  >
+                    <Ltr>Open /verify/:id</Ltr>
+                  </a>
+                )}
               </div>
             </div>
 
-            {/* Downloadable Dispute Packet */}
             {runResult.retailArtifacts && (
               <div className="flex flex-wrap gap-1.5 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => downloadText(`${runResult.caseId}.json`, runResult.retailArtifacts!.payloadJson, 'application/json')}
-                  className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-fg hover:bg-subtle"
-                >
-                  <Download className="w-3 h-3" /> JSON
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadText(`${runResult.caseId}.csv`, runResult.retailArtifacts!.payloadCsv, 'text/csv')}
-                  className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-fg hover:bg-subtle"
-                >
-                  <Download className="w-3 h-3" /> CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadText(`${runResult.caseId}.html`, runResult.retailArtifacts!.rebuttalHtml, 'text/html')}
-                  className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-fg hover:bg-subtle"
-                >
-                  <Download className="w-3 h-3" /> .html
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadText(`${runResult.caseId}.eml`, runResult.retailArtifacts!.rebuttalEml, 'message/rfc822')}
-                  className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-fg hover:bg-subtle"
-                >
-                  <Download className="w-3 h-3" /> .eml
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadText(`${runResult.caseId}.ics`, runResult.retailArtifacts!.deadlineIcs, 'text/calendar')}
-                  className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-fg hover:bg-subtle"
-                >
-                  <Download className="w-3 h-3" /> .ics
-                </button>
+                {(['json', 'csv', 'html', 'eml', 'ics'] as const).map((ext) => (
+                  <button
+                    key={ext}
+                    type="button"
+                    onClick={() => {
+                      const a = runResult.retailArtifacts!;
+                      const map = {
+                        json: [a.payloadJson, 'application/json'],
+                        csv: [a.payloadCsv, 'text/csv'],
+                        html: [a.rebuttalHtml, 'text/html'],
+                        eml: [a.rebuttalEml, 'message/rfc822'],
+                        ics: [a.deadlineIcs, 'text/calendar'],
+                      } as const;
+                      downloadText(`${runResult.caseId}.${ext}`, map[ext][0], map[ext][1]);
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-border bg-surface px-2 py-1 text-fg hover:bg-subtle"
+                  >
+                    <Download className="w-3 h-3" /> .{ext}
+                  </button>
+                ))}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* 4. Economics, Self-Serve API Key, Ledger & A2A Card Preview */}
+      {/* Protocol & Toll-Gate Strip */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs border-t border-border pt-4">
-        <div className="rounded-lg border border-border bg-elevated p-3 space-y-1.5">
+        <div className="rounded-lg border border-border bg-elevated p-3 space-y-1">
           <div className="font-bold text-fg">
-            {isAr ? 'التسعير الشفاف للاسترداد الذاتي' : '$0-Upfront / 20% Contingency & Toll-Gate'}
+            {isAr ? 'نموذج التسعير (6 أدوات MCP)' : '6 Priced MCP Tools & Toll-Gate'}
           </div>
-          <div className="text-fg-muted space-y-0.5 text-[11px]">
-            <div>• Discovery &amp; /verify/:id: <strong className="text-pass-ink">$0.00 forever</strong></div>
-            <div>• Unauthenticated trial: <strong>3 free recovery audits</strong></div>
-            <div>• Automated MCP/A2A audit: <strong>$15.00 USD</strong></div>
-            <div>• Cryptographic dossier: <strong>$49.00 USD</strong> ($0 under 20% contingency)</div>
+          <div className="text-fg-muted text-[11px] space-y-0.5">
+            <div>• list_policy_packs / verify_proof / get_usage: <strong className="text-pass-ink">$0.00</strong></div>
+            <div>• seal_agentic_mandate: <strong>$0.05 USD</strong></div>
+            <div>• audit_recovery_case: <strong>$15.00 USD</strong> (3 free)</div>
+            <div>• generate_dispute_dossier: <strong>$49.00</strong> ($0 @ 20%)</div>
           </div>
         </div>
 
         <div className="rounded-lg border border-border bg-elevated p-3 space-y-2">
           <div className="font-bold text-fg">
-            {isAr ? 'مفتاح وكيل ذاتي الخدمة وبطاقة A2A' : 'Self-Serve Agent Key & A2A Card'}
+            {isAr ? 'مفتاح الوكيل وبطاقة A2A' : 'Self-Serve Key, Webhook & A2A Card'}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
@@ -603,7 +638,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
               className="inline-flex items-center gap-1.5 rounded border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-fg hover:bg-subtle"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>{isAr ? 'إنشاء مفتاح API' : 'Generate API Key'}</span>
+              <span>{isAr ? 'مفتاح API' : 'Generate API Key'}</span>
             </button>
             <button
               type="button"
@@ -614,6 +649,9 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
               <span>/.well-known/agent.json</span>
             </button>
           </div>
+          <div className="font-mono text-[10px] text-fg-dim">
+            <Ltr>POST /api/v4/webhooks/ingest (X-Sentinel-Signature HMAC-SHA256)</Ltr>
+          </div>
           {apiKey && (
             <div className="rounded border border-pass-ink bg-surface px-2 py-1 font-mono text-[10px] text-pass-ink break-all">
               <Ltr>{apiKey}</Ltr>
@@ -623,12 +661,13 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
 
         <div className="rounded-lg border border-border bg-elevated p-3 space-y-1.5">
           <div className="font-bold text-fg">
-            {isAr ? 'دفتر الاسترداد غير القابل للتعديل' : 'Append-Only Recovery Ledger (no qa_smoke)'}
+            {isAr ? 'دفتر الاسترداد (بدون qa_smoke)' : 'Append-Only Ledger (no qa_smoke)'}
           </div>
           <div className="text-[11px] text-fg-muted font-mono">
+            storage_mode: <Ltr>{storageMode}</Ltr> ·{' '}
             {ledgerRows.length === 0
-              ? isAr ? 'لا توجد قيود بعد.' : 'No live entries yet.'
-              : `${ledgerRows.length} recent record(s) · latest ${String(ledgerRows[0]?.verdict ?? '')} ($${String(ledgerRows[0]?.recoverable_usd ?? 0)})`}
+              ? isAr ? 'لا قيود بعد' : '0 live entries'
+              : `${ledgerRows.length} entries`}
           </div>
         </div>
       </div>
@@ -639,11 +678,10 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
         </pre>
       )}
 
-      {/* 6. Honest Telemetry & Limitations Footer */}
       <footer className="border-t border-border pt-3 text-[11px] text-fg-muted flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div>
           <strong>Honest Disclosures:</strong> $0 ARR · 0 paying clients · Synthetic test fixtures ·
-          Historical extraction baseline: 26s vs deterministic fast-path{' '}
+          storage_mode=<Ltr>{storageMode}</Ltr> · Latency{' '}
           <Ltr>{runResult ? `${runResult.elapsedMs}ms` : 'UNKNOWN'}</Ltr> · External LLM cost: UNKNOWN.
         </div>
         <div className="text-fg-dim">

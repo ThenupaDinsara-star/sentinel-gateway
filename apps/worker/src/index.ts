@@ -1170,7 +1170,8 @@ app.post('/v1/webhooks/:id/test', async (c) => {
   return c.json(res, webhookStatusCode(res.ok, res.reason, 200));
 });
 
-// 4. Mount v2.0.0 Sub-Routers (Clearing, Autonomous Agent, Stateless MCP 2026-07-28, A2A v1.0)
+// 4. Mount v4.0.0-final Router (handles /verify/v4_* and falls through for v3 IDs) + v2/v3 Sub-Routers
+app.route('/', createV4Router() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route('/', createClearingRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route('/', createAgentRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route('/', createMcpRouter({
@@ -1190,6 +1191,5 @@ app.route('/', createMcpRouter({
 app.route('/', createA2aRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
 app.route("/", createResendIngestRouter((req, env, ctx) => Promise.resolve(app.fetch(req, env as unknown as Env, ctx as ExecutionContext | undefined))) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
-app.route('/', createV4Router() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
 export default app;

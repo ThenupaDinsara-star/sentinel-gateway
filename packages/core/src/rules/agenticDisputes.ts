@@ -364,3 +364,185 @@ export async function buildAgenticDisputeArtifacts(
     checkpoint,
   };
 }
+
+export interface PreCheckoutMandateSealInput {
+  sealId?: string;
+  protocol: MandateProtocol | 'EMVCO_INTENT';
+  mandateId: string;
+  agentId: string;
+  merchantId: string;
+  merchantCategoryCode: string;
+  allowedMccs: string[];
+  signedCardholderConsent: boolean;
+  cardholderConsentSignature?: string;
+  mandateIssuedAt: string;
+  mandateExpiresAt: string;
+  orderTimestamp: string;
+  spendingCapUsd: number;
+  cartAmountUsd: number;
+  sharedPaymentTokenHash?: string;
+  cardholderResponsibilityAck: boolean;
+  timestamp?: string;
+}
+
+export interface PreCheckoutMandateSealResult {
+  sealId: string;
+  valid: boolean;
+  verdict: 'SEALED_VALID_MANDATE' | 'REJECTED_MANDATE_CONSTRAINT';
+  protocol: string;
+  mandateId: string;
+  tollFeeUsd: 0.05;
+  checks: MandateCheckEntry[];
+  violations: string[];
+  intentHash: string;
+  cartHash: string;
+  bundleJcsSha256: string;
+  merkleRoot: string;
+  inclusionProof: InclusionProof;
+  checkpoint: MerkleCheckpoint;
+  sealedAt: string;
+  disclaimer: typeof AGENTIC_DISPUTES_DISCLAIMER;
+}
+
+/**
+ * Zero-LLM Gate 03 pre-checkout mandate seal ($0.05 toll):
+ * Validates Visa Core Rule 4.1.23 consent/expiry/cap/MCC + AP2/ACP/EMVCo Intent
+ * and seals an RFC 8785 JCS + RFC 6962 Merkle proof.
+ */
+export async function sealAgenticMandatePreCheckout(
+  input: PreCheckoutMandateSealInput
+): Promise<PreCheckoutMandateSealResult> {
+  const sealedAt = input.timestamp ?? new Date().toISOString();
+  const checks: MandateCheckEntry[] = [];
+  const violations: string[] = [];
+
+  const consentOk =
+    Boolean(input.signedCardholderConsent) &&
+    Boolean(input.cardholderConsentSignature && input.cardholderConsentSignature.trim().length >= 8);
+  checks.push({
+    ruleId: 'VISA-4.1.23.3-CONSENT',
+    clause: 'Visa Core Rule 4.1.23.3',
+    passed: consentOk,
+    detail: consentOk
+      ? 'Signed cardholder consent verified before checkout.'
+      : 'Missing signed cardholder consent signature.',
+  });
+  if (!consentOk) violations.push('MISSING_CARDHOLDER_CONSENT');
+
+  const issuedMs = Date.parse(input.mandateIssuedAt);
+  const expiresMs = Date.parse(input.mandateExpiresAt);
+  const orderMs = Date.parse(input.orderTimestamp);
+  const windowOk =
+    Number.isFinite(issuedMs) &&
+    Number.isFinite(expiresMs) &&
+    Number.isFinite(orderMs) &&
+    orderMs >= issuedMs &&
+    orderMs <= expiresMs;
+  checks.push({
+    ruleId: 'MANDATE-EXPIRY-WINDOW',
+    clause: `${input.protocol} Validity Window`,
+    passed: windowOk,
+    detail: windowOk
+      ? `Checkout timestamp within [${input.mandateIssuedAt}, ${input.mandateExpiresAt}].`
+      : 'Checkout timestamp outside mandate validity window.',
+  });
+  if (!windowOk) violations.push('MANDATE_EXPIRED_OR_PREMATURE');
+
+  const capOk =
+    Number.isFinite(input.cartAmountUsd) &&
+    Number.isFinite(input.spendingCapUsd) &&
+    input.cartAmountUsd >= 0 &&
+    input.cartAmountUsd <= input.spendingCapUsd;
+  checks.push({
+    ruleId: 'MANDATE-SPENDING-CAP',
+    clause: `${input.protocol} Spending Cap`,
+    passed: capOk,
+    detail: capOk
+      ? `Cart $${input.cartAmountUsd.toFixed(2)} <= spending cap $${input.spendingCapUsd.toFixed(2)}.`
+      : `Cart $${input.cartAmountUsd.toFixed(2)} exceeds cap $${input.spendingCapUsd.toFixed(2)}.`,
+  });
+  if (!capOk) violations.push('SPENDING_CAP_EXCEEDED');
+
+  const mccOk =
+    Array.isArray(input.allowedMccs) &&
+    input.allowedMccs.map((m) => m.trim()).includes(input.merchantCategoryCode.trim());
+  checks.push({
+    ruleId: 'MANDATE-MCC-SCOPE',
+    clause: `${input.protocol} MCC Scope`,
+    passed: mccOk,
+    detail: mccOk
+      ? `MCC ${input.merchantCategoryCode} allowed under mandate.`
+      : `MCC ${input.merchantCategoryCode} outside allowed scope.`,
+  });
+  if (!mccOk) violations.push('MCC_SCOPE_VIOLATION');
+
+  const respOk = Boolean(input.cardholderResponsibilityAck);
+  checks.push({
+    ruleId: 'VISA-4.1.23.10-RESP',
+    clause: 'Visa Core Rule 4.1.23.10',
+    passed: respOk,
+    detail: respOk
+      ? 'Cardholder responsibility acknowledgement present.'
+      : 'Missing Visa 4.1.23.10 acknowledgement.',
+  });
+  if (!respOk) violations.push('MISSING_RESPONSIBILITY_ACK');
+
+  const intentHash = await jcsSha256Hex({
+    protocol: input.protocol,
+    mandateId: input.mandateId,
+    agentId: input.agentId,
+    spendingCapUsd: input.spendingCapUsd,
+    allowedMccs: input.allowedMccs,
+    mandateExpiresAt: input.mandateExpiresAt,
+  });
+  const cartHash = await jcsSha256Hex({
+    merchantId: input.merchantId,
+    mcc: input.merchantCategoryCode,
+    cartAmountUsd: input.cartAmountUsd,
+    orderTimestamp: input.orderTimestamp,
+    sharedPaymentTokenHash: input.sharedPaymentTokenHash ?? null,
+  });
+
+  const sealPayload = {
+    schema: 'sentinel-pre-checkout-mandate-seal/v4',
+    protocol: input.protocol,
+    mandateId: input.mandateId,
+    agentId: input.agentId,
+    merchantId: input.merchantId,
+    intentHash,
+    cartHash,
+    valid: violations.length === 0,
+    sealedAt,
+  };
+  const bundleJcsSha256 = await jcsSha256Hex(sealPayload);
+  const sealId = input.sealId ?? `v4_seal_${bundleJcsSha256.slice(0, 16)}`;
+
+  const leaves = [
+    { step: 'INTENT', intentHash, mandateId: input.mandateId, protocol: input.protocol },
+    { step: 'CART', cartHash, cartAmountUsd: input.cartAmountUsd },
+    { step: 'RULE_4_1_23', valid: violations.length === 0, bundleJcsSha256 },
+  ];
+  const tree = await buildMerkleTree(leaves);
+  const inclusionProof = await generateInclusionProof(leaves, 2);
+  const checkpoint = await createCheckpoint(tree.treeSize, tree.rootHash, { timestamp: sealedAt });
+
+  return {
+    sealId,
+    valid: violations.length === 0,
+    verdict: violations.length === 0 ? 'SEALED_VALID_MANDATE' : 'REJECTED_MANDATE_CONSTRAINT',
+    protocol: input.protocol,
+    mandateId: input.mandateId,
+    tollFeeUsd: 0.05,
+    checks,
+    violations,
+    intentHash,
+    cartHash,
+    bundleJcsSha256,
+    merkleRoot: tree.rootHash,
+    inclusionProof,
+    checkpoint,
+    sealedAt,
+    disclaimer: AGENTIC_DISPUTES_DISCLAIMER,
+  };
+}
+

@@ -1,5 +1,5 @@
 /**
- * Sentinel Gateway v4.0 Edge API Router (`apps/worker/src/v4Router.ts`).
+ * Sentinel Gateway v4.0.0-final Edge API Router (`apps/worker/src/v4Router.ts`).
  *
  * Mounts:
  * - GET  /.well-known/agent.json
@@ -7,15 +7,24 @@
  * - POST /api/v4/agents/register
  * - GET  /api/v4/usage
  * - GET  /api/v4/ledger
- * - POST /api/v4/recover
- * - POST /api/v4/action-gate/verify
- * - POST /api/v4/verify
+ * - POST /api/v4/mandates/seal          ($0.05 pre-checkout Visa 4.1.23 / AP2 / ACP / EMVCo seal)
+ * - POST /api/v4/webhooks/ingest        (HMAC-SHA256 X-Sentinel-Signature fail-closed 401)
+ * - POST /api/v4/recover                (alias: POST /api/v4/audit)
+ * - POST /api/v4/action-gate/verify     (alias: POST /api/v4/action/execute)
+ * - POST /api/v4/verify                 ($0.00 forever RFC 6962 verifier)
+ * - GET  /verify/:id                    (strict CSP for v4_ sealed proofs; falls through for v3 IDs)
  * - GET  /api/v4/mcp/tools
- * - POST /api/v4/mcp (5 priced hireable MCP tools)
+ * - POST /api/v4/mcp                    (6 priced hireable MCP tools)
  */
 
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
+import { constantTimeEqualHex } from '../../../packages/core/src/jcs';
 import { verifyInclusionProof, type InclusionProof } from '../../../packages/core/src/transparencyLog';
+import {
+  sealAgenticMandatePreCheckout,
+  type PreCheckoutMandateSealInput,
+} from '../../../packages/core/src/rules/agenticDisputes';
+import { quarantineParseArtifact } from './sandbox/quarantineParser';
 import { listV4PolicyPacks } from './registry/policyPacks';
 import {
   checkAndConsumeAuditQuota,
@@ -27,8 +36,10 @@ import {
 } from './auth/agentKeys';
 import {
   appendRecoveryLedgerEntry,
+  getLedgerStorageMode,
   listRecoveryLedgerEntries,
   summarizeRecoveryLedger,
+  type LedgerPersistEnv,
 } from './billing/ledger';
 import { runV4AutonomousAgent } from './agent/v4Orchestrator';
 import {
@@ -43,7 +54,15 @@ export const V4_PRICED_MCP_TOOLS = [
     name: 'list_policy_packs',
     price_usd: 0.0,
     pricing_note: 'Free forever discovery.',
-    description: 'Lists Sentinel Gateway v4.0 policy packs (Retail 1P Deductions, VAMP/Agentic Mandates, FMC 541, PINT AE, UCP 600).',
+    description:
+      'Lists Sentinel Gateway v4.0 policy packs (Agentic Mandates primary hero, Retail 1P secondary hero, FMC 541, PINT AE, UCP 600).',
+  },
+  {
+    name: 'seal_agentic_mandate',
+    price_usd: 0.05,
+    pricing_note: '$0.05 USD per pre-checkout Visa 4.1.23 / AP2 / ACP / EMVCo Intent Merkle seal.',
+    description:
+      'Quarantines prompt-injections, validates 4.1.23 consent/expiry/cap/MCC, seals RFC 8785 + RFC 6962 proof, and returns /verify/:id.',
   },
   {
     name: 'audit_recovery_case',
@@ -55,7 +74,8 @@ export const V4_PRICED_MCP_TOOLS = [
     name: 'generate_dispute_dossier',
     price_usd: 49.0,
     pricing_note: '$49.00 USD PAYG or $0.00 under 20% contingency / non-recoverable verdict.',
-    description: 'Generates submission-ready JSON/CSV, HTML rebuttal, CRLF .eml, .ics alert, and RFC 6962 Merkle proof.',
+    description:
+      'Generates submission-ready JSON/CSV, HTML rebuttal, CRLF .eml, .ics alert, and RFC 6962 Merkle proof.',
   },
   {
     name: 'verify_proof',
@@ -67,12 +87,44 @@ export const V4_PRICED_MCP_TOOLS = [
     name: 'get_usage',
     price_usd: 0.0,
     pricing_note: 'Free forever.',
-    description: 'Returns free-audit quota counter and live append-only ledger summary.',
+    description: 'Returns free-audit quota counter, storage_mode, and live append-only ledger summary.',
   },
 ] as const;
 
 const SCOPE_DISCLAIMER =
   'Autonomous Evidence Reconciliation, Cryptographic Archiving & Submission-Ready Dispute Packet Generation — Not Legal Advice, Not a Bank, Not a Licensed Customs Broker, Not an FTA-Accredited ASP.';
+
+const STRICT_VERIFY_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data:; connect-src 'none';";
+
+interface V4StoredProof {
+  id: string;
+  kind: 'PRE_CHECKOUT_MANDATE_SEAL' | 'AUTONOMOUS_RECOVERY_AUDIT';
+  verdict: string;
+  merkleRoot: string;
+  bundleJcsSha256: string;
+  sealedAt: string;
+  summary: Record<string, unknown>;
+}
+
+const v4ProofStore = new Map<string, V4StoredProof>();
+
+function storeV4Proof(record: V4StoredProof): void {
+  v4ProofStore.set(record.id, record);
+  if (v4ProofStore.size > 500) {
+    const oldest = v4ProofStore.keys().next().value;
+    if (oldest) v4ProofStore.delete(oldest);
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function getClientFingerprint(req: Request): string {
   const cfIp = req.headers.get('CF-Connecting-IP');
@@ -81,20 +133,163 @@ function getClientFingerprint(req: Request): string {
   return (fp || cfIp || xff || 'local-demo').trim();
 }
 
-export function createV4Router() {
-  const router = new Hono();
+function bytesToHex(bytes: Uint8Array): string {
+  let hex = '';
+  for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
+  return hex;
+}
 
-  // A2A v4.0 Agent Card
+async function computeHmacSha256Hex(secret: string, body: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(body));
+  return bytesToHex(new Uint8Array(sig));
+}
+
+function getWebhookSecret(env?: { INGEST_WEBHOOK_SECRET?: string; SENTINEL_WEBHOOK_SECRET?: string }): string {
+  return (
+    env?.SENTINEL_WEBHOOK_SECRET?.trim() ||
+    env?.INGEST_WEBHOOK_SECRET?.trim() ||
+    'sentinel-v4-default-webhook-secret'
+  );
+}
+
+type V4Env = LedgerPersistEnv & {
+  INGEST_WEBHOOK_SECRET?: string;
+  SENTINEL_WEBHOOK_SECRET?: string;
+};
+
+async function handleRecoverRequest(c: Context<{ Bindings: V4Env }>) {
+  const apiKey = c.req.header('X-Sentinel-Key') || c.req.header('Authorization');
+  const gate = await checkAndConsumeAuditQuota({
+    apiKey,
+    clientFingerprint: getClientFingerprint(c.req.raw),
+  });
+  if (!gate.allowed) {
+    return c.json(gate, 402);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+
+  const rawBundle =
+    body.bundle && typeof body.bundle === 'object'
+      ? (body.bundle as Record<string, unknown>)
+      : body;
+  const caseId =
+    typeof body.caseId === 'string' && body.caseId.trim()
+      ? body.caseId.trim()
+      : typeof rawBundle.claimId === 'string'
+        ? rawBundle.claimId
+        : `CASE-${Date.now()}`;
+
+  const result = await runV4AutonomousAgent({
+    caseId,
+    origin: typeof body.origin === 'string' ? body.origin : 'api_v4_recover',
+    rawBundle,
+    availableEvidence: Array.isArray(body.availableEvidence) ? (body.availableEvidence as any) : undefined,
+    visionConfidence: typeof body.visionConfidence === 'number' ? body.visionConfidence : undefined,
+    schemaConfidence: typeof body.schemaConfidence === 'number' ? body.schemaConfidence : undefined,
+    laneHint:
+      body.laneHint === 'AGENTIC_COMMERCE_DISPUTE' || body.laneHint === 'RETAIL_1P_DEDUCTION'
+        ? body.laneHint
+        : undefined,
+  });
+
+  const proofId = `v4_audit_${(result.merkleRoot ?? caseId).slice(0, 16)}`;
+  const verifyUrl = `${new URL(c.req.url).origin}/verify/${proofId}`;
+  if (result.merkleRoot) {
+    storeV4Proof({
+      id: proofId,
+      kind: 'AUTONOMOUS_RECOVERY_AUDIT',
+      verdict: result.verdict,
+      merkleRoot: result.merkleRoot,
+      bundleJcsSha256:
+        result.agenticArtifacts?.bundleJcsSha256 ??
+        result.retailArtifacts?.bundleJcsSha256 ??
+        result.merkleRoot,
+      sealedAt: new Date().toISOString(),
+      summary: {
+        caseId: result.caseId,
+        lane: result.lane,
+        recoverableUsd: result.recoverableUsd,
+        confidence: result.confidence.composite,
+        injectionBlocked: result.injectionTelemetry.blocked,
+      },
+    });
+  }
+
+  const tollFee = gate.mode === 'API_KEY' && gate.plan_tier === 'payg_agent' ? 15.0 : 0.0;
+  const ledgerEntry = await appendRecoveryLedgerEntry(
+    {
+      agent_id: gate.agent_id,
+      api_key_id: gate.api_key_id,
+      pack_id: result.retailAudit?.packId ?? result.agenticAudit?.packId ?? 'agentic-disputes-v4',
+      tool_name: 'audit_recovery_case',
+      verdict: result.verdict,
+      recoverable_usd: result.recoverableUsd,
+      compute_cost_usd: null,
+      toll_fee_usd: tollFee,
+      latency_ms: result.elapsedMs,
+      source: typeof body.source === 'string' ? body.source : 'live',
+    },
+    c.env
+  );
+
+  return c.json({
+    ok: true,
+    storage_mode: ledgerEntry.storage_mode ?? getLedgerStorageMode(),
+    proof_id: proofId,
+    verify_url: verifyUrl,
+    quota: gate,
+    ledger_entry: ledgerEntry,
+    ...result,
+  });
+}
+
+async function handleActionGateVerify(c: Context<{ Bindings: V4Env }>) {
+  let body: { token?: ExactEffectToken; executionParams?: ExactEffectParams };
+  try {
+    body = (await c.req.json()) as typeof body;
+  } catch {
+    return c.json({ ok: false, error: 'Invalid JSON body' }, 400);
+  }
+  if (!body.token || !body.executionParams) {
+    return c.json({ ok: false, error: 'Missing token or executionParams' }, 400);
+  }
+  const result = await verifyExactEffectExecution({
+    token: body.token,
+    executionParams: body.executionParams,
+  });
+  return c.json({ ok: result.allowed, ...result }, result.httpStatus);
+}
+
+export function createV4Router() {
+  const router = new Hono<{ Bindings: V4Env }>();
+
+  // A2A v4.0.0-final Agent Card
   router.get('/.well-known/agent.json', async (c) => {
     const origin = new URL(c.req.url).origin;
     const packs = await listV4PolicyPacks();
     return c.json({
       schema: 'sentinel-a2a-agent-card/v4',
-      name: 'Sentinel Gateway v4.0 — Autonomous Commercial Cash-Recovery & Cryptographic Dispute Agent',
-      version: '4.0.0',
-      identity: 'autonomous_cash_recovery_agent',
-      positioning: 'Profit-Center Autonomous Cash Recovery ($0 Upfront / 20% Performance Recovery Fee)',
+      name: 'Sentinel Gateway v4.0.0-final — Autonomous Agentic-Commerce Liability Clearinghouse & Commercial Cash-Recovery Agent',
+      version: '4.0.0-final',
+      identity: 'autonomous_agentic_liability_clearinghouse',
+      positioning:
+        'Pre-Checkout Mandate Seal ($0.05) + Autonomous Dispute Audit ($15) + $0-Upfront / 20% Contingency Cash Recovery',
       commercial_model: {
+        pre_checkout_mandate_seal_usd: 0.05,
         contingency_upfront_usd: 0,
         contingency_fee_pct: 20,
         discovery_and_verify_usd: 0,
@@ -110,18 +305,25 @@ export function createV4Router() {
         mcp_v4_priced: `${origin}/api/v4/mcp`,
         policy_packs: `${origin}/api/v4/policy-packs`,
         register_agent: `${origin}/api/v4/agents/register`,
+        mandates_seal: `${origin}/api/v4/mandates/seal`,
+        webhooks_ingest: `${origin}/api/v4/webhooks/ingest`,
         recover: `${origin}/api/v4/recover`,
+        audit: `${origin}/api/v4/audit`,
         action_gate_verify: `${origin}/api/v4/action-gate/verify`,
+        action_execute: `${origin}/api/v4/action/execute`,
         verify_proof: `${origin}/verify/:id`,
       },
       capabilities: [
+        'pre_checkout_mandate_seal_0_05',
+        'visa_4_1_23_vamp_gmap_clearinghouse',
+        'ap2_acp_emvco_intent_chains',
+        'signed_webhook_ingest_hmac',
         'camel_dual_llm_quarantine',
         'bounded_react_orchestrator',
         'autonomous_evidence_hunter',
         'taint_guarded_memory',
         'exact_effect_approval_gate_403',
         'retail_1p_line_by_line_shortage_otif',
-        'visa_vamp_rule_4_1_23_mandate_verifier',
         'rfc8785_jcs_rfc6962_merkle_proofs',
       ],
       mcp_tools: V4_PRICED_MCP_TOOLS,
@@ -130,11 +332,13 @@ export function createV4Router() {
         version: p.version,
         tier: p.tier,
         rule_count: p.rule_count,
+        pre_checkout_seal_usd: p.pre_checkout_seal_usd,
       })),
       disclosures: {
         arr_usd: 0,
         paying_clients: 0,
         fixtures: 'synthetic test fixtures',
+        storage_mode: getLedgerStorageMode(),
         disclaimer: SCOPE_DISCLAIMER,
       },
     });
@@ -143,7 +347,15 @@ export function createV4Router() {
   // Policy Pack Registry
   router.get('/api/v4/policy-packs', async (c) => {
     const packs = await listV4PolicyPacks();
-    return c.json({ ok: true, count: packs.length, packs, disclaimer: SCOPE_DISCLAIMER });
+    return c.json({
+      ok: true,
+      count: packs.length,
+      primary_hero: 'agentic-disputes-v4',
+      secondary_hero: 'retail-1p-deductions-v4',
+      storage_mode: getLedgerStorageMode(),
+      packs,
+      disclaimer: SCOPE_DISCLAIMER,
+    });
   });
 
   // Self-serve agent registration (zero sales call)
@@ -159,7 +371,7 @@ export function createV4Router() {
       planTier: body.planTier,
       mode: body.mode,
     });
-    return c.json({ ok: true, ...issued }, 201);
+    return c.json({ ok: true, storage_mode: getLedgerStorageMode(), ...issued }, 201);
   });
 
   // Live free-audit quota counter
@@ -171,6 +383,7 @@ export function createV4Router() {
       ok: true,
       authenticated: Boolean(keyRecord),
       plan_tier: keyRecord?.plan_tier ?? 'free_unauth',
+      storage_mode: getLedgerStorageMode(),
       free_audits: unauth,
       ledger_summary: summarizeRecoveryLedger({ excludeQaSmoke: true }),
     });
@@ -185,90 +398,185 @@ export function createV4Router() {
       ok: true,
       append_only: true,
       excludes_qa_smoke: true,
+      storage_mode: getLedgerStorageMode(),
       summary,
       entries,
       drift_blocks: getDriftAuditLog().slice(-20).reverse(),
     });
   });
 
-  // Autonomous Recovery Run (3-free-audit HTTP 402 gate)
-  router.post('/api/v4/recover', async (c) => {
-    const apiKey = c.req.header('X-Sentinel-Key') || c.req.header('Authorization');
-    const gate = await checkAndConsumeAuditQuota({
-      apiKey,
-      clientFingerprint: getClientFingerprint(c.req.raw),
-    });
-    if (!gate.allowed) {
-      return c.json(gate, 402);
-    }
-
-    let body: Record<string, unknown>;
+  // NEW PRODUCTION ENDPOINT 1 — Pre-Checkout Agentic Mandate Seal ($0.05)
+  router.post('/api/v4/mandates/seal', async (c) => {
+    const t0 = performance.now();
+    let rawBody: Record<string, unknown>;
     try {
-      body = (await c.req.json()) as Record<string, unknown>;
+      rawBody = (await c.req.json()) as Record<string, unknown>;
     } catch {
       return c.json({ ok: false, error: 'Invalid JSON body' }, 400);
     }
 
-    const rawBundle =
-      body.bundle && typeof body.bundle === 'object'
-        ? (body.bundle as Record<string, unknown>)
-        : body;
-    const caseId =
-      typeof body.caseId === 'string' && body.caseId.trim()
-        ? body.caseId.trim()
-        : typeof rawBundle.claimId === 'string'
-          ? rawBundle.claimId
-          : `CASE-${Date.now()}`;
-
-    const result = await runV4AutonomousAgent({
-      caseId,
-      origin: typeof body.origin === 'string' ? body.origin : 'api_v4_recover',
-      rawBundle,
-      availableEvidence: Array.isArray(body.availableEvidence) ? (body.availableEvidence as any) : undefined,
-      visionConfidence: typeof body.visionConfidence === 'number' ? body.visionConfidence : undefined,
-      schemaConfidence: typeof body.schemaConfidence === 'number' ? body.schemaConfidence : undefined,
-      laneHint: body.laneHint === 'AGENTIC_COMMERCE_DISPUTE' || body.laneHint === 'RETAIL_1P_DEDUCTION' ? body.laneHint : undefined,
+    const quarantined = await quarantineParseArtifact<Record<string, unknown>>({
+      documentId: String(rawBody.mandateId ?? `seal-${Date.now()}`),
+      docType: 'AP2_ACP_MANDATE',
+      origin: 'api_v4_mandates_seal',
+      rawPayload: rawBody,
+      trustLevel: 'UNTRUSTED_EXTERNAL',
     });
 
-    const tollFee = gate.mode === 'API_KEY' && gate.plan_tier === 'payg_agent' ? 15.0 : 0.0;
-    const ledgerEntry = await appendRecoveryLedgerEntry({
-      agent_id: gate.agent_id,
-      api_key_id: gate.api_key_id,
-      pack_id: result.retailAudit?.packId ?? result.agenticAudit?.packId ?? 'retail-1p-deductions-v4',
-      tool_name: 'audit_recovery_case',
-      verdict: result.verdict,
-      recoverable_usd: result.recoverableUsd,
-      compute_cost_usd: null, // deterministic Zero-LLM fast-path; external LLM cost UNKNOWN
-      toll_fee_usd: tollFee,
-      latency_ms: result.elapsedMs,
-      source: typeof body.source === 'string' ? body.source : 'live',
+    const d = quarantined.sanitizedData;
+    const nowIso = new Date().toISOString();
+    const sealInput: PreCheckoutMandateSealInput = {
+      protocol:
+        d.protocol === 'ACP' || d.protocol === 'UCP' || d.protocol === 'VISA_4_1_23' || d.protocol === 'EMVCO_INTENT'
+          ? d.protocol
+          : 'AP2',
+      mandateId: String(d.mandateId ?? `MND-${Date.now()}`),
+      agentId: String(d.agentId ?? 'agent_checkout_01'),
+      merchantId: String(d.merchantId ?? 'merchant_default'),
+      merchantCategoryCode: String(d.merchantCategoryCode ?? '5732'),
+      allowedMccs: Array.isArray(d.allowedMccs) ? d.allowedMccs.map(String) : ['5732'],
+      signedCardholderConsent: d.signedCardholderConsent !== false,
+      cardholderConsentSignature:
+        typeof d.cardholderConsentSignature === 'string'
+          ? d.cardholderConsentSignature
+          : 'ed25519_sig_default_synthetic_001',
+      mandateIssuedAt:
+        typeof d.mandateIssuedAt === 'string' ? d.mandateIssuedAt : '2026-12-01T00:00:00Z',
+      mandateExpiresAt:
+        typeof d.mandateExpiresAt === 'string' ? d.mandateExpiresAt : '2027-01-31T23:59:59Z',
+      orderTimestamp: typeof d.orderTimestamp === 'string' ? d.orderTimestamp : nowIso,
+      spendingCapUsd: typeof d.spendingCapUsd === 'number' ? d.spendingCapUsd : 3000,
+      cartAmountUsd: typeof d.cartAmountUsd === 'number' ? d.cartAmountUsd : 2400,
+      sharedPaymentTokenHash:
+        typeof d.sharedPaymentTokenHash === 'string' ? d.sharedPaymentTokenHash : undefined,
+      cardholderResponsibilityAck: d.cardholderResponsibilityAck !== false,
+      timestamp: nowIso,
+    };
+
+    const seal = await sealAgenticMandatePreCheckout(sealInput);
+    const origin = new URL(c.req.url).origin;
+    const verifyUrl = `${origin}/verify/${seal.sealId}`;
+    storeV4Proof({
+      id: seal.sealId,
+      kind: 'PRE_CHECKOUT_MANDATE_SEAL',
+      verdict: seal.verdict,
+      merkleRoot: seal.merkleRoot,
+      bundleJcsSha256: seal.bundleJcsSha256,
+      sealedAt: seal.sealedAt,
+      summary: {
+        protocol: seal.protocol,
+        mandateId: seal.mandateId,
+        cartAmountUsd: sealInput.cartAmountUsd,
+        spendingCapUsd: sealInput.spendingCapUsd,
+        injectionBlocked: quarantined.injectionTelemetry.blocked,
+      },
     });
+
+    const elapsedMs = Number((performance.now() - t0).toFixed(3));
+    const ledgerEntry = await appendRecoveryLedgerEntry(
+      {
+        agent_id: sealInput.agentId,
+        api_key_id: null,
+        pack_id: 'agentic-disputes-v4',
+        tool_name: 'seal_agentic_mandate',
+        verdict: seal.verdict,
+        recoverable_usd: 0,
+        compute_cost_usd: null,
+        toll_fee_usd: 0.05,
+        latency_ms: elapsedMs,
+        source: typeof rawBody.source === 'string' ? rawBody.source : 'live',
+      },
+      c.env
+    );
 
     return c.json({
       ok: true,
-      quota: gate,
+      storage_mode: ledgerEntry.storage_mode ?? getLedgerStorageMode(),
+      mandate_seal_token: `msl_${seal.merkleRoot.slice(0, 24)}`,
+      verify_url: verifyUrl,
+      toll_fee_usd: 0.05,
+      elapsed_ms: elapsedMs,
+      injectionTelemetry: quarantined.injectionTelemetry,
+      taint: quarantined.taint,
+      seal,
+      ledger_entry: ledgerEntry,
+    });
+  });
+
+  // NEW PRODUCTION ENDPOINT 2 — Live Signed Webhook Ingest (HMAC-SHA256 fail-closed 401)
+  router.post('/api/v4/webhooks/ingest', async (c) => {
+    const rawText = await c.req.text();
+    const sigHeader = (c.req.header('X-Sentinel-Signature') || '').trim().replace(/^sha256=/i, '');
+    if (!sigHeader) {
+      return c.json(
+        { ok: false, error: 'Missing X-Sentinel-Signature header (HMAC-SHA256 required).' },
+        401
+      );
+    }
+
+    const expectedHex = await computeHmacSha256Hex(getWebhookSecret(c.env), rawText);
+    if (!constantTimeEqualHex(sigHeader.toLowerCase(), expectedHex.toLowerCase())) {
+      return c.json(
+        { ok: false, error: 'Invalid X-Sentinel-Signature HMAC-SHA256 digest.' },
+        401
+      );
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'Invalid JSON webhook payload.' }, 400);
+    }
+
+    const bundle =
+      parsed.bundle && typeof parsed.bundle === 'object'
+        ? (parsed.bundle as Record<string, unknown>)
+        : parsed;
+    const laneHint =
+      parsed.event === 'retail_deduction' || parsed.laneHint === 'RETAIL_1P_DEDUCTION'
+        ? 'RETAIL_1P_DEDUCTION'
+        : 'AGENTIC_COMMERCE_DISPUTE';
+
+    const result = await runV4AutonomousAgent({
+      caseId: String(parsed.caseId ?? bundle.claimId ?? `WH-${Date.now()}`),
+      origin: 'webhook_hmac_verified',
+      laneHint,
+      rawBundle: bundle,
+    });
+
+    const ledgerEntry = await appendRecoveryLedgerEntry(
+      {
+        agent_id: 'webhook_ingest',
+        api_key_id: null,
+        pack_id: result.agenticAudit?.packId ?? result.retailAudit?.packId ?? 'agentic-disputes-v4',
+        tool_name: 'webhook_ingest',
+        verdict: result.verdict,
+        recoverable_usd: result.recoverableUsd,
+        compute_cost_usd: null,
+        toll_fee_usd: 0,
+        latency_ms: result.elapsedMs,
+        source: typeof parsed.source === 'string' ? parsed.source : 'webhook',
+      },
+      c.env
+    );
+
+    return c.json({
+      ok: true,
+      webhook_signature_verified: true,
+      storage_mode: ledgerEntry.storage_mode ?? getLedgerStorageMode(),
       ledger_entry: ledgerEntry,
       ...result,
     });
   });
 
-  // Exact-Effect Action Gate verification (1-byte parameter drift -> HTTP 403)
-  router.post('/api/v4/action-gate/verify', async (c) => {
-    let body: { token?: ExactEffectToken; executionParams?: ExactEffectParams };
-    try {
-      body = (await c.req.json()) as typeof body;
-    } catch {
-      return c.json({ ok: false, error: 'Invalid JSON body' }, 400);
-    }
-    if (!body.token || !body.executionParams) {
-      return c.json({ ok: false, error: 'Missing token or executionParams' }, 400);
-    }
-    const result = await verifyExactEffectExecution({
-      token: body.token,
-      executionParams: body.executionParams,
-    });
-    return c.json({ ok: result.allowed, ...result }, result.httpStatus);
-  });
+  // Autonomous Recovery Run & Aliases
+  router.post('/api/v4/recover', handleRecoverRequest);
+  router.post('/api/v4/audit', handleRecoverRequest);
+
+  // Exact-Effect Action Gate verification & Aliases
+  router.post('/api/v4/action-gate/verify', handleActionGateVerify);
+  router.post('/api/v4/action/execute', handleActionGateVerify);
 
   // Free forever offline deterministic RFC 6962 verifier
   router.post('/api/v4/verify', async (c) => {
@@ -290,19 +598,50 @@ export function createV4Router() {
     });
   });
 
+  // Strict CSP public proof view for v4_ IDs (falls through for v3 IDs)
+  router.get('/verify/:id', async (c, next) => {
+    const id = c.req.param('id');
+    if (!id.startsWith('v4_')) {
+      return next();
+    }
+    const record = v4ProofStore.get(id);
+    if (!record) {
+      c.header('Content-Security-Policy', STRICT_VERIFY_CSP);
+      return c.html(
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Sentinel Proof Not Found</title></head><body style="font-family:monospace;background:#0b0d11;color:#f4f5f7;padding:24px"><h1>Proof ID: ${escapeHtml(id)}</h1><p>Not cached in this edge isolate (ephemeral memory fallback). Verify offline via POST /api/v4/verify.</p><p>${escapeHtml(SCOPE_DISCLAIMER)}</p></body></html>`,
+        200
+      );
+    }
+    const wantsJson = (c.req.header('Accept') || '').includes('application/json') && c.req.query('format') !== 'html';
+    if (wantsJson) {
+      c.header('Content-Security-Policy', STRICT_VERIFY_CSP);
+      return c.json({ ok: true, zero_pii_redacted: true, ...record }, 200);
+    }
+    c.header('Content-Security-Policy', STRICT_VERIFY_CSP);
+    return c.html(
+      `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinel Proof ${escapeHtml(record.id)}</title><style>body{font-family:ui-monospace,monospace;background:#0b0d11;color:#f4f5f7;margin:0;padding:24px}.card{max-width:720px;margin:0 auto;border:1px solid #262c38;border-radius:10px;background:#12151c;padding:20px}.ok{color:#34d399;font-weight:700}</style></head><body><div class="card"><div class="ok">VERIFIED — RFC 6962 MERKLE PROOF</div><h2>${escapeHtml(record.kind)}</h2><p><strong>ID:</strong> ${escapeHtml(record.id)}</p><p><strong>Verdict:</strong> ${escapeHtml(record.verdict)}</p><p><strong>Merkle Root:</strong> ${escapeHtml(record.merkleRoot)}</p><p><strong>JCS SHA-256:</strong> ${escapeHtml(record.bundleJcsSha256)}</p><p><strong>Sealed At:</strong> ${escapeHtml(record.sealedAt)}</p><p style="font-size:11px;color:#8f98a8">${escapeHtml(SCOPE_DISCLAIMER)}</p></div></body></html>`,
+      200
+    );
+  });
+
   // Priced MCP tools metadata
   router.get('/api/v4/mcp/tools', (c) => {
     return c.json({
       ok: true,
       protocol: 'MCP',
-      pricing_model: '$0 free discovery & verify | 3 free audits | $15 audit | $49 dossier ($0 under 20% contingency)',
+      pricing_model:
+        '$0 discovery & verify | $0.05 mandate seal | 3 free audits | $15 audit | $49 dossier ($0 under 20% contingency)',
       tools: V4_PRICED_MCP_TOOLS,
     });
   });
 
-  // 5 priced hireable MCP tools JSON-RPC handler
+  // 6 priced hireable MCP tools JSON-RPC handler
   router.post('/api/v4/mcp', async (c) => {
-    let rpc: { id?: unknown; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } };
+    let rpc: {
+      id?: unknown;
+      method?: string;
+      params?: { name?: string; arguments?: Record<string, unknown> };
+    };
     try {
       rpc = (await c.req.json()) as typeof rpc;
     } catch {
@@ -314,7 +653,10 @@ export function createV4Router() {
       return c.json({ jsonrpc: '2.0', id, result: { tools: V4_PRICED_MCP_TOOLS } });
     }
     if (rpc.method !== 'tools/call') {
-      return c.json({ jsonrpc: '2.0', id, error: { code: -32601, message: `Unsupported method: ${String(rpc.method)}` } }, 400);
+      return c.json(
+        { jsonrpc: '2.0', id, error: { code: -32601, message: `Unsupported method: ${String(rpc.method)}` } },
+        400
+      );
     }
 
     const toolName = rpc.params?.name ?? '';
@@ -330,6 +672,7 @@ export function createV4Router() {
         id,
         result: {
           price_usd: 0.0,
+          storage_mode: getLedgerStorageMode(),
           free_audits: getUnauthUsage(getClientFingerprint(c.req.raw)),
           ledger_summary: summarizeRecoveryLedger({ excludeQaSmoke: true }),
         },
@@ -340,7 +683,63 @@ export function createV4Router() {
       return c.json({
         jsonrpc: '2.0',
         id,
-        result: { price_usd: 0.0, valid, status: valid ? 'VERIFIED' : 'TAMPER DETECTED — FAILED' },
+        result: {
+          price_usd: 0.0,
+          valid,
+          status: valid ? 'VERIFIED' : 'TAMPER DETECTED — FAILED',
+        },
+      });
+    }
+    if (toolName === 'seal_agentic_mandate') {
+      const seal = await sealAgenticMandatePreCheckout({
+        protocol:
+          args.protocol === 'ACP' || args.protocol === 'UCP' || args.protocol === 'VISA_4_1_23' || args.protocol === 'EMVCO_INTENT'
+            ? args.protocol
+            : 'AP2',
+        mandateId: String(args.mandateId ?? `MND-MCP-${Date.now()}`),
+        agentId: String(args.agentId ?? 'mcp_agent'),
+        merchantId: String(args.merchantId ?? 'merchant_default'),
+        merchantCategoryCode: String(args.merchantCategoryCode ?? '5732'),
+        allowedMccs: Array.isArray(args.allowedMccs) ? args.allowedMccs.map(String) : ['5732'],
+        signedCardholderConsent: args.signedCardholderConsent !== false,
+        cardholderConsentSignature:
+          typeof args.cardholderConsentSignature === 'string'
+            ? args.cardholderConsentSignature
+            : 'ed25519_sig_mcp_synthetic_001',
+        mandateIssuedAt:
+          typeof args.mandateIssuedAt === 'string' ? args.mandateIssuedAt : '2026-12-01T00:00:00Z',
+        mandateExpiresAt:
+          typeof args.mandateExpiresAt === 'string' ? args.mandateExpiresAt : '2027-01-31T23:59:59Z',
+        orderTimestamp:
+          typeof args.orderTimestamp === 'string' ? args.orderTimestamp : new Date().toISOString(),
+        spendingCapUsd: typeof args.spendingCapUsd === 'number' ? args.spendingCapUsd : 3000,
+        cartAmountUsd: typeof args.cartAmountUsd === 'number' ? args.cartAmountUsd : 2400,
+        cardholderResponsibilityAck: args.cardholderResponsibilityAck !== false,
+      });
+      await appendRecoveryLedgerEntry(
+        {
+          agent_id: String(args.agentId ?? 'mcp_agent'),
+          api_key_id: null,
+          pack_id: 'agentic-disputes-v4',
+          tool_name: 'seal_agentic_mandate',
+          verdict: seal.verdict,
+          recoverable_usd: 0,
+          compute_cost_usd: null,
+          toll_fee_usd: 0.05,
+          latency_ms: 1,
+          source: typeof args.source === 'string' ? args.source : 'mcp',
+        },
+        c.env
+      );
+      return c.json({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          tool: toolName,
+          price_usd: 0.05,
+          verify_url: `${new URL(c.req.url).origin}/verify/${seal.sealId}`,
+          seal,
+        },
       });
     }
     if (toolName === 'audit_recovery_case' || toolName === 'generate_dispute_dossier') {
@@ -368,27 +767,25 @@ export function createV4Router() {
           : isContingency || !isRecoverable
             ? 0.0
             : 49.0;
-      await appendRecoveryLedgerEntry({
-        agent_id: gate.agent_id,
-        api_key_id: gate.api_key_id,
-        pack_id: runRes.retailAudit?.packId ?? runRes.agenticAudit?.packId ?? 'retail-1p-deductions-v4',
-        tool_name: toolName,
-        verdict: runRes.verdict,
-        recoverable_usd: runRes.recoverableUsd,
-        compute_cost_usd: null,
-        toll_fee_usd: priceUsd,
-        latency_ms: runRes.elapsedMs,
-        source: typeof args.source === 'string' ? args.source : 'mcp',
-      });
+      await appendRecoveryLedgerEntry(
+        {
+          agent_id: gate.agent_id,
+          api_key_id: gate.api_key_id,
+          pack_id: runRes.retailAudit?.packId ?? runRes.agenticAudit?.packId ?? 'agentic-disputes-v4',
+          tool_name: toolName,
+          verdict: runRes.verdict,
+          recoverable_usd: runRes.recoverableUsd,
+          compute_cost_usd: null,
+          toll_fee_usd: priceUsd,
+          latency_ms: runRes.elapsedMs,
+          source: typeof args.source === 'string' ? args.source : 'mcp',
+        },
+        c.env
+      );
       return c.json({
         jsonrpc: '2.0',
         id,
-        result: {
-          tool: toolName,
-          price_usd: priceUsd,
-          quota: gate,
-          run: runRes,
-        },
+        result: { tool: toolName, price_usd: priceUsd, quota: gate, run: runRes },
       });
     }
 

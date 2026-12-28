@@ -4,11 +4,24 @@
  * Security & Honesty invariants:
  * - Strictly append-only (no update/delete APIs exposed; records are frozen).
  * - Excludes `qa_smoke` entries from live KPI aggregates.
- * - Tracks `recoverable_usd`, `estimated_contingency_fee_usd` (20%),
- *   `compute_cost_usd`, `toll_fee_usd`, `latency_ms`, and `leaf_hash`.
+ * - Zero-500 graceful fallback: if Supabase is unconfigured or returns 42P01 (table not yet migrated),
+ *   falls back to Workers KV (if bound) or in-memory append-only ledger and honestly reports
+ *   `storage_mode: 'supabase' | 'kv_fallback' | 'memory_fallback'`.
  */
 
 import { jcsSha256Hex } from '../../../../packages/core/src/jcs';
+import { buildSupabaseHeaders } from '../ledger';
+
+export type LedgerStorageMode = 'supabase' | 'kv_fallback' | 'memory_fallback';
+
+export interface LedgerPersistEnv {
+  SUPABASE_URL?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  KV?: {
+    get: (key: string) => Promise<string | null>;
+    put: (key: string, value: string) => Promise<void>;
+  };
+}
 
 export interface RecoveryLedgerEntry {
   ledger_id: string;
@@ -25,28 +38,109 @@ export interface RecoveryLedgerEntry {
   leaf_hash: string;
   source: string;
   created_at: string;
+  storage_mode?: LedgerStorageMode;
 }
 
 const entries: RecoveryLedgerEntry[] = [];
 const MAX_IN_MEMORY_ENTRIES = 1000;
+let lastStorageMode: LedgerStorageMode = 'memory_fallback';
 
-export async function appendRecoveryLedgerEntry(input: {
-  agent_id: string;
-  api_key_id: string | null;
-  pack_id: string;
-  tool_name: string;
-  verdict: string;
-  recoverable_usd: number;
-  compute_cost_usd?: number | null;
-  toll_fee_usd: number;
-  latency_ms: number;
-  source?: string;
-  created_at?: string;
-}): Promise<RecoveryLedgerEntry> {
+export function getLedgerStorageMode(): LedgerStorageMode {
+  return lastStorageMode;
+}
+
+async function tryPersistToSupabase(
+  env: LedgerPersistEnv | undefined,
+  entry: RecoveryLedgerEntry
+): Promise<{ persisted: boolean; mode: LedgerStorageMode }> {
+  const url = env?.SUPABASE_URL?.trim();
+  const key = env?.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) {
+    if (env?.KV) {
+      try {
+        await env.KV.put(`v4_ledger:${entry.ledger_id}`, JSON.stringify(entry));
+        return { persisted: true, mode: 'kv_fallback' };
+      } catch {
+        return { persisted: false, mode: 'memory_fallback' };
+      }
+    }
+    return { persisted: false, mode: 'memory_fallback' };
+  }
+
+  try {
+    const endpoint = `${url.replace(/\/+$/, '')}/rest/v1/v4_recovery_ledger`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        ...buildSupabaseHeaders(key),
+        'Content-Type': 'application/json',
+        Prefer: 'return=minimal',
+      },
+      body: JSON.stringify({
+        ledger_id: entry.ledger_id,
+        agent_id: entry.agent_id,
+        api_key_id: entry.api_key_id,
+        pack_id: entry.pack_id,
+        tool_name: entry.tool_name,
+        verdict: entry.verdict,
+        recoverable_usd: entry.recoverable_usd,
+        estimated_contingency_fee_usd: entry.estimated_contingency_fee_usd,
+        compute_cost_usd: entry.compute_cost_usd,
+        toll_fee_usd: entry.toll_fee_usd,
+        latency_ms: entry.latency_ms,
+        leaf_hash: entry.leaf_hash,
+        source: entry.source,
+        created_at: entry.created_at,
+      }),
+    });
+    if (res.ok) {
+      return { persisted: true, mode: 'supabase' };
+    }
+    // Graceful zero-500 fallback on 42P01 (relation missing) or any upstream status
+    if (env?.KV) {
+      try {
+        await env.KV.put(`v4_ledger:${entry.ledger_id}`, JSON.stringify(entry));
+        return { persisted: true, mode: 'kv_fallback' };
+      } catch {
+        return { persisted: false, mode: 'memory_fallback' };
+      }
+    }
+    return { persisted: false, mode: 'memory_fallback' };
+  } catch {
+    if (env?.KV) {
+      try {
+        await env.KV.put(`v4_ledger:${entry.ledger_id}`, JSON.stringify(entry));
+        return { persisted: true, mode: 'kv_fallback' };
+      } catch {
+        return { persisted: false, mode: 'memory_fallback' };
+      }
+    }
+    return { persisted: false, mode: 'memory_fallback' };
+  }
+}
+
+export async function appendRecoveryLedgerEntry(
+  input: {
+    agent_id: string;
+    api_key_id: string | null;
+    pack_id: string;
+    tool_name: string;
+    verdict: string;
+    recoverable_usd: number;
+    compute_cost_usd?: number | null;
+    toll_fee_usd: number;
+    latency_ms: number;
+    source?: string;
+    created_at?: string;
+  },
+  env?: LedgerPersistEnv
+): Promise<RecoveryLedgerEntry> {
   const created_at = input.created_at ?? new Date().toISOString();
-  const recoverable_usd = Math.round((Number.isFinite(input.recoverable_usd) ? input.recoverable_usd : 0) * 100) / 100;
+  const recoverable_usd =
+    Math.round((Number.isFinite(input.recoverable_usd) ? input.recoverable_usd : 0) * 100) / 100;
   const estimated_contingency_fee_usd = Math.round(recoverable_usd * 0.2 * 100) / 100;
-  const toll_fee_usd = Math.round((Number.isFinite(input.toll_fee_usd) ? input.toll_fee_usd : 0) * 100) / 100;
+  const toll_fee_usd =
+    Math.round((Number.isFinite(input.toll_fee_usd) ? input.toll_fee_usd : 0) * 100) / 100;
   const leaf_hash = await jcsSha256Hex({
     agent_id: input.agent_id,
     pack_id: input.pack_id,
@@ -57,7 +151,7 @@ export async function appendRecoveryLedgerEntry(input: {
     created_at,
   });
 
-  const entry: Readonly<RecoveryLedgerEntry> = Object.freeze({
+  const baseEntry: RecoveryLedgerEntry = {
     ledger_id: `ldg_${leaf_hash.slice(0, 16)}`,
     agent_id: input.agent_id,
     api_key_id: input.api_key_id,
@@ -72,6 +166,14 @@ export async function appendRecoveryLedgerEntry(input: {
     leaf_hash,
     source: input.source ?? 'live',
     created_at,
+  };
+
+  const persist = await tryPersistToSupabase(env, baseEntry);
+  lastStorageMode = persist.mode;
+
+  const entry: Readonly<RecoveryLedgerEntry> = Object.freeze({
+    ...baseEntry,
+    storage_mode: persist.mode,
   });
 
   entries.push(entry);
@@ -86,9 +188,7 @@ export function listRecoveryLedgerEntries(options?: {
   excludeQaSmoke?: boolean;
 }): RecoveryLedgerEntry[] {
   const excludeQa = options?.excludeQaSmoke !== false;
-  const filtered = excludeQa
-    ? entries.filter((e) => e.source !== 'qa_smoke')
-    : entries;
+  const filtered = excludeQa ? entries.filter((e) => e.source !== 'qa_smoke') : entries;
   const limit = Math.min(200, Math.max(1, options?.limit ?? 50));
   return filtered.slice(-limit).reverse();
 }
@@ -115,9 +215,11 @@ export function summarizeRecoveryLedger(options?: { excludeQaSmoke?: boolean }) 
       list.length > 0
         ? Math.round((list.reduce((s, e) => s + e.latency_ms, 0) / list.length) * 1000) / 1000
         : null,
+    storage_mode: lastStorageMode,
   };
 }
 
 export function resetRecoveryLedgerForTests(): void {
   entries.length = 0;
+  lastStorageMode = 'memory_fallback';
 }
