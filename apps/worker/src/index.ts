@@ -1,4 +1,5 @@
 import { createResendIngestRouter } from "./resendIngest";
+import { createV4Router } from "./v4Router";
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
@@ -1189,5 +1190,6 @@ app.route('/', createMcpRouter({
 app.route('/', createA2aRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
 app.route("/", createResendIngestRouter((req, env, ctx) => Promise.resolve(app.fetch(req, env as unknown as Env, ctx as ExecutionContext | undefined))) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createV4Router() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
 export default app;
