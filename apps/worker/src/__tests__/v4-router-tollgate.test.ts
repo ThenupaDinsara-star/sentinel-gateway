@@ -104,7 +104,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     const card = (await cardRes.json()) as any;
     expect(card.version).toBe('4.0.1-final');
     expect(card.commercial_model.pre_checkout_mandate_seal_usd).toBe(0.05);
-    expect(card.mcp_tools).toHaveLength(7);
+    expect(card.mcp_tools).toHaveLength(8);
     expect(card.endpoints.mandates_seal).toContain('/api/v4/mandates/seal');
     expect(card.endpoints.webhooks_ingest).toContain('/api/v4/webhooks/ingest');
     expect(card.payment).toEqual({
@@ -120,6 +120,12 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       protocol: 'RFC 9421',
       tags: ['agent-browser-auth', 'agent-payer-auth', 'web-bot-auth'],
       endpoint: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/tap/verify',
+    });
+    expect(card.postQuantum).toEqual({
+      standard: 'NIST FIPS 204',
+      algorithm: 'ML-DSA-65',
+      mode: 'hybrid-merkle-attestation',
+      endpoints: ['/api/v4/pqc/attest', '/api/v4/pqc/verify'],
     });
   });
 
@@ -187,6 +193,10 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       '/api/v4/metrics',
       '/api/v4/policy-packs',
       '/api/v4/tap/verify',
+      '/api/v4/pqc/attest',
+      '/api/v4/pqc/verify',
+      'NIST FIPS 204',
+      'ML-DSA-65',
       '/verify/:id',
       'x402 v2',
       'RFC 9421',
@@ -544,6 +554,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       'verify_proof',
       'verify_tap_signature',
       'get_usage',
+      'attest_post_quantum_mandate',
     ]);
 
     const sealMcp = await app.request('/api/v4/mcp', {

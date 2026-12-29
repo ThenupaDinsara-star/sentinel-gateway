@@ -59,6 +59,7 @@ import {
   type SettlementRailId,
 } from './settlement/collectionRail';
 import { verifyTapSignature, type TapVerificationInput } from './tap';
+import { createPqcAttestation, PqcError, verifyPqcAttestation } from './pqc';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -116,6 +117,21 @@ export const V4_PRICED_MCP_TOOLS = [
     price_usd: 0.0,
     pricing_note: 'Free forever.',
     description: 'Returns free-audit quota counter, storage_mode, and live append-only ledger summary.',
+  },
+  {
+    name: 'attest_post_quantum_mandate',
+    price_usd: 0.0,
+    pricing_note: 'Free NIST FIPS 204 ML-DSA-65 hybrid Merkle attestation.',
+    description: 'Signs a mandate hash or RFC 6962 Merkle root with ML-DSA-65 and HMAC-SHA-256.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        mandateHash: { type: 'string' },
+        merkleRoot: { type: 'string' },
+      },
+      additionalProperties: false,
+      oneOf: [{ required: ['mandateHash'] }, { required: ['merkleRoot'] }],
+    },
   },
 ] as const;
 
@@ -196,6 +212,7 @@ type V4Env = LedgerPersistEnv &
     TREASURY_WALLET?: string;
     STRIPE_PAYMENT_LINK?: string;
     X402_FACILITATOR_URL?: string;
+    PQC_ATTESTATION_HMAC_SECRET?: string;
   };
 
 let v4StartedAt: number | undefined;
@@ -287,6 +304,12 @@ const TAP_VERIFICATION_METADATA = {
   tags: ['agent-browser-auth', 'agent-payer-auth', 'web-bot-auth'],
   endpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/tap/verify`,
 } as const;
+const POST_QUANTUM_METADATA = {
+  standard: 'NIST FIPS 204',
+  algorithm: 'ML-DSA-65',
+  mode: 'hybrid-merkle-attestation',
+  endpoints: ['/api/v4/pqc/attest', '/api/v4/pqc/verify'],
+} as const;
 const LLMS_INDEX = [
   '# Sentinel Gateway',
   '',
@@ -297,6 +320,7 @@ const LLMS_INDEX = [
   '- Policy packs: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/policy-packs',
   '- Proof verification: https://sentinel-gateway.acrn-vault.workers.dev/verify/:id',
   '- Visa TAP / Web Bot Auth verification: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/tap/verify (RFC 9421)',
+  '- Post-quantum mandate attestation: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/pqc/attest (NIST FIPS 204 ML-DSA-65; verify at /api/v4/pqc/verify)',
   '',
   'Payment: x402 v2; 25 free requests per IP per day, then 0.01 USDC (10000 atomic units) on Base (eip155:8453).',
 ].join('\n');
@@ -783,6 +807,7 @@ export function createV4Router() {
         metricsUrl: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
       },
       tapVerification: TAP_VERIFICATION_METADATA,
+      postQuantum: POST_QUANTUM_METADATA,
       mcp_tools: V4_PRICED_MCP_TOOLS,
       policy_packs: packs.map((p) => ({
         pack_id: p.pack_id,
@@ -1123,6 +1148,48 @@ export function createV4Router() {
     return c.json(result);
   });
 
+  router.post('/api/v4/pqc/attest', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'PQC_INPUT_INVALID' }, 400);
+    }
+    try {
+      const attestation = await createPqcAttestation(
+        body,
+        c.env?.PQC_ATTESTATION_HMAC_SECRET
+      );
+      return c.json(attestation);
+    } catch (error) {
+      if (!(error instanceof PqcError)) throw error;
+      return c.json(
+        { error: error.code },
+        error.code === 'PQC_UNAVAILABLE' ? 503 : 400
+      );
+    }
+  });
+
+  router.post('/api/v4/pqc/verify', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ verified: false, error: 'PQC_ATTESTATION_INVALID' }, 403);
+    }
+    const attestation =
+      body !== null && typeof body === 'object' && !Array.isArray(body) && 'attestation' in body
+        ? (body as { attestation: unknown }).attestation
+        : body;
+    const verified = await verifyPqcAttestation(
+      attestation,
+      c.env?.PQC_ATTESTATION_HMAC_SECRET
+    );
+    return verified
+      ? c.json({ verified: true, standard: 'NIST FIPS 204', algorithm: 'ML-DSA-65' })
+      : c.json({ verified: false, error: 'PQC_ATTESTATION_INVALID' }, 403);
+  });
+
   // Free forever offline deterministic RFC 6962 verifier
   router.post('/api/v4/verify', async (c) => {
     let body: { leafPayload?: unknown; proof?: InclusionProof };
@@ -1265,6 +1332,26 @@ export function createV4Router() {
         id,
         result: { tool: toolName, price_usd: 0, ...verification },
       });
+    }
+
+    if (toolName === 'attest_post_quantum_mandate') {
+      try {
+        const attestation = await createPqcAttestation(
+          args,
+          c.env?.PQC_ATTESTATION_HMAC_SECRET
+        );
+        return c.json({
+          jsonrpc: '2.0',
+          id,
+          result: { tool: toolName, price_usd: 0, ...attestation },
+        });
+      } catch (error) {
+        if (!(error instanceof PqcError)) throw error;
+        return c.json(
+          { jsonrpc: '2.0', id, error: { code: error.code, message: error.message } },
+          error.code === 'PQC_UNAVAILABLE' ? 503 : 400
+        );
+      }
     }
 
     if (toolName === 'list_policy_packs') {
