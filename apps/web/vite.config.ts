@@ -1,14 +1,25 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import fs from 'node:fs';
 import path from 'node:path';
+
+const workerNobleCurves = path.resolve(__dirname, '../worker/node_modules/@noble/curves');
+const rootNobleCurves = path.resolve(__dirname, '../../node_modules/@noble/curves');
+const nobleCurvesAlias = fs.existsSync(workerNobleCurves)
+  ? workerNobleCurves
+  : fs.existsSync(rootNobleCurves)
+    ? rootNobleCurves
+    : undefined;
 
 export default defineConfig({
   plugins: [react()],
-  resolve: {
-    alias: {
-      '@noble/curves': path.resolve(__dirname, '../worker/node_modules/@noble/curves'),
-    },
-  },
+  resolve: nobleCurvesAlias
+    ? {
+        alias: {
+          '@noble/curves': nobleCurvesAlias,
+        },
+      }
+    : undefined,
   build: {
     target: 'es2020',
     outDir: 'dist',
