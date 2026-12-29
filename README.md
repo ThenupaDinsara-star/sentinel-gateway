@@ -1,3 +1,30 @@
+# Sentinel Gateway (v4.0.1)
+
+## Connect in 10 Seconds (Zero Install · Remote Edge MCP)
+
+**Live MCP Endpoint (Streamable HTTP):** `https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp`  
+**Live A2A Agent Card:** `https://sentinel-gateway.acrn-vault.workers.dev/.well-known/agent.json`  
+**Live Web App (EN + Arabic RTL):** `https://sentinel-gateway.acrn-vault.workers.dev`
+
+```json
+{
+  "mcpServers": {
+    "sentinel-gateway": {
+      "type": "streamable-http",
+      "url": "https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp"
+    }
+  }
+}
+```
+
+```bash
+curl -sS -X POST https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+curl -sS https://sentinel-gateway.acrn-vault.workers.dev/.well-known/agent.json
+curl -sS https://sentinel-gateway.acrn-vault.workers.dev/api/v4/policy-packs
+```
+
+---
+
 > **Freeze Release (`v3.1.0-final`)**
 > - **Live URL:** https://sentinel-gateway.acrn-vault.workers.dev
 > - **Tests:** **25/25** Vitest files (**489/489 passing**) · **51/51** live Playwright + Backend Power E2E checks passing
