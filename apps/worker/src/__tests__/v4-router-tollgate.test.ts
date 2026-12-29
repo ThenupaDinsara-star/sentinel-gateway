@@ -104,7 +104,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     const card = (await cardRes.json()) as any;
     expect(card.version).toBe('4.0.1-final');
     expect(card.commercial_model.pre_checkout_mandate_seal_usd).toBe(0.05);
-    expect(card.mcp_tools).toHaveLength(8);
+    expect(card.mcp_tools).toHaveLength(9);
     expect(card.endpoints.mandates_seal).toContain('/api/v4/mandates/seal');
     expect(card.endpoints.webhooks_ingest).toContain('/api/v4/webhooks/ingest');
     expect(card.payment).toEqual({
@@ -162,7 +162,13 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       expect(response.headers.get('Content-Type')).toBe('application/mcp-server-card+json');
       expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
       const payload = await response.json();
-      expect(payload).toEqual(serverCard);
+      expect(payload).toMatchObject(serverCard);
+      expect(payload.zeroKnowledge).toMatchObject({
+        protocol: 'zk-pedersen-cds94-ristretto255',
+        pqcStandard: 'NIST-FIPS-204-ML-DSA-65',
+        leakedCapBits: 0,
+      });
+      expect(payload.sdkUrl).toBe('https://sentinel-gateway.acrn-vault.workers.dev/sdk/sentinel-guard.js');
       expect(payload).not.toHaveProperty('tools');
     }
 
@@ -555,6 +561,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       'verify_tap_signature',
       'get_usage',
       'attest_post_quantum_mandate',
+      'verify_zk_blind_mandate',
     ]);
 
     const sealMcp = await app.request('/api/v4/mcp', {

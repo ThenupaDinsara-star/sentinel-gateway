@@ -60,6 +60,13 @@ import {
 } from './settlement/collectionRail';
 import { verifyTapSignature, type TapVerificationInput } from './tap';
 import { createPqcAttestation, PqcError, verifyPqcAttestation } from './pqc';
+import {
+  getZkPassport,
+  proveZkCap,
+  renderZkBadgeSvg,
+  resetZkMandateStateForTests,
+  verifyZkCap,
+} from './zkMandate';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -131,6 +138,26 @@ export const V4_PRICED_MCP_TOOLS = [
       },
       additionalProperties: false,
       oneOf: [{ required: ['mandateHash'] }, { required: ['merkleRoot'] }],
+    },
+  },
+  {
+    name: 'verify_zk_blind_mandate',
+    price_usd: 0.0,
+    pricing_note: 'Free Zero-Knowledge Ristretto255 Pedersen + CDS94 blind cap clearing with NIST FIPS 204 ML-DSA-65 receipt.',
+    description:
+      'Verifies a 12-bit Ristretto255 Pedersen commitment and CDS94 Sigma OR-proofs without revealing secretMaxCap, burns the anti-double-spend nullifier, and issues an ML-DSA-65 passport.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        commitment: { type: 'string' },
+        orderAmount: { type: 'number' },
+        unitScale: { type: 'number' },
+        spendNonce: { type: 'string' },
+        nullifier: { type: 'string' },
+        proof: { type: 'object' },
+      },
+      required: ['commitment', 'orderAmount', 'spendNonce', 'nullifier', 'proof'],
+      additionalProperties: false,
     },
   },
 ] as const;
@@ -265,6 +292,17 @@ const X402_BAZAAR_EXTENSION = {
     additionalProperties: false,
   },
 } as const;
+const SDK_URL = `${SENTINEL_PUBLIC_ORIGIN}/sdk/sentinel-guard.js`;
+const ZERO_KNOWLEDGE_METADATA = {
+  protocol: 'zk-pedersen-cds94-ristretto255',
+  pqcStandard: 'NIST-FIPS-204-ML-DSA-65',
+  bits: 12,
+  leakedCapBits: 0,
+  proveEndpoint: '/api/v4/zk/prove-cap',
+  verifyEndpoint: '/api/v4/zk/verify-cap',
+  passportUrl: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/zk/passport/{nullifier}`,
+  badgeUrl: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/zk/badge/{nullifier}.svg`,
+} as const;
 const MCP_SERVER_CARD = {
   name: 'io.github.ThenupaDinsara-star/sentinel-gateway',
   title: 'Sentinel Gateway',
@@ -287,6 +325,8 @@ const MCP_SERVER_CARD = {
     priceUsd: '0.01',
     freeQuotaPerDay: DAILY_MCP_FREE_LIMIT,
   },
+  zeroKnowledge: ZERO_KNOWLEDGE_METADATA,
+  sdkUrl: SDK_URL,
 } as const;
 const MCP_SERVER_CARD_JSON = JSON.stringify(MCP_SERVER_CARD);
 const AI_CATALOG = {
@@ -321,6 +361,9 @@ const LLMS_INDEX = [
   '- Proof verification: https://sentinel-gateway.acrn-vault.workers.dev/verify/:id',
   '- Visa TAP / Web Bot Auth verification: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/tap/verify (RFC 9421)',
   '- Post-quantum mandate attestation: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/pqc/attest (NIST FIPS 204 ML-DSA-65; verify at /api/v4/pqc/verify)',
+  '- Zero-Knowledge blind cap clearing: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/zk/prove-cap & /api/v4/zk/verify-cap (zk-pedersen-cds94-ristretto255 + NIST-FIPS-204-ML-DSA-65, leakedCapBits: 0)',
+  '- Zero-Trust Proof Passport & SVG Badge: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/zk/passport/{nullifier} & /api/v4/zk/badge/{nullifier}.svg',
+  '- Zero-Install Edge SDK (ESM): https://sentinel-gateway.acrn-vault.workers.dev/sdk/sentinel-guard.js',
   '',
   'Payment: x402 v2; 25 free requests per IP per day, then 0.01 USDC (10000 atomic units) on Base (eip155:8453).',
 ].join('\n');
@@ -338,6 +381,7 @@ export function resetV4RuntimeStateForTests(): void {
   totalMandatesSealed = 0;
   totalInjectionsBlocked = 0;
   totalProofsVerified = 0;
+  resetZkMandateStateForTests();
 }
 
 function getV4UptimeSeconds(): number {
@@ -783,6 +827,11 @@ export function createV4Router() {
         action_gate_verify: `${origin}/api/v4/action-gate/verify`,
         action_execute: `${origin}/api/v4/action/execute`,
         verify_proof: `${origin}/verify/:id`,
+        zk_prove_cap: `${origin}/api/v4/zk/prove-cap`,
+        zk_verify_cap: `${origin}/api/v4/zk/verify-cap`,
+        zk_passport: `${origin}/api/v4/zk/passport/:nullifier`,
+        zk_badge: `${origin}/api/v4/zk/badge/:nullifier.svg`,
+        edge_sdk: `${origin}/sdk/sentinel-guard.js`,
       },
       capabilities: [
         'pre_checkout_mandate_seal_0_05',
@@ -796,6 +845,7 @@ export function createV4Router() {
         'exact_effect_approval_gate_403',
         'retail_1p_line_by_line_shortage_otif',
         'rfc8785_jcs_rfc6962_merkle_proofs',
+        'zk_pedersen_cds94_blind_cap_clearing',
       ],
       payment: {
         protocol: 'x402',
@@ -808,6 +858,8 @@ export function createV4Router() {
       },
       tapVerification: TAP_VERIFICATION_METADATA,
       postQuantum: POST_QUANTUM_METADATA,
+      zeroKnowledge: ZERO_KNOWLEDGE_METADATA,
+      sdkUrl: SDK_URL,
       mcp_tools: V4_PRICED_MCP_TOOLS,
       policy_packs: packs.map((p) => ({
         pack_id: p.pack_id,
@@ -1190,6 +1242,149 @@ export function createV4Router() {
       : c.json({ verified: false, error: 'PQC_ATTESTATION_INVALID' }, 403);
   });
 
+  // Zero-Knowledge Blind Cap Clearing (Ristretto255 Pedersen + 12-bit CDS94 + ML-DSA-65)
+  router.post('/api/v4/zk/prove-cap', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: 'ZK_PROVE_INPUT_INVALID' }, 400);
+    }
+    const result = await proveZkCap(body);
+    if (!result.ok) {
+      return c.json({ error: result.error }, result.status);
+    }
+    return c.json(result.data);
+  });
+
+  router.post('/api/v4/zk/verify-cap', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ verified: false, error: 'ZK_PROOF_INVALID' }, 403);
+    }
+    try {
+      const result = await verifyZkCap(body, {
+        pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
+      });
+      if (!result.ok) {
+        return c.json({ verified: false, error: result.error }, result.status);
+      }
+      return c.json(result.data);
+    } catch (error) {
+      if (error instanceof PqcError) {
+        return c.json(
+          { verified: false, error: error.code },
+          error.code === 'PQC_UNAVAILABLE' ? 503 : 400
+        );
+      }
+      throw error;
+    }
+  });
+
+  router.get('/api/v4/zk/passport/:nullifier', (c) => {
+    const nullifier = c.req.param('nullifier');
+    const passport = getZkPassport(nullifier);
+    if (!passport) {
+      return c.json({ error: 'ZK_PASSPORT_NOT_FOUND', nullifier }, 404);
+    }
+    return c.json(passport);
+  });
+
+  router.get('/api/v4/zk/badge/:nullifier', (c) => {
+    const nullifier = c.req.param('nullifier');
+    const svg = renderZkBadgeSvg(nullifier);
+    return c.body(svg, 200, {
+      'Content-Type': 'image/svg+xml; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+  });
+
+  // Zero-Install 1-Line Global Edge SDK (ES Module)
+  router.get('/sdk/sentinel-guard.js', (c) => {
+    const sdkJs = `const DEFAULT_BASE_URL = ${JSON.stringify(SENTINEL_PUBLIC_ORIGIN)};
+
+export class SentinelGuard {
+  constructor(options = {}) {
+    this.baseUrl = String(options.baseUrl || DEFAULT_BASE_URL).replace(/\\/+$/, '');
+    this.authorization = options.authorization || null;
+    this.paymentSignature = options.paymentSignature || null;
+    this.fetchImpl = options.fetch || globalThis.fetch.bind(globalThis);
+  }
+
+  _headers(extra = {}) {
+    const headers = { 'Content-Type': 'application/json', ...extra };
+    if (this.authorization) headers['Authorization'] = this.authorization;
+    if (this.paymentSignature) headers['PAYMENT-SIGNATURE'] = this.paymentSignature;
+    return headers;
+  }
+
+  async _request(path, init = {}) {
+    const response = await this.fetchImpl(this.baseUrl + path, {
+      ...init,
+      headers: this._headers(init.headers || {}),
+    });
+    const text = await response.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    if (!response.ok) {
+      const err = new Error((data && data.error) || ('HTTP_' + response.status));
+      err.status = response.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
+  proveCap(payload) {
+    return this._request('/api/v4/zk/prove-cap', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  verifyBlindMandate(payload) {
+    return this._request('/api/v4/zk/verify-cap', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  verifyTapSignature(payload) {
+    return this._request('/api/v4/tap/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  attestPostQuantum(payload) {
+    return this._request('/api/v4/pqc/attest', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  getMetrics() {
+    return this._request('/api/v4/metrics', { method: 'GET' });
+  }
+
+  badgeHtml(nullifier) {
+    const safe = String(nullifier || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const passportUrl = this.baseUrl + '/api/v4/zk/passport/' + safe;
+    const badgeUrl = this.baseUrl + '/api/v4/zk/badge/' + safe + '.svg';
+    return '<a href="' + passportUrl + '" target="_blank" rel="noopener noreferrer"><img src="' + badgeUrl + '" alt="Sentinel Gateway ZK-Blind Cleared" /></a>';
+  }
+}
+
+export default SentinelGuard;
+`;
+    return c.body(sdkJs, 200, {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Cache-Control': 'public, max-age=300',
+    });
+  });
+
   // Free forever offline deterministic RFC 6962 verifier
   router.post('/api/v4/verify', async (c) => {
     let body: { leafPayload?: unknown; proof?: InclusionProof };
@@ -1345,6 +1540,43 @@ export function createV4Router() {
           id,
           result: { tool: toolName, price_usd: 0, ...attestation },
         });
+      } catch (error) {
+        if (!(error instanceof PqcError)) throw error;
+        return c.json(
+          { jsonrpc: '2.0', id, error: { code: error.code, message: error.message } },
+          error.code === 'PQC_UNAVAILABLE' ? 503 : 400
+        );
+      }
+    }
+
+    if (toolName === 'verify_zk_blind_mandate') {
+      try {
+        const verification = await verifyZkCap(args, {
+          pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
+        });
+        if (!verification.ok) {
+          return c.json(
+            {
+              jsonrpc: '2.0',
+              id,
+              error: {
+                code: verification.status,
+                message: verification.error,
+                data: { reason: verification.error },
+              },
+            },
+            verification.status
+          );
+        }
+        return attachX402Settlement(
+          c,
+          c.json({
+            jsonrpc: '2.0',
+            id,
+            result: { tool: toolName, price_usd: 0, ...verification.data },
+          }),
+          verifiedPayment
+        );
       } catch (error) {
         if (!(error instanceof PqcError)) throw error;
         return c.json(

@@ -27,6 +27,7 @@
       "/api/v4/*",
       "/api/ingest/email",
       "/mcp",
+      "/sdk/*",
       "/verify/*",
       "/r/*"
     ]
