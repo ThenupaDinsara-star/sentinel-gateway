@@ -10,6 +10,20 @@
     "head_sampling_rate": 1
   },
   "previews": {},
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SENTINEL_LEDGER",
+        "class_name": "SentinelConsensusLedger"
+      }
+    ]
+  },
+  "exports": {
+    "SentinelConsensusLedger": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
   "build": {
     "command": "npm --prefix ../web run build"
   },

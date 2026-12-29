@@ -1,3 +1,9 @@
+import {
+  appendMemoryTransparencyLeaf,
+  getConsensusLedgerStub,
+  type ConsensusLedgerBinding,
+} from './consensusLedger';
+
 const TAP_TAGS = ['agent-browser-auth', 'agent-payer-auth', 'web-bot-auth'] as const;
 const TAP_JWKS_URL = 'https://mcp.visa.com/.well-known/jwks';
 const TAP_NONCE_TTL_MS = 8 * 60 * 1000;
@@ -509,7 +515,10 @@ function consumeNonce(nonce: string, nowMs: number): boolean {
   return true;
 }
 
-export async function verifyTapSignature(input: TapVerificationInput): Promise<TapVerificationResult> {
+export async function verifyTapSignature(
+  input: TapVerificationInput,
+  ledgerEnv?: { SENTINEL_LEDGER?: ConsensusLedgerBinding }
+): Promise<TapVerificationResult> {
   const signatureInputHeader = input.headers.get('Signature-Input');
   if (!signatureInputHeader) return failure(401, 'TAP_SIGNATURE_INPUT_MISSING');
   const signatureHeader = input.headers.get('Signature');
@@ -599,8 +608,23 @@ export async function verifyTapSignature(input: TapVerificationInput): Promise<T
   }
   if (!validSignature) return failure(401, 'TAP_SIGNATURE_INVALID');
 
-  if (!consumeNonce(nonceValue.value, nowMs)) {
-    return failure(403, 'TAP_NONCE_REPLAY');
+  const digestBuf = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`${tagValue.value}|${keyIdValue.value}|${nonceValue.value}`)
+  );
+  const digest = Array.from(new Uint8Array(digestBuf), (b) => b.toString(16).padStart(2, '0')).join('');
+
+  const ledger = getConsensusLedgerStub(ledgerEnv);
+  if (ledger) {
+    const consumed = await ledger.consumeTapNonce(nonceValue.value, nowMs, TAP_NONCE_TTL_MS, digest);
+    if (!consumed.ok) {
+      return failure(403, 'TAP_NONCE_REPLAY');
+    }
+  } else {
+    if (!consumeNonce(nonceValue.value, nowMs)) {
+      return failure(403, 'TAP_NONCE_REPLAY');
+    }
+    await appendMemoryTransparencyLeaf('TAP_VERIFIED', digest);
   }
   return {
     verified: true,

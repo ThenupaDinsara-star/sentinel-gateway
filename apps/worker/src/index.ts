@@ -60,6 +60,7 @@ export interface Env {
   ENABLE_HTTP_402?: string;
   A2A_SIGNING_KEY_JWK?: string;
   TRANSPARENCY_SIGNING_KEY_JWK?: string;
+  SENTINEL_LEDGER?: import('./consensusLedger').ConsensusLedgerBinding;
   ASSETS?: { fetch: typeof fetch };
 }
 
@@ -1194,4 +1195,5 @@ app.route('/', createA2aRouter() as unknown as Hono<{ Bindings: Env; Variables: 
 
 app.route("/", createResendIngestRouter((req, env, ctx) => Promise.resolve(app.fetch(req, env as unknown as Env, ctx as ExecutionContext | undefined))) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
+export { SentinelConsensusLedger } from './consensusLedger';
 export default app;

@@ -1,6 +1,12 @@
 import { RistrettoPoint, ed25519 } from '@noble/curves/ed25519';
 import { canonicalizeJcs, constantTimeEqualHex } from '../../../packages/core/src/jcs';
 import { createPqcAttestation, type PqcAttestation } from './pqc';
+import {
+  appendMemoryTransparencyLeaf,
+  getConsensusLedgerStub,
+  resetConsensusFallbackForTests,
+  type ConsensusLedgerBinding,
+} from './consensusLedger';
 
 export const ZK_PROTOCOL = 'zk-pedersen-cds94-ristretto255' as const;
 export const ZK_BITS = 12 as const;
@@ -74,6 +80,7 @@ export interface ZkVerifySuccess {
 export function resetZkMandateStateForTests(): void {
   spentNullifiers.clear();
   zkPassportStore.clear();
+  resetConsensusFallbackForTests();
 }
 
 function modL(value: bigint): bigint {
@@ -326,7 +333,11 @@ export async function proveZkCap(
 
 export async function verifyZkCap(
   input: unknown,
-  options: { pqcHmacSecret?: string; origin?: string } = {}
+  options: {
+    pqcHmacSecret?: string;
+    origin?: string;
+    ledgerEnv?: { SENTINEL_LEDGER?: ConsensusLedgerBinding };
+  } = {}
 ): Promise<
   | { ok: true; data: ZkVerifySuccess; passport: ZkPassport }
   | { ok: false; status: 403 | 409; error: 'ZK_PROOF_INVALID' | 'DOUBLE_SPEND_NULLIFIER_REJECTED' }
@@ -371,7 +382,8 @@ export async function verifyZkCap(
     return { ok: false, status: 403, error: 'ZK_PROOF_INVALID' };
   }
 
-  if (spentNullifiers.has(nullifier)) {
+  const ledger = getConsensusLedgerStub(options.ledgerEnv);
+  if (!ledger && spentNullifiers.has(nullifier)) {
     return { ok: false, status: 409, error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' };
   }
 
@@ -434,9 +446,6 @@ export async function verifyZkCap(
     return { ok: false, status: 403, error: 'ZK_PROOF_INVALID' };
   }
 
-  // Burn nullifier after all cryptographic checks succeed
-  spentNullifiers.add(nullifier);
-
   const proofHash = await sha256Hex(
     canonicalizeJcs({
       commitment,
@@ -476,10 +485,29 @@ export async function verifyZkCap(
     verificationFormula: VERIFICATION_FORMULA,
   };
 
-  zkPassportStore.set(nullifier, passport);
-  if (zkPassportStore.size > 1000) {
-    const oldest = zkPassportStore.keys().next().value;
-    if (oldest) zkPassportStore.delete(oldest);
+  if (ledger) {
+    const burn = await ledger.burnNullifierAndAppend({
+      nullifier,
+      commitment,
+      orderAmount,
+      unitScale,
+      passportJson: JSON.stringify(passport),
+      digest: proofHash,
+    });
+    if (!burn.ok) {
+      return { ok: false, status: 409, error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' };
+    }
+  } else {
+    if (spentNullifiers.has(nullifier)) {
+      return { ok: false, status: 409, error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' };
+    }
+    spentNullifiers.add(nullifier);
+    zkPassportStore.set(nullifier, passport);
+    if (zkPassportStore.size > 1000) {
+      const oldest = zkPassportStore.keys().next().value;
+      if (oldest) zkPassportStore.delete(oldest);
+    }
+    await appendMemoryTransparencyLeaf('ZK_BLIND_CLEAR', proofHash);
   }
 
   const baseOrigin = options.origin || PUBLIC_ORIGIN;
@@ -499,13 +527,30 @@ export async function verifyZkCap(
   };
 }
 
-export function getZkPassport(nullifier: string): ZkPassport | null {
-  return zkPassportStore.get(nullifier.toLowerCase()) ?? null;
+export async function getZkPassport(
+  nullifier: string,
+  ledgerEnv?: { SENTINEL_LEDGER?: ConsensusLedgerBinding }
+): Promise<ZkPassport | null> {
+  const normalized = nullifier.toLowerCase();
+  const ledger = getConsensusLedgerStub(ledgerEnv);
+  if (ledger) {
+    const raw = await ledger.getPassport(normalized);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as ZkPassport;
+    } catch {
+      return null;
+    }
+  }
+  return zkPassportStore.get(normalized) ?? null;
 }
 
-export function renderZkBadgeSvg(nullifier: string): string {
+export async function renderZkBadgeSvg(
+  nullifier: string,
+  ledgerEnv?: { SENTINEL_LEDGER?: ConsensusLedgerBinding }
+): Promise<string> {
   const normalized = nullifier.replace(/\.svg$/i, '').toLowerCase();
-  const passport = getZkPassport(normalized);
+  const passport = await getZkPassport(normalized, ledgerEnv);
   const shortPrefix = /^[0-9a-f]{8,}$/.test(normalized)
     ? `${normalized.slice(0, 12)}…`
     : 'UNKNOWN';

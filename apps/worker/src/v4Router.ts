@@ -67,6 +67,14 @@ import {
   resetZkMandateStateForTests,
   verifyZkCap,
 } from './zkMandate';
+import {
+  decapsulateMemorySealedPayload,
+  getConsensusLedgerStub,
+  getMemoryInclusionEntry,
+  getMemoryKemPublicKey,
+  getMemoryTransparencyHead,
+  type ConsensusLedgerBinding,
+} from './consensusLedger';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -240,6 +248,7 @@ type V4Env = LedgerPersistEnv &
     STRIPE_PAYMENT_LINK?: string;
     X402_FACILITATOR_URL?: string;
     PQC_ATTESTATION_HMAC_SECRET?: string;
+    SENTINEL_LEDGER?: ConsensusLedgerBinding;
   };
 
 let v4StartedAt: number | undefined;
@@ -303,6 +312,37 @@ const ZERO_KNOWLEDGE_METADATA = {
   passportUrl: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/zk/passport/{nullifier}`,
   badgeUrl: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/zk/badge/{nullifier}.svg`,
 } as const;
+const LEDGER_METADATA = {
+  protocol: 'sentinel-global-sql-ledger',
+  consistency: 'linearizable-sqlite-do',
+  headEndpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/ledger/head`,
+  entryEndpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/ledger/entry/{leafIndex}`,
+} as const;
+const PQC_KEM_METADATA = {
+  standard: 'NIST FIPS 203',
+  algorithm: 'ML-KEM-768',
+  keyEndpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/pqc/kem-key`,
+  sealedVerifyEndpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/pqc/sealed-verify`,
+} as const;
+const UCP_MANIFEST = {
+  protocol: 'ucp',
+  version: '1.0',
+  provider: 'Sentinel Gateway',
+  capabilities: [
+    'zk_pedersen_cds94_blind_cap_clearing',
+    'visa_tap_rfc9421_verification',
+    'nist_fips_204_ml_dsa_65_attestation',
+    'nist_fips_203_ml_kem_768_sealed_verify',
+    'scitt_linearizable_transparency_log',
+  ],
+  endpoints: {
+    mcp: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/mcp`,
+    zkVerifyCap: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/zk/verify-cap`,
+    tapVerify: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/tap/verify`,
+    ledgerHead: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/ledger/head`,
+    agentCard: `${SENTINEL_PUBLIC_ORIGIN}/.well-known/agent.json`,
+  },
+} as const;
 const MCP_SERVER_CARD = {
   name: 'io.github.ThenupaDinsara-star/sentinel-gateway',
   title: 'Sentinel Gateway',
@@ -326,6 +366,9 @@ const MCP_SERVER_CARD = {
     freeQuotaPerDay: DAILY_MCP_FREE_LIMIT,
   },
   zeroKnowledge: ZERO_KNOWLEDGE_METADATA,
+  ledger: LEDGER_METADATA,
+  pqcKem: PQC_KEM_METADATA,
+  ucp: `${SENTINEL_PUBLIC_ORIGIN}/.well-known/ucp`,
   sdkUrl: SDK_URL,
 } as const;
 const MCP_SERVER_CARD_JSON = JSON.stringify(MCP_SERVER_CARD);
@@ -356,14 +399,17 @@ const LLMS_INDEX = [
   '- MCP endpoint: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp (streamable HTTP)',
   '- A2A Agent Card: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/agent.json',
   '- MCP Server Card: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/mcp/server-cards.json',
+  '- UCP Manifest: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/ucp',
   '- Metrics: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
   '- Policy packs: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/policy-packs',
   '- Proof verification: https://sentinel-gateway.acrn-vault.workers.dev/verify/:id',
   '- Visa TAP / Web Bot Auth verification: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/tap/verify (RFC 9421)',
   '- Post-quantum mandate attestation: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/pqc/attest (NIST FIPS 204 ML-DSA-65; verify at /api/v4/pqc/verify)',
+  '- Post-quantum KEM sealed verification: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/pqc/kem-key & /api/v4/pqc/sealed-verify (NIST FIPS 203 ML-KEM-768)',
+  '- Global SCITT Transparency Log: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/ledger/head & /api/v4/ledger/entry/{leafIndex}',
   '- Zero-Knowledge blind cap clearing: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/zk/prove-cap & /api/v4/zk/verify-cap (zk-pedersen-cds94-ristretto255 + NIST-FIPS-204-ML-DSA-65, leakedCapBits: 0)',
   '- Zero-Trust Proof Passport & SVG Badge: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/zk/passport/{nullifier} & /api/v4/zk/badge/{nullifier}.svg',
-  '- Zero-Install Edge SDK (ESM): https://sentinel-gateway.acrn-vault.workers.dev/sdk/sentinel-guard.js',
+  '- Zero-Install Edge SDK (ESM + WebMCP): https://sentinel-gateway.acrn-vault.workers.dev/sdk/sentinel-guard.js',
   '',
   'Payment: x402 v2; 25 free requests per IP per day, then 0.01 USDC (10000 atomic units) on Base (eip155:8453).',
 ].join('\n');
@@ -401,8 +447,16 @@ function hasValidV4ApiKey(authorization: string | undefined, configuredKeys: str
   return configuredKeys.split(',').some((configuredKey) => configuredKey.trim() === key);
 }
 
-function consumeDailyMcpQuota(ip: string): boolean {
+async function consumeDailyMcpQuota(
+  ip: string,
+  env?: { SENTINEL_LEDGER?: ConsensusLedgerBinding }
+): Promise<boolean> {
   const day = new Date().toISOString().slice(0, 10);
+  const ledger = getConsensusLedgerStub(env);
+  if (ledger) {
+    const res = await ledger.incrementQuota(`mcp:${ip}`, day, DAILY_MCP_FREE_LIMIT);
+    return res.allowed;
+  }
   if (day !== dailyMcpQuotaDay) {
     dailyMcpRequests.clear();
     dailyMcpQuotaDay = day;
@@ -787,6 +841,7 @@ export function createV4Router() {
       'Content-Type': 'text/plain; charset=utf-8',
     })
   );
+  router.get('/.well-known/ucp', (c) => c.json(UCP_MANIFEST));
 
   // A2A v4.0.1-final Agent Card
   router.get('/.well-known/agent.json', async (c) => {
@@ -812,6 +867,7 @@ export function createV4Router() {
       settlement_rails: getSettlementRailsSummary(c.env),
       endpoints: {
         agent_card: `${origin}/.well-known/agent.json`,
+        ucp_manifest: `${origin}/.well-known/ucp`,
         a2a_jsonrpc: `${origin}/a2a`,
         mcp_stateless: `${origin}/mcp`,
         mcp_v4_priced: `${origin}/api/v4/mcp`,
@@ -831,6 +887,10 @@ export function createV4Router() {
         zk_verify_cap: `${origin}/api/v4/zk/verify-cap`,
         zk_passport: `${origin}/api/v4/zk/passport/:nullifier`,
         zk_badge: `${origin}/api/v4/zk/badge/:nullifier.svg`,
+        ledger_head: `${origin}/api/v4/ledger/head`,
+        ledger_entry: `${origin}/api/v4/ledger/entry/:leafIndex`,
+        pqc_kem_key: `${origin}/api/v4/pqc/kem-key`,
+        pqc_sealed_verify: `${origin}/api/v4/pqc/sealed-verify`,
         edge_sdk: `${origin}/sdk/sentinel-guard.js`,
       },
       capabilities: [
@@ -846,6 +906,8 @@ export function createV4Router() {
         'retail_1p_line_by_line_shortage_otif',
         'rfc8785_jcs_rfc6962_merkle_proofs',
         'zk_pedersen_cds94_blind_cap_clearing',
+        'scitt_linearizable_transparency_log',
+        'nist_fips_203_ml_kem_768_sealed_verify',
       ],
       payment: {
         protocol: 'x402',
@@ -859,6 +921,9 @@ export function createV4Router() {
       tapVerification: TAP_VERIFICATION_METADATA,
       postQuantum: POST_QUANTUM_METADATA,
       zeroKnowledge: ZERO_KNOWLEDGE_METADATA,
+      ledger: LEDGER_METADATA,
+      pqcKem: PQC_KEM_METADATA,
+      ucp: `${SENTINEL_PUBLIC_ORIGIN}/.well-known/ucp`,
       sdkUrl: SDK_URL,
       mcp_tools: V4_PRICED_MCP_TOOLS,
       policy_packs: packs.map((p) => ({
@@ -1193,7 +1258,7 @@ export function createV4Router() {
     if (!input) {
       return c.json({ verified: false, error: 'TAP_PAYLOAD_INVALID' }, 401);
     }
-    const result = await verifyTapSignature(input);
+    const result = await verifyTapSignature(input, c.env);
     if (!result.verified) {
       return c.json({ verified: false, error: result.error }, result.status);
     }
@@ -1242,6 +1307,110 @@ export function createV4Router() {
       : c.json({ verified: false, error: 'PQC_ATTESTATION_INVALID' }, 403);
   });
 
+  // Native Post-Quantum Key Encapsulation (NIST FIPS 203 ML-KEM-768)
+  router.get('/api/v4/pqc/kem-key', async (c) => {
+    const ledger = getConsensusLedgerStub(c.env);
+    const keyInfo = ledger ? await ledger.getKemPublicKey() : await getMemoryKemPublicKey();
+    return c.json(keyInfo);
+  });
+
+  router.post('/api/v4/pqc/sealed-verify', async (c) => {
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ decryptedAndVerified: false, error: 'KEM_PAYLOAD_MALFORMED' }, 400);
+    }
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      return c.json({ decryptedAndVerified: false, error: 'KEM_PAYLOAD_MALFORMED' }, 400);
+    }
+    const req = body as Record<string, unknown>;
+    const keyId = typeof req.keyId === 'string' ? req.keyId.trim() : '';
+    const kemCiphertextB64 = typeof req.kemCiphertextB64 === 'string' ? req.kemCiphertextB64.trim() : '';
+    const ivB64 = typeof req.ivB64 === 'string' ? req.ivB64.trim() : '';
+    const encryptedPayloadB64 = typeof req.encryptedPayloadB64 === 'string' ? req.encryptedPayloadB64.trim() : '';
+    if (!keyId || !kemCiphertextB64 || !ivB64 || !encryptedPayloadB64) {
+      return c.json({ decryptedAndVerified: false, error: 'KEM_PAYLOAD_MALFORMED' }, 400);
+    }
+
+    const ledger = getConsensusLedgerStub(c.env);
+    const decaps = ledger
+      ? await ledger.decapsulateAndVerify({ keyId, kemCiphertextB64, ivB64, encryptedPayloadB64 })
+      : await decapsulateMemorySealedPayload({ keyId, kemCiphertextB64, ivB64, encryptedPayloadB64 });
+
+    if (!decaps.ok) {
+      return c.json({ decryptedAndVerified: false, error: decaps.error }, decaps.status);
+    }
+
+    const payload = decaps.payload;
+    if (
+      payload !== null &&
+      typeof payload === 'object' &&
+      !Array.isArray(payload) &&
+      'commitment' in payload &&
+      'proof' in payload &&
+      'nullifier' in payload
+    ) {
+      const zkResult = await verifyZkCap(payload, {
+        pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
+        ledgerEnv: c.env,
+      });
+      if (!zkResult.ok) {
+        return c.json({ decryptedAndVerified: false, error: zkResult.error }, zkResult.status);
+      }
+      return c.json({
+        decryptedAndVerified: true,
+        kemAlgorithm: 'ML-KEM-768',
+        kemMode: decaps.mode,
+        ...zkResult.data,
+      });
+    }
+
+    const payloadDigest = await sha256Hex(JSON.stringify(payload));
+    const pqcReceipt = await createPqcAttestation(
+      { mandateHash: payloadDigest },
+      c.env?.PQC_ATTESTATION_HMAC_SECRET
+    );
+    return c.json({
+      decryptedAndVerified: true,
+      kemAlgorithm: 'ML-KEM-768',
+      kemMode: decaps.mode,
+      payloadDigest,
+      pqcReceipt,
+    });
+  });
+
+  // Append-Only SCITT-Style Global Transparency Log
+  router.get('/api/v4/ledger/head', async (c) => {
+    const ledger = getConsensusLedgerStub(c.env);
+    const head = ledger ? await ledger.getTransparencyHead() : getMemoryTransparencyHead();
+    const pqcReceipt = await createPqcAttestation(
+      { merkleRoot: head.rootHash },
+      c.env?.PQC_ATTESTATION_HMAC_SECRET
+    );
+    return c.json({
+      protocol: 'sentinel-global-sql-ledger',
+      consistency: 'linearizable-sqlite-do',
+      ...head,
+      pqcReceipt,
+    });
+  });
+
+  router.get('/api/v4/ledger/entry/:leafIndex', async (c) => {
+    const rawIndex = Number(c.req.param('leafIndex'));
+    if (!Number.isSafeInteger(rawIndex) || rawIndex < 1) {
+      return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND' }, 404);
+    }
+    const ledger = getConsensusLedgerStub(c.env);
+    const entry = ledger
+      ? await ledger.getInclusionEntry(rawIndex)
+      : getMemoryInclusionEntry(rawIndex);
+    if (!entry) {
+      return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND', leafIndex: rawIndex }, 404);
+    }
+    return c.json(entry);
+  });
+
   // Zero-Knowledge Blind Cap Clearing (Ristretto255 Pedersen + 12-bit CDS94 + ML-DSA-65)
   router.post('/api/v4/zk/prove-cap', async (c) => {
     let body: unknown;
@@ -1267,6 +1436,7 @@ export function createV4Router() {
     try {
       const result = await verifyZkCap(body, {
         pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
+        ledgerEnv: c.env,
       });
       if (!result.ok) {
         return c.json({ verified: false, error: result.error }, result.status);
@@ -1283,25 +1453,25 @@ export function createV4Router() {
     }
   });
 
-  router.get('/api/v4/zk/passport/:nullifier', (c) => {
+  router.get('/api/v4/zk/passport/:nullifier', async (c) => {
     const nullifier = c.req.param('nullifier');
-    const passport = getZkPassport(nullifier);
+    const passport = await getZkPassport(nullifier, c.env);
     if (!passport) {
       return c.json({ error: 'ZK_PASSPORT_NOT_FOUND', nullifier }, 404);
     }
     return c.json(passport);
   });
 
-  router.get('/api/v4/zk/badge/:nullifier', (c) => {
+  router.get('/api/v4/zk/badge/:nullifier', async (c) => {
     const nullifier = c.req.param('nullifier');
-    const svg = renderZkBadgeSvg(nullifier);
+    const svg = await renderZkBadgeSvg(nullifier, c.env);
     return c.body(svg, 200, {
       'Content-Type': 'image/svg+xml; charset=utf-8',
       'Cache-Control': 'no-store',
     });
   });
 
-  // Zero-Install 1-Line Global Edge SDK (ES Module)
+  // Zero-Install 1-Line Global Edge SDK (ES Module + WebMCP bridge)
   router.get('/sdk/sentinel-guard.js', (c) => {
     const sdkJs = `const DEFAULT_BASE_URL = ${JSON.stringify(SENTINEL_PUBLIC_ORIGIN)};
 
@@ -1367,6 +1537,46 @@ export class SentinelGuard {
 
   getMetrics() {
     return this._request('/api/v4/metrics', { method: 'GET' });
+  }
+
+  getLedgerHead() {
+    return this._request('/api/v4/ledger/head', { method: 'GET' });
+  }
+
+  getKemPublicKey() {
+    return this._request('/api/v4/pqc/kem-key', { method: 'GET' });
+  }
+
+  sealedVerify(payload) {
+    return this._request('/api/v4/pqc/sealed-verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  registerWebMcpTools() {
+    if (typeof document === 'undefined' || !document.modelContext) {
+      return false;
+    }
+    const ctx = document.modelContext;
+    if (typeof ctx.provideContext === 'function') {
+      ctx.provideContext({
+        tools: [
+          {
+            name: 'verify_zk_blind_mandate',
+            description: 'Verify a 12-bit Ristretto255 Pedersen + CDS94 blind spending cap mandate with ML-DSA-65 receipt.',
+            execute: (args) => this.verifyBlindMandate(args),
+          },
+          {
+            name: 'get_ledger_head',
+            description: 'Fetch the linearizable SCITT global transparency log head signed by ML-DSA-65.',
+            execute: () => this.getLedgerHead(),
+          },
+        ],
+      });
+      return true;
+    }
+    return false;
   }
 
   badgeHtml(nullifier) {
@@ -1458,7 +1668,7 @@ export default SentinelGuard;
       verifiedPayment = verification;
     } else if (!hasValidApiKey) {
       const ip = c.req.header('CF-Connecting-IP')?.trim() || 'unknown';
-      if (!consumeDailyMcpQuota(ip)) return buildX402PaymentRequired(c);
+      if (!(await consumeDailyMcpQuota(ip, c.env))) return buildX402PaymentRequired(c);
     }
 
     let rpc: {
@@ -1507,7 +1717,7 @@ export default SentinelGuard;
           401
         );
       }
-      const verification = await verifyTapSignature(tapInput);
+      const verification = await verifyTapSignature(tapInput, c.env);
       if (!verification.verified) {
         return c.json(
           {
@@ -1553,6 +1763,7 @@ export default SentinelGuard;
       try {
         const verification = await verifyZkCap(args, {
           pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
+          ledgerEnv: c.env,
         });
         if (!verification.ok) {
           return c.json(
