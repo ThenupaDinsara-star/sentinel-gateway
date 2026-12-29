@@ -4,6 +4,7 @@
  * Mounts:
  * - GET  /.well-known/agent.json
  * - GET  /api/v4/policy-packs
+ * - GET  /api/v4/metrics
  * - POST /api/v4/agents/register
  * - GET  /api/v4/usage
  * - GET  /api/v4/ledger
@@ -172,7 +173,70 @@ type V4Env = LedgerPersistEnv &
   SettlementEnv & {
     INGEST_WEBHOOK_SECRET?: string;
     SENTINEL_WEBHOOK_SECRET?: string;
+    SENTINEL_API_KEYS?: string;
+    TREASURY_WALLET?: string;
+    STRIPE_PAYMENT_LINK?: string;
   };
+
+const V4_STARTED_AT = Date.now();
+const DAILY_MCP_FREE_LIMIT = 25;
+const X402_DEFAULT_PAY_TO = '0x0000000000000000000000000000000000000000';
+const X402_DEFAULT_UPGRADE_URL = 'https://sentinel-gateway.acrn-vault.workers.dev';
+let dailyMcpQuotaDay = new Date().toISOString().slice(0, 10);
+const dailyMcpRequests = new Map<string, number>();
+
+let totalMandatesSealed = 0;
+let totalInjectionsBlocked = 0;
+let totalProofsVerified = 0;
+
+export function resetV4RuntimeStateForTests(): void {
+  dailyMcpRequests.clear();
+  dailyMcpQuotaDay = new Date().toISOString().slice(0, 10);
+  totalMandatesSealed = 0;
+  totalInjectionsBlocked = 0;
+  totalProofsVerified = 0;
+}
+
+function hasValidV4ApiKey(authorization: string | undefined, configuredKeys: string | undefined): boolean {
+  if (!authorization?.startsWith('Bearer ') || !configuredKeys) {
+    return false;
+  }
+  const key = authorization.slice('Bearer '.length).trim();
+  if (!key) {
+    return false;
+  }
+  return configuredKeys.split(',').some((configuredKey) => configuredKey.trim() === key);
+}
+
+function consumeDailyMcpQuota(ip: string): boolean {
+  const day = new Date().toISOString().slice(0, 10);
+  if (day !== dailyMcpQuotaDay) {
+    dailyMcpRequests.clear();
+    dailyMcpQuotaDay = day;
+  }
+  const count = dailyMcpRequests.get(ip) ?? 0;
+  if (count >= DAILY_MCP_FREE_LIMIT) {
+    return false;
+  }
+  dailyMcpRequests.set(ip, count + 1);
+  return true;
+}
+
+function buildX402PaymentRequired(c: Context<{ Bindings: V4Env }>) {
+  c.header('X-Payment-Required', 'x402');
+  return c.json(
+    {
+      error: 'PAYMENT_REQUIRED',
+      protocol: 'x402',
+      asset: 'USDC',
+      network: 'base',
+      amount: '0.01',
+      payTo: c.env?.TREASURY_WALLET || X402_DEFAULT_PAY_TO,
+      upgradeUrl: c.env?.STRIPE_PAYMENT_LINK || X402_DEFAULT_UPGRADE_URL,
+    },
+    402
+  );
+}
 
 async function handleRecoverRequest(c: Context<{ Bindings: V4Env }>) {
   const apiKey = c.req.header('X-Sentinel-Key') || c.req.header('Authorization');
@@ -214,6 +278,7 @@ async function handleRecoverRequest(c: Context<{ Bindings: V4Env }>) {
         ? body.laneHint
         : undefined,
   });
+  if (result.injectionTelemetry.blocked) totalInjectionsBlocked++;
 
   const proofId = `v4_audit_${(result.merkleRoot ?? caseId).slice(0, 16)}`;
   const verifyUrl = `${new URL(c.req.url).origin}/verify/${proofId}`;
@@ -371,6 +436,18 @@ export function createV4Router() {
     });
   });
 
+  router.get('/api/v4/metrics', (c) => {
+    return c.json({
+      uptime: Math.floor((Date.now() - V4_STARTED_AT) / 1000),
+      version: '4.0.1',
+      total_mandates_sealed: totalMandatesSealed,
+      total_injections_blocked: totalInjectionsBlocked,
+      total_proofs_verified: totalProofsVerified,
+      payment_rail_status: 'active',
+      disclaimer: SCOPE_DISCLAIMER,
+    });
+  });
+
   // Self-serve agent registration (zero sales call)
   router.post('/api/v4/agents/register', async (c) => {
     let body: { agentName?: string; planTier?: AgentPlanTier; mode?: 'live' | 'test' } = {};
@@ -511,6 +588,8 @@ export function createV4Router() {
     };
 
     const seal = await sealAgenticMandatePreCheckout(sealInput);
+    totalMandatesSealed++;
+    if (quarantined.injectionTelemetry.blocked) totalInjectionsBlocked++;
     const origin = new URL(c.req.url).origin;
     const verifyUrl = `${origin}/verify/${seal.sealId}`;
     storeV4Proof({
@@ -601,6 +680,7 @@ export function createV4Router() {
       laneHint,
       rawBundle: bundle,
     });
+    if (result.injectionTelemetry.blocked) totalInjectionsBlocked++;
 
     const ledgerEntry = await appendRecoveryLedgerEntry(
       {
@@ -647,6 +727,7 @@ export function createV4Router() {
       return c.json({ ok: false, valid: false, error: 'Missing proof' }, 400);
     }
     const valid = await verifyInclusionProof(body.leafPayload, body.proof);
+    if (valid) totalProofsVerified++;
     return c.json({
       ok: true,
       valid,
@@ -694,6 +775,13 @@ export function createV4Router() {
 
   // 6 priced hireable MCP tools JSON-RPC handler
   router.post('/api/v4/mcp', async (c) => {
+    const authorization = c.req.header('Authorization');
+    const paymentProof = c.req.header('X-PAYMENT');
+    if (!hasValidV4ApiKey(authorization, c.env?.SENTINEL_API_KEYS) && !paymentProof?.trim()) {
+      const ip = c.req.header('CF-Connecting-IP')?.trim() || 'unknown';
+      if (!consumeDailyMcpQuota(ip)) return buildX402PaymentRequired(c);
+    }
+
     let rpc: {
       id?: unknown;
       method?: string;
@@ -737,6 +825,7 @@ export function createV4Router() {
     }
     if (toolName === 'verify_proof') {
       const valid = await verifyInclusionProof(args.leafPayload, args.proof as InclusionProof);
+      if (valid) totalProofsVerified++;
       return c.json({
         jsonrpc: '2.0',
         id,
@@ -773,6 +862,7 @@ export function createV4Router() {
         cartAmountUsd: typeof args.cartAmountUsd === 'number' ? args.cartAmountUsd : 2400,
         cardholderResponsibilityAck: args.cardholderResponsibilityAck !== false,
       });
+      totalMandatesSealed++;
       await appendRecoveryLedgerEntry(
         {
           agent_id: String(args.agentId ?? 'mcp_agent'),
@@ -825,6 +915,7 @@ export function createV4Router() {
         origin: `mcp:${toolName}`,
         rawBundle: bundle,
       });
+      if (runRes.injectionTelemetry.blocked) totalInjectionsBlocked++;
       const isContingency = gate.plan_tier === 'contingency_20pct';
       const isRecoverable = runRes.recoverableUsd > 0;
       const priceUsd =

@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, vi, afterEach } from 'vitest';
 import app from '../index';
 import { resetAgentKeyStoresForTests } from '../auth/agentKeys';
 import { appendRecoveryLedgerEntry, resetRecoveryLedgerForTests } from '../billing/ledger';
+import { resetV4RuntimeStateForTests } from '../v4Router';
 
 async function hmacSha256Hex(secret: string, body: string): Promise<string> {
   const enc = new TextEncoder();
@@ -75,6 +76,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
   beforeEach(() => {
     resetAgentKeyStoresForTests();
     resetRecoveryLedgerForTests();
+    resetV4RuntimeStateForTests();
   });
 
   afterEach(() => {
@@ -219,6 +221,92 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       body: JSON.stringify(AMAZON_PAYLOAD),
     });
     expect(r5.status).toBe(200);
+  });
+
+  it('allows 25 daily unauthenticated MCP requests and returns the x402 payment payload on request 26', async () => {
+    const headers = {
+      'Content-Type': 'application/json',
+      'CF-Connecting-IP': '192.0.2.25',
+    };
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+
+    for (let request = 1; request <= 25; request++) {
+      const response = await app.request('/api/v4/mcp', { method: 'POST', headers, body });
+      expect(response.status).toBe(200);
+    }
+
+    const response = await app.request('/api/v4/mcp', { method: 'POST', headers, body }, {
+      TREASURY_WALLET: '0x1111111111111111111111111111111111111111',
+      STRIPE_PAYMENT_LINK: 'https://payments.example.test/upgrade',
+    });
+    expect(response.status).toBe(402);
+    expect(response.headers.get('X-Payment-Required')).toBe('x402');
+    expect(await response.json()).toEqual({
+      error: 'PAYMENT_REQUIRED',
+      protocol: 'x402',
+      asset: 'USDC',
+      network: 'base',
+      amount: '0.01',
+      payTo: '0x1111111111111111111111111111111111111111',
+      upgradeUrl: 'https://payments.example.test/upgrade',
+    });
+  });
+
+  it('bypasses the MCP daily quota for configured bearer keys and non-empty X-PAYMENT proofs', async () => {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const exhaustIp = async (ip: string) => {
+      for (let request = 0; request < 25; request++) {
+        const response = await app.request(
+          '/api/v4/mcp',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+            body,
+          }
+        );
+        expect(response.status).toBe(200);
+      }
+    };
+
+    await exhaustIp('192.0.2.26');
+    const bearerResponse = await app.request(
+      '/api/v4/mcp',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '192.0.2.26',
+          Authorization: 'Bearer key-two',
+        },
+        body,
+      },
+      { SENTINEL_API_KEYS: 'key-one, key-two' }
+    );
+    expect(bearerResponse.status).toBe(200);
+
+    await exhaustIp('192.0.2.27');
+    const paymentResponse = await app.request('/api/v4/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '192.0.2.27',
+        'X-PAYMENT': 'proof-token',
+      },
+      body,
+    });
+    expect(paymentResponse.status).toBe(200);
+  });
+
+  it('serves live v4 telemetry at GET /api/v4/metrics', async () => {
+    const response = await app.request('/api/v4/metrics');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      version: '4.0.1',
+      total_mandates_sealed: 0,
+      total_injections_blocked: 0,
+      total_proofs_verified: 0,
+      payment_rail_status: 'active',
+    });
   });
 
   it('handles all 6 priced MCP tools, 1-byte /api/v4/action/execute 403 drift, and free /api/v4/verify tamper check', async () => {
