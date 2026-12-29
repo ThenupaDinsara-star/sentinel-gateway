@@ -4,6 +4,10 @@ import { resetAgentKeyStoresForTests } from '../auth/agentKeys';
 import { appendRecoveryLedgerEntry, resetRecoveryLedgerForTests } from '../billing/ledger';
 import { resetV4RuntimeStateForTests } from '../v4Router';
 
+function base64Json(value: unknown): string {
+  return btoa(JSON.stringify(value));
+}
+
 async function hmacSha256Hex(secret: string, body: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -103,6 +107,15 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     expect(card.mcp_tools).toHaveLength(6);
     expect(card.endpoints.mandates_seal).toContain('/api/v4/mandates/seal');
     expect(card.endpoints.webhooks_ingest).toContain('/api/v4/webhooks/ingest');
+    expect(card.payment).toEqual({
+      protocol: 'x402',
+      version: '2',
+      freeQuotaPerDay: 25,
+      priceUsd: '0.01',
+      network: 'eip155:8453',
+      asset: 'USDC',
+      metricsUrl: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
+    });
   });
 
   it('seals pre-checkout mandate ($0.05), strips CaMeL injection, serves strict-CSP /verify/:id', async () => {
@@ -241,6 +254,20 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     });
     expect(response.status).toBe(402);
     expect(response.headers.get('X-Payment-Required')).toBe('x402');
+    const requiredHeader = response.headers.get('PAYMENT-REQUIRED');
+    expect(requiredHeader).toBeTruthy();
+    expect(JSON.parse(atob(requiredHeader!))).toMatchObject({
+      x402Version: 2,
+      accepts: [
+        {
+          scheme: 'exact',
+          network: 'eip155:8453',
+          asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+          amount: '10000',
+          payTo: '0x1111111111111111111111111111111111111111',
+        },
+      ],
+    });
     expect(await response.json()).toEqual({
       error: 'PAYMENT_REQUIRED',
       protocol: 'x402',
@@ -252,7 +279,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     });
   });
 
-  it('bypasses the MCP daily quota for configured bearer keys and non-empty X-PAYMENT proofs', async () => {
+  it('bypasses the MCP daily quota for configured bearer keys', async () => {
     const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
     const exhaustIp = async (ip: string) => {
       for (let request = 0; request < 25; request++) {
@@ -283,18 +310,89 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       { SENTINEL_API_KEYS: 'key-one, key-two' }
     );
     expect(bearerResponse.status).toBe(200);
+  });
 
-    await exhaustIp('192.0.2.27');
-    const paymentResponse = await app.request('/api/v4/mcp', {
+  it('rejects invalid x402 facilitator proofs with HTTP 402 and does not settle them', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ isValid: false, invalidReason: 'invalid_signature' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
+    const response = await app.request('/api/v4/mcp', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'CF-Connecting-IP': '192.0.2.27',
-        'X-PAYMENT': 'proof-token',
+        'PAYMENT-SIGNATURE': base64Json({ x402Version: 2, payload: { signature: 'invalid' } }),
       },
-      body,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
-    expect(paymentResponse.status).toBe(200);
+
+    expect(response.status).toBe(402);
+    expect(response.headers.get('PAYMENT-REQUIRED')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('https://x402.org/facilitator/verify');
+    expect(fetchMock.mock.calls[0][1]?.body).toContain('"x402Version":2');
+  });
+
+  it('verifies legacy X-PAYMENT proofs, settles them, and returns PAYMENT-RESPONSE', async () => {
+    const verifyResponse = { isValid: true, payer: '0x2222222222222222222222222222222222222222' };
+    const settlementResponse = {
+      success: true,
+      transaction: '0xsettled',
+      network: 'eip155:8453',
+      payer: verifyResponse.payer,
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(verifyResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(settlementResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+    const response = await app.request(
+      '/api/v4/mcp',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-PAYMENT': base64Json({ x402Version: 2, payload: { signature: 'valid' } }),
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      },
+      {
+        TREASURY_WALLET: '0x1111111111111111111111111111111111111111',
+        X402_FACILITATOR_URL: 'https://facilitator.example.test/',
+      }
+    );
+
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(String(fetchMock.mock.calls[0][0])).toBe('https://facilitator.example.test/verify');
+    expect(String(fetchMock.mock.calls[1][0])).toBe('https://facilitator.example.test/settle');
+    const verifyRequest = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(verifyRequest).toMatchObject({
+      x402Version: 2,
+      paymentPayload: { x402Version: 2, payload: { signature: 'valid' } },
+      paymentRequirements: {
+        scheme: 'exact',
+        network: 'eip155:8453',
+        asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+        amount: '10000',
+        payTo: '0x1111111111111111111111111111111111111111',
+      },
+    });
+    const paymentResponse = response.headers.get('PAYMENT-RESPONSE');
+    expect(paymentResponse).toBeTruthy();
+    expect(JSON.parse(atob(paymentResponse!))).toEqual(settlementResponse);
   });
 
   it('serves live v4 telemetry at GET /api/v4/metrics', async () => {

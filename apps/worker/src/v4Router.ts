@@ -176,12 +176,17 @@ type V4Env = LedgerPersistEnv &
     SENTINEL_API_KEYS?: string;
     TREASURY_WALLET?: string;
     STRIPE_PAYMENT_LINK?: string;
+    X402_FACILITATOR_URL?: string;
   };
 
 const V4_STARTED_AT = Date.now();
 const DAILY_MCP_FREE_LIMIT = 25;
 const X402_DEFAULT_PAY_TO = '0x0000000000000000000000000000000000000000';
 const X402_DEFAULT_UPGRADE_URL = 'https://sentinel-gateway.acrn-vault.workers.dev';
+const X402_DEFAULT_FACILITATOR_URL = 'https://x402.org/facilitator';
+const X402_BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
+const X402_NETWORK = 'eip155:8453';
+const X402_AMOUNT = '10000';
 let dailyMcpQuotaDay = new Date().toISOString().slice(0, 10);
 const dailyMcpRequests = new Map<string, number>();
 
@@ -222,7 +227,185 @@ function consumeDailyMcpQuota(ip: string): boolean {
   return true;
 }
 
+interface X402PaymentRequirements {
+  scheme: 'exact';
+  network: typeof X402_NETWORK;
+  asset: typeof X402_BASE_USDC;
+  amount: typeof X402_AMOUNT;
+  payTo: string;
+  maxTimeoutSeconds: number;
+  extra: { name: 'USD Coin'; version: '2' };
+}
+
+interface VerifiedX402Payment {
+  paymentPayload: Record<string, unknown>;
+  paymentRequirements: X402PaymentRequirements;
+  facilitatorUrl: string;
+}
+
+function encodeBase64Json(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function decodeBase64Json(value: string): Record<string, unknown> | null {
+  try {
+    const standardBase64 = value.trim().replace(/-/g, '+').replace(/_/g, '/');
+    const padded = standardBase64 + '='.repeat((4 - (standardBase64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const decoded: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    return decoded !== null && typeof decoded === 'object' && !Array.isArray(decoded)
+      ? (decoded as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildX402PaymentRequirements(payTo: string): X402PaymentRequirements {
+  return {
+    scheme: 'exact',
+    network: X402_NETWORK,
+    asset: X402_BASE_USDC,
+    amount: X402_AMOUNT,
+    payTo,
+    maxTimeoutSeconds: 60,
+    extra: { name: 'USD Coin', version: '2' },
+  };
+}
+
+async function verifyX402Payment(
+  c: Context<{ Bindings: V4Env }>,
+  encodedPayment: string
+): Promise<VerifiedX402Payment | null> {
+  const paymentPayload = decodeBase64Json(encodedPayment);
+  if (!paymentPayload) {
+    return null;
+  }
+
+  const payTo = c.env?.TREASURY_WALLET || X402_DEFAULT_PAY_TO;
+  const paymentRequirements = buildX402PaymentRequirements(payTo);
+  const requestBody = JSON.stringify({
+    x402Version: 2,
+    paymentPayload,
+    paymentRequirements,
+  });
+  const facilitatorUrl = (
+    c.env?.X402_FACILITATOR_URL?.trim() || X402_DEFAULT_FACILITATOR_URL
+  ).replace(/\/+$/, '');
+
+  let verification: Response;
+  try {
+    verification = await fetch(`${facilitatorUrl}/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: requestBody,
+    });
+  } catch {
+    return null;
+  }
+  if (!verification.ok) {
+    return null;
+  }
+
+  let verificationResult: unknown;
+  try {
+    verificationResult = await verification.json();
+  } catch {
+    return null;
+  }
+  if (
+    verificationResult === null ||
+    typeof verificationResult !== 'object' ||
+    (verificationResult as { isValid?: unknown }).isValid !== true
+  ) {
+    return null;
+  }
+
+  return { paymentPayload, paymentRequirements, facilitatorUrl };
+}
+
+async function settleX402Payment(payment: VerifiedX402Payment): Promise<string | null> {
+  const requestBody = JSON.stringify({
+    x402Version: 2,
+    paymentPayload: payment.paymentPayload,
+    paymentRequirements: payment.paymentRequirements,
+  });
+  let settlement: Response;
+  try {
+    settlement = await fetch(`${payment.facilitatorUrl}/settle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: requestBody,
+    });
+  } catch {
+    return null;
+  }
+  if (!settlement.ok) {
+    return null;
+  }
+
+  let settlementResult: unknown;
+  try {
+    settlementResult = await settlement.json();
+  } catch {
+    return null;
+  }
+  if (
+    settlementResult === null ||
+    typeof settlementResult !== 'object' ||
+    (settlementResult as { success?: unknown }).success !== true
+  ) {
+    return null;
+  }
+  return encodeBase64Json(settlementResult);
+}
+
+async function attachX402Settlement(
+  c: Context<{ Bindings: V4Env }>,
+  response: Response,
+  payment: VerifiedX402Payment | undefined
+): Promise<Response> {
+  if (!payment || response.status < 200 || response.status >= 300) {
+    return response;
+  }
+  const settlementResponse = await settleX402Payment(payment);
+  if (!settlementResponse) {
+    return buildX402PaymentRequired(c);
+  }
+  const headers = new Headers(response.headers);
+  headers.set('PAYMENT-RESPONSE', settlementResponse);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 function buildX402PaymentRequired(c: Context<{ Bindings: V4Env }>) {
+  const payTo = c.env?.TREASURY_WALLET || X402_DEFAULT_PAY_TO;
+  const paymentRequirements = buildX402PaymentRequirements(payTo);
+  c.header(
+    'PAYMENT-REQUIRED',
+    encodeBase64Json({
+      x402Version: 2,
+      error: 'Payment required',
+      resource: {
+        url: c.req.url,
+        description: 'Sentinel Gateway MCP request',
+        mimeType: 'application/json',
+      },
+      accepts: [paymentRequirements],
+    })
+  );
   c.header('X-Payment-Required', 'x402');
   return c.json(
     {
@@ -404,6 +587,15 @@ export function createV4Router() {
         'retail_1p_line_by_line_shortage_otif',
         'rfc8785_jcs_rfc6962_merkle_proofs',
       ],
+      payment: {
+        protocol: 'x402',
+        version: '2',
+        freeQuotaPerDay: DAILY_MCP_FREE_LIMIT,
+        priceUsd: '0.01',
+        network: X402_NETWORK,
+        asset: 'USDC',
+        metricsUrl: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
+      },
       mcp_tools: V4_PRICED_MCP_TOOLS,
       policy_packs: packs.map((p) => ({
         pack_id: p.pack_id,
@@ -776,8 +968,17 @@ export function createV4Router() {
   // 6 priced hireable MCP tools JSON-RPC handler
   router.post('/api/v4/mcp', async (c) => {
     const authorization = c.req.header('Authorization');
-    const paymentProof = c.req.header('X-PAYMENT');
-    if (!hasValidV4ApiKey(authorization, c.env?.SENTINEL_API_KEYS) && !paymentProof?.trim()) {
+    const hasValidApiKey = hasValidV4ApiKey(authorization, c.env?.SENTINEL_API_KEYS);
+    const paymentProof =
+      c.req.header('PAYMENT-SIGNATURE')?.trim() || c.req.header('X-PAYMENT')?.trim();
+    let verifiedPayment: VerifiedX402Payment | undefined;
+    if (!hasValidApiKey && paymentProof) {
+      const verification = await verifyX402Payment(c, paymentProof);
+      if (!verification) {
+        return buildX402PaymentRequired(c);
+      }
+      verifiedPayment = verification;
+    } else if (!hasValidApiKey) {
       const ip = c.req.header('CF-Connecting-IP')?.trim() || 'unknown';
       if (!consumeDailyMcpQuota(ip)) return buildX402PaymentRequired(c);
     }
@@ -795,7 +996,11 @@ export function createV4Router() {
     const id = rpc.id ?? null;
 
     if (rpc.method === 'tools/list') {
-      return c.json({ jsonrpc: '2.0', id, result: { tools: V4_PRICED_MCP_TOOLS } });
+      return attachX402Settlement(
+        c,
+        c.json({ jsonrpc: '2.0', id, result: { tools: V4_PRICED_MCP_TOOLS } }),
+        verifiedPayment
+      );
     }
     if (rpc.method !== 'tools/call') {
       return c.json(
@@ -809,32 +1014,44 @@ export function createV4Router() {
 
     if (toolName === 'list_policy_packs') {
       const packs = await listV4PolicyPacks();
-      return c.json({ jsonrpc: '2.0', id, result: { price_usd: 0.0, packs } });
+      return attachX402Settlement(
+        c,
+        c.json({ jsonrpc: '2.0', id, result: { price_usd: 0.0, packs } }),
+        verifiedPayment
+      );
     }
     if (toolName === 'get_usage') {
-      return c.json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          price_usd: 0.0,
-          storage_mode: getLedgerStorageMode(),
-          free_audits: getUnauthUsage(getClientFingerprint(c.req.raw)),
-          ledger_summary: summarizeRecoveryLedger({ excludeQaSmoke: true }),
-        },
-      });
+      return attachX402Settlement(
+        c,
+        c.json({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            price_usd: 0.0,
+            storage_mode: getLedgerStorageMode(),
+            free_audits: getUnauthUsage(getClientFingerprint(c.req.raw)),
+            ledger_summary: summarizeRecoveryLedger({ excludeQaSmoke: true }),
+          },
+        }),
+        verifiedPayment
+      );
     }
     if (toolName === 'verify_proof') {
       const valid = await verifyInclusionProof(args.leafPayload, args.proof as InclusionProof);
       if (valid) totalProofsVerified++;
-      return c.json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          price_usd: 0.0,
-          valid,
-          status: valid ? 'VERIFIED' : 'TAMPER DETECTED — FAILED',
-        },
-      });
+      return attachX402Settlement(
+        c,
+        c.json({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            price_usd: 0.0,
+            valid,
+            status: valid ? 'VERIFIED' : 'TAMPER DETECTED — FAILED',
+          },
+        }),
+        verifiedPayment
+      );
     }
     if (toolName === 'seal_agentic_mandate') {
       const seal = await sealAgenticMandatePreCheckout({
@@ -878,16 +1095,20 @@ export function createV4Router() {
         },
         c.env
       );
-      return c.json({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          tool: toolName,
-          price_usd: 0.05,
-          verify_url: `${new URL(c.req.url).origin}/verify/${seal.sealId}`,
-          seal,
-        },
-      });
+      return attachX402Settlement(
+        c,
+        c.json({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            tool: toolName,
+            price_usd: 0.05,
+            verify_url: `${new URL(c.req.url).origin}/verify/${seal.sealId}`,
+            seal,
+          },
+        }),
+        verifiedPayment
+      );
     }
     if (toolName === 'audit_recovery_case' || toolName === 'generate_dispute_dossier') {
       const apiKey = c.req.header('X-Sentinel-Key') || c.req.header('Authorization');
@@ -941,11 +1162,15 @@ export function createV4Router() {
         },
         c.env
       );
-      return c.json({
-        jsonrpc: '2.0',
-        id,
-        result: { tool: toolName, price_usd: priceUsd, quota: gate, run: runRes },
-      });
+      return attachX402Settlement(
+        c,
+        c.json({
+          jsonrpc: '2.0',
+          id,
+          result: { tool: toolName, price_usd: priceUsd, quota: gate, run: runRes },
+        }),
+        verifiedPayment
+      );
     }
 
     return c.json({ jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown tool: ${toolName}` } }, 400);
