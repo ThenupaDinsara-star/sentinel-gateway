@@ -118,6 +118,78 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     });
   });
 
+  it('serves public MCP Server Card, AI Catalog, and llms.txt discovery with open CORS', async () => {
+    const serverCard = {
+      name: 'io.github.ThenupaDinsara-star/sentinel-gateway',
+      title: 'Sentinel Gateway',
+      version: '4.0.1',
+      description:
+        'Autonomous AI checkout mandate clearinghouse: Visa 4.1.23, CaMeL prompt-injection quarantine, RFC 6962 Merkle proofs, Retail 1P recovery',
+      repository: 'https://github.com/ThenupaDinsara-star/sentinel-gateway',
+      remotes: [
+        {
+          type: 'streamable-http',
+          url: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp',
+        },
+      ],
+      protocolVersions: ['2025-11-25', '2025-06-18'],
+      payment: {
+        protocol: 'x402',
+        version: '2',
+        network: 'eip155:8453',
+        asset: 'USDC',
+        priceUsd: '0.01',
+        freeQuotaPerDay: 25,
+      },
+    };
+    for (const path of [
+      '/.well-known/mcp/server-cards.json',
+      '/.well-known/mcp/server-card.json',
+    ]) {
+      const response = await app.request(path);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Type')).toBe('application/mcp-server-card+json');
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('*');
+      const payload = await response.json();
+      expect(payload).toEqual(serverCard);
+      expect(payload).not.toHaveProperty('tools');
+    }
+
+    const catalogResponse = await app.request('/.well-known/ai-catalog.json');
+    expect(catalogResponse.status).toBe(200);
+    expect(catalogResponse.headers.get('Content-Type')).toBe('application/ai-catalog+json');
+    expect(catalogResponse.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    expect(await catalogResponse.json()).toEqual({
+      specVersion: '1.0',
+      entries: [
+        {
+          identifier: 'urn:air:sentinel-gateway.acrn-vault.workers.dev:mcp:sentinel-gateway',
+          type: 'application/mcp-server-card+json',
+          url: 'https://sentinel-gateway.acrn-vault.workers.dev/.well-known/mcp/server-cards.json',
+        },
+      ],
+    });
+
+    const llmsResponse = await app.request('/llms.txt');
+    expect(llmsResponse.status).toBe(200);
+    expect(llmsResponse.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+    expect(llmsResponse.headers.get('Access-Control-Allow-Origin')).toBe('*');
+    const llmsText = await llmsResponse.text();
+    for (const path of [
+      '/api/v4/mcp',
+      '/.well-known/agent.json',
+      '/.well-known/mcp/server-cards.json',
+      '/api/v4/metrics',
+      '/api/v4/policy-packs',
+      '/verify/:id',
+      'x402 v2',
+      '0.01 USDC',
+      'eip155:8453',
+    ]) {
+      expect(llmsText).toContain(path);
+    }
+  });
+
   it('seals pre-checkout mandate ($0.05), strips CaMeL injection, serves strict-CSP /verify/:id', async () => {
     const res = await app.request('/api/v4/mandates/seal', {
       method: 'POST',

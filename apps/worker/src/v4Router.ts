@@ -184,6 +184,7 @@ const DAILY_MCP_FREE_LIMIT = 25;
 const X402_DEFAULT_PAY_TO = '0x0000000000000000000000000000000000000000';
 const X402_DEFAULT_UPGRADE_URL = 'https://sentinel-gateway.acrn-vault.workers.dev';
 const X402_DEFAULT_FACILITATOR_URL = 'https://x402.org/facilitator';
+const SENTINEL_PUBLIC_ORIGIN = 'https://sentinel-gateway.acrn-vault.workers.dev';
 const X402_BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const X402_NETWORK = 'eip155:8453';
 const X402_AMOUNT = '10000';
@@ -228,6 +229,52 @@ const X402_BAZAAR_EXTENSION = {
     additionalProperties: false,
   },
 } as const;
+const MCP_SERVER_CARD = {
+  name: 'io.github.ThenupaDinsara-star/sentinel-gateway',
+  title: 'Sentinel Gateway',
+  version: '4.0.1',
+  description:
+    'Autonomous AI checkout mandate clearinghouse: Visa 4.1.23, CaMeL prompt-injection quarantine, RFC 6962 Merkle proofs, Retail 1P recovery',
+  repository: 'https://github.com/ThenupaDinsara-star/sentinel-gateway',
+  remotes: [
+    {
+      type: 'streamable-http',
+      url: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/mcp`,
+    },
+  ],
+  protocolVersions: ['2025-11-25', '2025-06-18'],
+  payment: {
+    protocol: 'x402',
+    version: '2',
+    network: X402_NETWORK,
+    asset: 'USDC',
+    priceUsd: '0.01',
+    freeQuotaPerDay: DAILY_MCP_FREE_LIMIT,
+  },
+} as const;
+const MCP_SERVER_CARD_JSON = JSON.stringify(MCP_SERVER_CARD);
+const AI_CATALOG = {
+  specVersion: '1.0',
+  entries: [
+    {
+      identifier: 'urn:air:sentinel-gateway.acrn-vault.workers.dev:mcp:sentinel-gateway',
+      type: 'application/mcp-server-card+json',
+      url: `${SENTINEL_PUBLIC_ORIGIN}/.well-known/mcp/server-cards.json`,
+    },
+  ],
+} as const;
+const LLMS_INDEX = [
+  '# Sentinel Gateway',
+  '',
+  '- MCP endpoint: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp (streamable HTTP)',
+  '- A2A Agent Card: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/agent.json',
+  '- MCP Server Card: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/mcp/server-cards.json',
+  '- Metrics: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
+  '- Policy packs: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/policy-packs',
+  '- Proof verification: https://sentinel-gateway.acrn-vault.workers.dev/verify/:id',
+  '',
+  'Payment: x402 v2; 25 free requests per IP per day, then 0.01 USDC (10000 atomic units) on Base (eip155:8453).',
+].join('\n');
 let dailyMcpQuotaDay = new Date().toISOString().slice(0, 10);
 const dailyMcpRequests = new Map<string, number>();
 
@@ -585,6 +632,27 @@ async function handleActionGateVerify(c: Context<{ Bindings: V4Env }>) {
 
 export function createV4Router() {
   const router = new Hono<{ Bindings: V4Env }>();
+
+  router.get('/.well-known/mcp/server-cards.json', (c) =>
+    c.body(MCP_SERVER_CARD_JSON, 200, {
+      'Content-Type': 'application/mcp-server-card+json',
+    })
+  );
+  router.get('/.well-known/mcp/server-card.json', (c) =>
+    c.body(MCP_SERVER_CARD_JSON, 200, {
+      'Content-Type': 'application/mcp-server-card+json',
+    })
+  );
+  router.get('/.well-known/ai-catalog.json', (c) =>
+    c.body(JSON.stringify(AI_CATALOG), 200, {
+      'Content-Type': 'application/ai-catalog+json',
+    })
+  );
+  router.get('/llms.txt', (c) =>
+    c.body(LLMS_INDEX, 200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+    })
+  );
 
   // A2A v4.0.1-final Agent Card
   router.get('/.well-known/agent.json', async (c) => {
