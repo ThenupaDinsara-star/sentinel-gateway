@@ -87,7 +87,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     vi.restoreAllMocks();
   });
 
-  it('serves Policy Pack Registry with agentic-disputes-v4 PRIMARY_HERO and A2A /.well-known/agent.json with 6 MCP tools', async () => {
+  it('serves Policy Pack Registry with agentic-disputes-v4 PRIMARY_HERO and A2A /.well-known/agent.json with MCP tools', async () => {
     const packsRes = await app.request('/api/v4/policy-packs');
     expect(packsRes.status).toBe(200);
     const packsJson = (await packsRes.json()) as any;
@@ -104,7 +104,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     const card = (await cardRes.json()) as any;
     expect(card.version).toBe('4.0.1-final');
     expect(card.commercial_model.pre_checkout_mandate_seal_usd).toBe(0.05);
-    expect(card.mcp_tools).toHaveLength(6);
+    expect(card.mcp_tools).toHaveLength(7);
     expect(card.endpoints.mandates_seal).toContain('/api/v4/mandates/seal');
     expect(card.endpoints.webhooks_ingest).toContain('/api/v4/webhooks/ingest');
     expect(card.payment).toEqual({
@@ -115,6 +115,11 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       network: 'eip155:8453',
       asset: 'USDC',
       metricsUrl: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
+    });
+    expect(card.tapVerification).toEqual({
+      protocol: 'RFC 9421',
+      tags: ['agent-browser-auth', 'agent-payer-auth', 'web-bot-auth'],
+      endpoint: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/tap/verify',
     });
   });
 
@@ -181,8 +186,10 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       '/.well-known/mcp/server-cards.json',
       '/api/v4/metrics',
       '/api/v4/policy-packs',
+      '/api/v4/tap/verify',
       '/verify/:id',
       'x402 v2',
+      'RFC 9421',
       '0.01 USDC',
       'eip155:8453',
     ]) {
@@ -522,7 +529,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     });
   });
 
-  it('handles all 6 priced MCP tools, 1-byte /api/v4/action/execute 403 drift, and free /api/v4/verify tamper check', async () => {
+  it('handles all priced MCP tools, 1-byte /api/v4/action/execute 403 drift, and free /api/v4/verify tamper check', async () => {
     const listRes = await app.request('/api/v4/mcp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -535,6 +542,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
       'audit_recovery_case',
       'generate_dispute_dossier',
       'verify_proof',
+      'verify_tap_signature',
       'get_usage',
     ]);
 

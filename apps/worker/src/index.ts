@@ -530,6 +530,8 @@ app.use(
       'X-Sentinel-Signature',
       'Stripe-Signature',
       'Payment-Signature',
+      'Signature-Input',
+      'Signature',
     ],
     exposeHeaders: [
       'Mcp-Protocol-Version',

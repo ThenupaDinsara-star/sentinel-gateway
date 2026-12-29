@@ -13,9 +13,10 @@
  * - POST /api/v4/recover                (alias: POST /api/v4/audit)
  * - POST /api/v4/action-gate/verify     (alias: POST /api/v4/action/execute)
  * - POST /api/v4/verify                 ($0.00 forever RFC 6962 verifier)
+ * - POST /api/v4/tap/verify             (Visa TAP / RFC 9421 signature verification)
  * - GET  /verify/:id                    (strict CSP for v4_ sealed proofs; falls through for v3 IDs)
  * - GET  /api/v4/mcp/tools
- * - POST /api/v4/mcp                    (6 priced hireable MCP tools)
+ * - POST /api/v4/mcp                    (priced MCP tools including TAP verification)
  */
 
 import { Hono, type Context } from 'hono';
@@ -57,6 +58,7 @@ import {
   type SettlementEnv,
   type SettlementRailId,
 } from './settlement/collectionRail';
+import { verifyTapSignature, type TapVerificationInput } from './tap';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -91,6 +93,23 @@ export const V4_PRICED_MCP_TOOLS = [
     price_usd: 0.0,
     pricing_note: 'Free forever offline deterministic verifier.',
     description: 'Verifies an RFC 6962 domain-separated Merkle inclusion proof; fails closed on 1-byte tamper.',
+  },
+  {
+    name: 'verify_tap_signature',
+    price_usd: 0.0,
+    pricing_note: 'Free Visa Trusted Agent Protocol / Cloudflare Web Bot Auth verification.',
+    description: 'Verifies RFC 9421 Ed25519 HTTP Message Signatures tagged for Visa TAP or Web Bot Auth.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        method: { type: 'string' },
+        url: { type: 'string' },
+        headers: { type: 'object', additionalProperties: { type: 'string' } },
+        jwks: { type: 'object' },
+      },
+      required: ['method', 'url', 'headers'],
+      additionalProperties: false,
+    },
   },
   {
     name: 'get_usage',
@@ -263,6 +282,11 @@ const AI_CATALOG = {
     },
   ],
 } as const;
+const TAP_VERIFICATION_METADATA = {
+  protocol: 'RFC 9421',
+  tags: ['agent-browser-auth', 'agent-payer-auth', 'web-bot-auth'],
+  endpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/tap/verify`,
+} as const;
 const LLMS_INDEX = [
   '# Sentinel Gateway',
   '',
@@ -272,6 +296,7 @@ const LLMS_INDEX = [
   '- Metrics: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
   '- Policy packs: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/policy-packs',
   '- Proof verification: https://sentinel-gateway.acrn-vault.workers.dev/verify/:id',
+  '- Visa TAP / Web Bot Auth verification: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/tap/verify (RFC 9421)',
   '',
   'Payment: x402 v2; 25 free requests per IP per day, then 0.01 USDC (10000 atomic units) on Base (eip155:8453).',
 ].join('\n');
@@ -630,6 +655,47 @@ async function handleActionGateVerify(c: Context<{ Bindings: V4Env }>) {
   return c.json({ ok: result.allowed, ...result }, result.httpStatus);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function createTapVerificationInput(
+  value: unknown,
+  fallbackMethod: string,
+  fallbackUrl: string,
+  requestHeaders: Headers
+): TapVerificationInput | null {
+  const payload = isRecord(value) ? value : {};
+  const headers = new Headers(requestHeaders);
+  if (payload.headers !== undefined) {
+    if (!isRecord(payload.headers)) return null;
+    try {
+      for (const [name, headerValue] of Object.entries(payload.headers)) {
+        if (typeof headerValue !== 'string') return null;
+        headers.set(name, headerValue);
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  for (const name of ['Signature-Input', 'Signature']) {
+    const actualHeader = requestHeaders.get(name);
+    if (actualHeader !== null) headers.set(name, actualHeader);
+    const directValue = payload[name === 'Signature' ? 'signature' : 'signatureInput'];
+    if (actualHeader === null && !headers.has(name) && typeof directValue === 'string') {
+      headers.set(name, directValue);
+    }
+  }
+
+  return {
+    method: typeof payload.method === 'string' ? payload.method : fallbackMethod,
+    url: typeof payload.url === 'string' ? payload.url : fallbackUrl,
+    headers,
+    jwks: payload.jwks,
+  };
+}
+
 export function createV4Router() {
   const router = new Hono<{ Bindings: V4Env }>();
 
@@ -716,6 +782,7 @@ export function createV4Router() {
         asset: 'USDC',
         metricsUrl: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/metrics',
       },
+      tapVerification: TAP_VERIFICATION_METADATA,
       mcp_tools: V4_PRICED_MCP_TOOLS,
       policy_packs: packs.map((p) => ({
         pack_id: p.pack_id,
@@ -1027,6 +1094,35 @@ export function createV4Router() {
   router.post('/api/v4/action-gate/verify', handleActionGateVerify);
   router.post('/api/v4/action/execute', handleActionGateVerify);
 
+  router.post('/api/v4/tap/verify', async (c) => {
+    const requestHeaders = c.req.raw.headers;
+    const rawBody = await c.req.raw.clone().text();
+    let payload: unknown = {};
+    if (rawBody.trim()) {
+      try {
+        payload = JSON.parse(rawBody) as unknown;
+      } catch {
+        if (!requestHeaders.has('Signature-Input') || !requestHeaders.has('Signature')) {
+          return c.json({ verified: false, error: 'TAP_PAYLOAD_INVALID' }, 401);
+        }
+      }
+    }
+    const input = createTapVerificationInput(
+      payload,
+      c.req.method,
+      c.req.url,
+      requestHeaders
+    );
+    if (!input) {
+      return c.json({ verified: false, error: 'TAP_PAYLOAD_INVALID' }, 401);
+    }
+    const result = await verifyTapSignature(input);
+    if (!result.verified) {
+      return c.json({ verified: false, error: result.error }, result.status);
+    }
+    return c.json(result);
+  });
+
   // Free forever offline deterministic RFC 6962 verifier
   router.post('/api/v4/verify', async (c) => {
     let body: { leafPayload?: unknown; proof?: InclusionProof };
@@ -1085,7 +1181,7 @@ export function createV4Router() {
     });
   });
 
-  // 6 priced hireable MCP tools JSON-RPC handler
+  // Priced hireable MCP tools JSON-RPC handler
   router.post('/api/v4/mcp', async (c) => {
     const authorization = c.req.header('Authorization');
     const hasValidApiKey = hasValidV4ApiKey(authorization, c.env?.SENTINEL_API_KEYS);
@@ -1131,6 +1227,45 @@ export function createV4Router() {
 
     const toolName = rpc.params?.name ?? '';
     const args = rpc.params?.arguments ?? {};
+
+    if (toolName === 'verify_tap_signature') {
+      const tapInput = createTapVerificationInput(
+        args,
+        c.req.method,
+        c.req.url,
+        c.req.raw.headers
+      );
+      if (!tapInput) {
+        return c.json(
+          {
+            jsonrpc: '2.0',
+            id,
+            error: { code: 401, message: 'TAP_PAYLOAD_INVALID' },
+          },
+          401
+        );
+      }
+      const verification = await verifyTapSignature(tapInput);
+      if (!verification.verified) {
+        return c.json(
+          {
+            jsonrpc: '2.0',
+            id,
+            error: {
+              code: verification.status,
+              message: verification.error,
+              data: { reason: verification.error },
+            },
+          },
+          verification.status
+        );
+      }
+      return c.json({
+        jsonrpc: '2.0',
+        id,
+        result: { tool: toolName, price_usd: 0, ...verification },
+      });
+    }
 
     if (toolName === 'list_policy_packs') {
       const packs = await listV4PolicyPacks();
