@@ -64,6 +64,9 @@ const DisputePacketDrawer = lazy(() =>
   import('../components/DisputePacketDrawer').then((m) => ({ default: m.DisputePacketDrawer }))
 );
 import { V4CashRecoveryPanel } from '../components/V4CashRecoveryPanel';
+const ZkBlindPanel = React.lazy(() =>
+  import('../components/ZkBlindPanel').then((m) => ({ default: m.ZkBlindPanel }))
+);
 
 type ViewTab = 'overview' | 'document' | 'rules' | 'proof';
 type DocSubMode = 'formatted' | 'edit' | 'json';
@@ -606,6 +609,9 @@ export function AgentMissionControl({
   return (
     <div className="max-w-[1040px] w-full mx-auto px-5 md:px-8 py-6 space-y-6">
       <V4CashRecoveryPanel locale={locale} />
+      <React.Suspense fallback={null}>
+        <ZkBlindPanel locale={locale} />
+      </React.Suspense>
       {/* 1. Top Action Bar (40px, flex-wrap safe) */}
       <div className="min-h-[40px] flex flex-wrap items-center justify-between gap-2.5">
         <div className="relative" ref={switcherRef}>
