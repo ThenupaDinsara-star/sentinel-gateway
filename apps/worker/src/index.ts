@@ -533,6 +533,7 @@ app.use(
       'Payment-Signature',
       'Signature-Input',
       'Signature',
+      'Signature-Agent',
     ],
     exposeHeaders: [
       'Mcp-Protocol-Version',
@@ -541,10 +542,12 @@ app.use(
       'X-Sentinel-Injection-Blocked',
       'X-Sentinel-Spec',
       'X-Request-Id',
+      'X-Sentinel-Request-Id',
       'Server-Timing',
       'WWW-Authenticate',
       'PAYMENT-REQUIRED',
       'Payment-Receipt',
+      'Retry-After',
     ],
   })
 );
@@ -555,6 +558,8 @@ app.use('*', async (c, next) => {
   await next();
   timing.mark('total', performance.now() - t0);
   c.header('X-Request-Id', reqId);
+  c.header('X-Sentinel-Request-Id', reqId);
+  c.header('Referrer-Policy', 'no-referrer');
   const existingTiming = c.res.headers.get('Server-Timing');
   c.header(
     'Server-Timing',

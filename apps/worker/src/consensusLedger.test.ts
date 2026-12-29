@@ -179,16 +179,19 @@ describe('Global SQLite Consensus Ledger, SCITT Log, ML-KEM-768, UCP & WebMCP', 
       error: 'KEM_DECAPSULATION_FAILED',
     });
 
-    // Unknown keyId -> fail closed 403 KEM_KEY_EXPIRED
+    // Unknown keyId -> structured 409 KEM_KEY_ROTATED with new keyId + publicKeyJwk
     const badKeyRes = await app.request('/api/v4/pqc/sealed-verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ keyId: 'kem-expired-000', ...sealed }),
     });
-    expect(badKeyRes.status).toBe(403);
+    expect(badKeyRes.status).toBe(409);
     expect(await badKeyRes.json()).toMatchObject({
       decryptedAndVerified: false,
-      error: 'KEM_KEY_EXPIRED',
+      error: 'KEM_KEY_ROTATED',
+      keyId: kemKey.keyId,
+      algorithm: 'ML-KEM-768',
+      publicKeyJwk: kemKey.publicKeyJwk,
     });
   });
 
@@ -370,5 +373,94 @@ describe('Global SQLite Consensus Ledger, SCITT Log, ML-KEM-768, UCP & WebMCP', 
     });
     expect(acr.pqcReceipt.algorithm).toBe('ML-DSA-65');
     expect((await app.request('/api/v4/ledger/acr/999')).status).toBe(404);
+  });
+
+  it('enforces 403 on tampered proof even with spent nullifier, 413 body cap, 400 SVG XSS, CORS expose, and 503 fail-closed', async () => {
+    const { proveZkCapClient } = await import('../../web/src/lib/zkClientProver');
+    const clientProof = await proveZkCapClient({
+      secretMaxCap: 50000,
+      orderAmount: 12500,
+      unitScale: 100,
+      spendNonce: 'client-parity-1',
+    });
+
+    // Client-side prover proof clears cleanly against server verify-cap
+    const clearRes = await app.request('/api/v4/zk/verify-cap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(clientProof),
+    });
+    expect(clearRes.status).toBe(200);
+
+    // Invalid proof with already-spent nullifier must return 403 (not 409)
+    const tamperedSpent = { ...clientProof, orderAmount: clientProof.orderAmount + 100 };
+    const tamperSpentRes = await app.request('/api/v4/zk/verify-cap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(tamperedSpent),
+    });
+    expect(tamperSpentRes.status).toBe(403);
+    expect(await tamperSpentRes.json()).toEqual({ verified: false, error: 'ZK_PROOF_INVALID' });
+
+    // > 64 KiB body returns 413
+    const bigRes = await app.request('/api/v4/zk/verify-cap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pad: 'a'.repeat(70000) }),
+    });
+    expect(bigRes.status).toBe(413);
+
+    // SVG XSS path returns 400; valid SVG carries nosniff + CSP
+    expect((await app.request('/api/v4/zk/badge/<script>.svg')).status).toBe(400);
+    const badgeOk = await app.request(`/api/v4/zk/badge/${clientProof.nullifier}.svg`);
+    expect(badgeOk.status).toBe(200);
+    expect(badgeOk.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(badgeOk.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+
+    // CORS expose-headers
+    const preflight = await app.request('/api/v4/mcp', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'POST' },
+    });
+    const expose = (preflight.headers.get('Access-Control-Expose-Headers') || '').toLowerCase();
+    for (const h of ['payment-required', 'www-authenticate', 'payment-receipt', 'mcp-protocol-version', 'x-sentinel-request-id', 'retry-after']) {
+      expect(expose).toContain(h);
+    }
+
+    // GET /api/v4/health
+    const healthRes = await app.request('/api/v4/health');
+    expect(healthRes.status).toBe(200);
+    const health = await healthRes.json();
+    expect(health).toMatchObject({
+      status: 'ok',
+      version: '4.0.1',
+      freezeTag: 'v4.2.0-freeze',
+      ledgerBound: false,
+      consistency: 'test-memory',
+      treasuryConfigured: false,
+      mppVerifierConfigured: false,
+    });
+
+    // POST /api/v4/ledger/seal-verdict -> ACR projection
+    const sealRes = await app.request('/api/v4/ledger/seal-verdict', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventType: 'SCENARIO_VERDICT_SEAL', metadata: { caseId: 'CASE-1' } }),
+    });
+    expect(sealRes.status).toBe(200);
+    const sealed = await sealRes.json();
+    expect(sealed.leafIndex).toBeGreaterThanOrEqual(2);
+    expect((await app.request(sealed.acrUrl)).status).toBe(200);
+
+    // 503 LEDGER_UNAVAILABLE when VITEST is unset and SENTINEL_LEDGER is missing
+    const prevVitest = process.env.VITEST;
+    delete process.env.VITEST;
+    try {
+      const unavail = await app.request('/api/v4/ledger/head');
+      expect(unavail.status).toBe(503);
+      expect(await unavail.json()).toEqual({ error: 'LEDGER_UNAVAILABLE' });
+    } finally {
+      process.env.VITEST = prevVitest;
+    }
   });
 });

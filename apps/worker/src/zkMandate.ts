@@ -361,7 +361,7 @@ export async function verifyZkCap(
     !Number.isSafeInteger(unitScale) ||
     unitScale < 1 ||
     !spendNonce ||
-    spendNonce.length > 256 ||
+    spendNonce.length > 128 ||
     !/^[0-9a-f]{64}$/.test(nullifier) ||
     !proof ||
     typeof proof !== 'object' ||
@@ -380,11 +380,6 @@ export async function verifyZkCap(
   const expectedNullifier = await computeZkNullifier(commitment, spendNonce);
   if (!constantTimeEqualHex(expectedNullifier, nullifier)) {
     return { ok: false, status: 403, error: 'ZK_PROOF_INVALID' };
-  }
-
-  const ledger = getConsensusLedgerStub(options.ledgerEnv);
-  if (!ledger && spentNullifiers.has(nullifier)) {
-    return { ok: false, status: 409, error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' };
   }
 
   const H = await getH();
@@ -485,6 +480,7 @@ export async function verifyZkCap(
     verificationFormula: VERIFICATION_FORMULA,
   };
 
+  const ledger = getConsensusLedgerStub(options.ledgerEnv);
   if (ledger) {
     const burn = await ledger.burnNullifierAndAppend({
       nullifier,
@@ -545,31 +541,47 @@ export async function getZkPassport(
   return zkPassportStore.get(normalized) ?? null;
 }
 
+function escapeXml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export async function renderZkBadgeSvg(
   nullifier: string,
   ledgerEnv?: { SENTINEL_LEDGER?: ConsensusLedgerBinding }
-): Promise<string> {
+): Promise<{ ok: true; svg: string } | { ok: false; status: 400; error: 'INVALID_BADGE_NULLIFIER' }> {
   const normalized = nullifier.replace(/\.svg$/i, '').toLowerCase();
+  if (!/^[0-9a-f]{16,128}$/.test(normalized)) {
+    return { ok: false, status: 400, error: 'INVALID_BADGE_NULLIFIER' };
+  }
   const passport = await getZkPassport(normalized, ledgerEnv);
-  const shortPrefix = /^[0-9a-f]{8,}$/.test(normalized)
-    ? `${normalized.slice(0, 12)}…`
-    : 'UNKNOWN';
+  const shortPrefix = escapeXml(`${normalized.slice(0, 12)}…`);
 
   if (!passport) {
-    return [
-      '<svg xmlns="http://www.w3.org/2000/svg" width="520" height="40" viewBox="0 0 520 40" role="img" aria-label="Sentinel Gateway ZK Unverified">',
-      '<rect width="520" height="40" rx="6" fill="#0f172a" stroke="#ef4444" stroke-width="1.5"/>',
-      '<circle cx="20" cy="20" r="5" fill="#ef4444"/>',
-      `<text x="34" y="24" fill="#f87171" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">SENTINEL GATEWAY · UNVERIFIED · ${shortPrefix}</text>`,
-      '</svg>',
-    ].join('');
+    return {
+      ok: true,
+      svg: [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="520" height="40" viewBox="0 0 520 40" role="img" aria-label="Sentinel Gateway ZK Unverified">',
+        '<rect width="520" height="40" rx="6" fill="#0f172a" stroke="#ef4444" stroke-width="1.5"/>',
+        '<circle cx="20" cy="20" r="5" fill="#ef4444"/>',
+        `<text x="34" y="24" fill="#f87171" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">SENTINEL GATEWAY · UNVERIFIED · ${shortPrefix}</text>`,
+        '</svg>',
+      ].join(''),
+    };
   }
 
-  return [
-    '<svg xmlns="http://www.w3.org/2000/svg" width="660" height="40" viewBox="0 0 660 40" role="img" aria-label="Sentinel Gateway ZK-Blind Cleared">',
-    '<rect width="660" height="40" rx="6" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>',
-    '<circle cx="20" cy="20" r="5" fill="#10b981"/>',
-    `<text x="34" y="24" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">SENTINEL GATEWAY · ZK-BLIND CLEARED · ML-DSA-65 · 0 BITS LEAKED · ${shortPrefix}</text>`,
-    '</svg>',
-  ].join('');
+  return {
+    ok: true,
+    svg: [
+      '<svg xmlns="http://www.w3.org/2000/svg" width="660" height="40" viewBox="0 0 660 40" role="img" aria-label="Sentinel Gateway ZK-Blind Cleared">',
+      '<rect width="660" height="40" rx="6" fill="#0f172a" stroke="#10b981" stroke-width="1.5"/>',
+      '<circle cx="20" cy="20" r="5" fill="#10b981"/>',
+      `<text x="34" y="24" fill="#34d399" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="11" font-weight="700">SENTINEL GATEWAY · ZK-BLIND CLEARED · ML-DSA-65 · 0 BITS LEAKED · ${shortPrefix}</text>`,
+      '</svg>',
+    ].join(''),
+  };
 }

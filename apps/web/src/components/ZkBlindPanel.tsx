@@ -9,9 +9,11 @@ import {
   ShieldCheck,
   Sparkles,
   XCircle,
+  Zap,
 } from 'lucide-react';
 import { type Locale } from '../i18n/index';
 import { getApiBaseUrl, resolveApiUrl } from '../lib/api';
+import { proveZkCapClient, sha256HexClient } from '../lib/zkClientProver';
 import { useSentinelWebMcp } from '../hooks/useSentinelWebMcp';
 
 const PUBLIC_ORIGIN = 'https://sentinel-gateway.acrn-vault.workers.dev';
@@ -107,9 +109,27 @@ interface KemKeyInfo {
   mode: string;
 }
 
+interface HealthInfo {
+  status: string;
+  ledgerBound: boolean;
+  consistency: string;
+  pqcDsaMode: string;
+  pqcKemMode: string;
+  treasuryConfigured: boolean;
+  mppVerifierConfigured: boolean;
+}
+
+interface RaceAttempt {
+  lane: string;
+  status: number;
+  ms: number;
+  code: string;
+}
+
 export function ZkBlindPanel({ locale }: { locale: Locale }) {
   const isAr = locale === 'ar';
 
+  const [proverMode, setProverMode] = useState<'local' | 'sandbox'>('local');
   const [secretMaxCap, setSecretMaxCap] = useState(50000);
   const [orderAmount, setOrderAmount] = useState(12500);
   const [unitScale, setUnitScale] = useState(100);
@@ -122,25 +142,32 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
   const [verifyStatus, setVerifyStatus] = useState<number | null>(null);
   const [verifyResult, setVerifyResult] = useState<VerifyResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [raceResults, setRaceResults] = useState<RaceAttempt[] | null>(null);
 
   const [passportOpen, setPassportOpen] = useState(false);
   const [passportJson, setPassportJson] = useState<string | null>(null);
   const [passportErr, setPassportErr] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [health, setHealth] = useState<HealthInfo | null>(null);
   const [ledgerHead, setLedgerHead] = useState<LedgerHead | null>(null);
   const [kemKey, setKemKey] = useState<KemKeyInfo | null>(null);
   const [leafInput, setLeafInput] = useState('1');
   const [ledgerEntry, setLedgerEntry] = useState<LedgerEntry | null>(null);
   const [entryErr, setEntryErr] = useState<string | null>(null);
+  const [chainAuditMsg, setChainAuditMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [kemNote, setKemNote] = useState<string | null>(null);
 
   const refreshLedgerAndKem = useCallback(async (): Promise<LedgerHead | null> => {
     try {
-      const [headRes, kemRes] = await Promise.all([
+      const [healthRes, headRes, kemRes] = await Promise.all([
+        fetch(zkApiUrl('/api/v4/health')),
         fetch(zkApiUrl('/api/v4/ledger/head')),
         fetch(zkApiUrl('/api/v4/pqc/kem-key')),
       ]);
+      if (healthRes.ok) {
+        setHealth((await healthRes.json()) as HealthInfo);
+      }
       let latestHead: LedgerHead | null = null;
       if (headRes.ok) {
         latestHead = (await headRes.json()) as LedgerHead;
@@ -227,22 +254,76 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
     }
     setBusy(true);
     setErrorMsg(null);
+    setRaceResults(null);
     setPassportOpen(false);
     setPassportJson(null);
     setPassportErr(null);
     try {
       const t0 = performance.now();
-      const proveRes = await fetch(zkApiUrl('/api/v4/zk/prove-cap'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ secretMaxCap, orderAmount, unitScale, spendNonce }),
-      });
-      setProveMs(Math.round(performance.now() - t0));
-      const proved = (await proveRes.json()) as BlindPayload & { error?: string };
-      if (!proveRes.ok) {
-        setErrorMsg(proved.error || `HTTP ${proveRes.status}`);
-        return;
+      let blindOnly: BlindPayload;
+      if (proverMode === 'local') {
+        const proved = await proveZkCapClient({
+          secretMaxCap,
+          orderAmount,
+          unitScale,
+          spendNonce,
+        });
+        setProveMs(Math.round(performance.now() - t0));
+        blindOnly = {
+          commitment: proved.commitment,
+          orderAmount: proved.orderAmount,
+          unitScale: proved.unitScale,
+          spendNonce: proved.spendNonce,
+          nullifier: proved.nullifier,
+          proof: proved.proof,
+        };
+      } else {
+        const proveRes = await fetch(zkApiUrl('/api/v4/zk/prove-cap'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ secretMaxCap, orderAmount, unitScale, spendNonce }),
+        });
+        setProveMs(Math.round(performance.now() - t0));
+        const proved = (await proveRes.json()) as BlindPayload & { error?: string };
+        if (!proveRes.ok) {
+          setErrorMsg(proved.error || `HTTP ${proveRes.status}`);
+          return;
+        }
+        blindOnly = {
+          commitment: proved.commitment,
+          orderAmount: proved.orderAmount,
+          unitScale: proved.unitScale,
+          spendNonce: proved.spendNonce,
+          nullifier: proved.nullifier,
+          proof: proved.proof,
+        };
       }
+      setSavedBlind(blindOnly);
+      await submitBlindVerify(blindOnly);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'ZK request failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRace2x = async () => {
+    if (validationError) {
+      setErrorMsg(validationError);
+      return;
+    }
+    setBusy(true);
+    setErrorMsg(null);
+    setRaceResults(null);
+    try {
+      const raceNonce = makeNonce();
+      setSpendNonce(raceNonce);
+      const proved = await proveZkCapClient({
+        secretMaxCap,
+        orderAmount,
+        unitScale,
+        spendNonce: raceNonce,
+      });
       const blindOnly: BlindPayload = {
         commitment: proved.commitment,
         orderAmount: proved.orderAmount,
@@ -252,11 +333,79 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
         proof: proved.proof,
       };
       setSavedBlind(blindOnly);
-      await submitBlindVerify(blindOnly);
+      const fire = async (lane: string): Promise<RaceAttempt> => {
+        const t0 = performance.now();
+        const res = await fetch(zkApiUrl('/api/v4/zk/verify-cap'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(blindOnly),
+        });
+        const data = (await res.json()) as VerifyResponse;
+        return {
+          lane,
+          status: res.status,
+          ms: Math.round(performance.now() - t0),
+          code: data.verified ? 'CLEARED' : data.error || 'REJECTED',
+        };
+      };
+      const results = await Promise.all([fire('Req #1'), fire('Req #2')]);
+      setRaceResults(results);
+      void refreshLedgerAndKem();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'ZK request failed');
+      setErrorMsg(err instanceof Error ? err.message : 'Race test failed');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleAuditHashChain = async () => {
+    setChainAuditMsg(null);
+    try {
+      const head = await refreshLedgerAndKem();
+      const size = head?.treeSize ?? ledgerHead?.treeSize ?? 0;
+      if (size < 1) {
+        setChainAuditMsg({ ok: false, text: 'Ledger is empty (treeSize=0).' });
+        return;
+      }
+      const start = Math.max(1, size - 9);
+      const indices = Array.from({ length: size - start + 1 }, (_, k) => start + k);
+      const entries = await Promise.all(
+        indices.map(async (idx) => {
+          const r = await fetch(zkApiUrl(`/api/v4/ledger/entry/${idx}`));
+          return r.ok ? ((await r.json()) as LedgerEntry) : null;
+        })
+      );
+      for (let i = 0; i < entries.length; i++) {
+        const cur = entries[i];
+        if (!cur) {
+          setChainAuditMsg({ ok: false, text: `Missing leaf #${indices[i]}` });
+          return;
+        }
+        const expectedHash = await sha256HexClient(
+          `${cur.prevHash}|${cur.eventType}|${cur.digest}|${cur.leafIndex}`
+        );
+        if (expectedHash !== cur.entryHash) {
+          setChainAuditMsg({ ok: false, text: `Hash mismatch at leaf #${cur.leafIndex}` });
+          return;
+        }
+        if (i === 0 && cur.leafIndex === 1 && cur.prevHash !== '0'.repeat(64)) {
+          setChainAuditMsg({ ok: false, text: 'Invalid genesis prevHash at leaf #1' });
+          return;
+        }
+        if (i > 0 && cur.prevHash !== entries[i - 1]!.entryHash) {
+          setChainAuditMsg({ ok: false, text: `Broken prevHash link at leaf #${cur.leafIndex}` });
+          return;
+        }
+      }
+      setChainAuditMsg({
+        ok: true,
+        text: `CHAIN VERIFIED (${entries.length} consecutive leaves: #${start}..#${size})`,
+      });
+    } catch (err) {
+      setChainAuditMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Chain audit failed',
+      });
     }
   };
 
@@ -316,8 +465,15 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
 
   const testKemEnvelope = async () => {
     setKemNote(null);
-    const subtleCtor = typeof SubtleCrypto !== 'undefined' ? (SubtleCrypto as unknown as { supports?: (op: string, alg: string) => boolean }) : undefined;
-    if (!subtleCtor || typeof subtleCtor.supports !== 'function' || !subtleCtor.supports('encapsulateBits', 'ML-KEM-768')) {
+    const subtleCtor =
+      typeof SubtleCrypto !== 'undefined'
+        ? (SubtleCrypto as unknown as { supports?: (op: string, alg: string) => boolean })
+        : undefined;
+    if (
+      !subtleCtor ||
+      typeof subtleCtor.supports !== 'function' ||
+      !subtleCtor.supports('encapsulateBits', 'ML-KEM-768')
+    ) {
       setKemNote(
         isAr
           ? 'المتصفح لا يدعم WebCrypto ML-KEM-768 الخام؛ الخادم نشط بوضع native-webcrypto على /api/v4/pqc/kem-key و /api/v4/pqc/sealed-verify.'
@@ -336,12 +492,20 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
       );
       const { sharedKey, ciphertext } = await (
         crypto.subtle as unknown as {
-          encapsulateBits: (alg: string, key: CryptoKey) => Promise<{ sharedKey: ArrayBuffer; ciphertext: ArrayBuffer }>;
+          encapsulateBits: (
+            alg: string,
+            key: CryptoKey
+          ) => Promise<{ sharedKey: ArrayBuffer; ciphertext: ArrayBuffer }>;
         }
       ).encapsulateBits('ML-KEM-768', pubKey);
       const hkdf = await crypto.subtle.importKey('raw', sharedKey, 'HKDF', false, ['deriveKey']);
       const aesKey = await crypto.subtle.deriveKey(
-        { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode(HKDF_INFO) },
+        {
+          name: 'HKDF',
+          hash: 'SHA-256',
+          salt: new Uint8Array(32),
+          info: new TextEncoder().encode(HKDF_INFO),
+        },
         hkdf,
         { name: 'AES-GCM', length: 256 },
         false,
@@ -364,7 +528,11 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
           encryptedPayloadB64: toBase64(new Uint8Array(encrypted)),
         }),
       });
-      const data = (await res.json()) as { decryptedAndVerified?: boolean; kemAlgorithm?: string; error?: string };
+      const data = (await res.json()) as {
+        decryptedAndVerified?: boolean;
+        kemAlgorithm?: string;
+        error?: string;
+      };
       setKemNote(
         res.ok
           ? `HTTP ${res.status}: decryptedAndVerified=${String(data.decryptedAndVerified)} (${data.kemAlgorithm})`
@@ -406,6 +574,7 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
 
   return (
     <section
+      id="zk-blind-console"
       aria-label={isAr ? 'وحدة الإثبات الصفري والدفتر الكمومي' : 'ZK-Blind & Quantum Ledger Console'}
       className="rounded-xl border border-border-strong bg-surface p-4 md:p-5 space-y-4 overflow-hidden"
     >
@@ -418,9 +587,21 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
               : 'ZK-Blind Cap Clearing + Post-Quantum SQLite Ledger'}
           </h2>
         </div>
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px]" dir="ltr">
           <span className="px-2 py-0.5 rounded-full bg-pass/10 text-pass border border-pass/30 font-medium">
-            Ristretto255 · CDS94 · ML-DSA-65
+            {health?.ledgerBound ? 'SQLite DO Bound' : 'Test Memory'}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-pass/10 text-pass border border-pass/30 font-medium">
+            ML-DSA-65 {health?.pqcDsaMode ?? 'native'}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-pass/10 text-pass border border-pass/30 font-medium">
+            ML-KEM-768 {health?.pqcKemMode ?? 'native'}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-elevated text-fg-dim border border-border font-medium">
+            Base USDC: {health?.treasuryConfigured ? 'Live' : 'Sandbox'}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-elevated text-fg-dim border border-border font-medium">
+            MPP Verifier: {health?.mppVerifierConfigured ? 'Active' : 'Fail-Closed'}
           </span>
           <span
             className={`px-2 py-0.5 rounded-full border font-medium ${
@@ -434,6 +615,35 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
         </div>
       </div>
 
+      {/* Prover Mode Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-elevated px-3 py-2 text-xs">
+        <span className="text-fg-muted font-medium">
+          {isAr ? 'وضع المُثبِت:' : 'Prover Mode:'}
+        </span>
+        <div className="inline-flex rounded-md border border-border bg-surface p-0.5 gap-1">
+          <button
+            type="button"
+            onClick={() => setProverMode('local')}
+            className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+              proverMode === 'local' ? 'bg-pass/15 text-pass' : 'text-fg-muted hover:text-fg'
+            }`}
+          >
+            {isAr
+              ? 'المتصفح المحلي (ZK حقيقي — الحد لا يغادر المتصفح)'
+              : 'Local Browser (True ZK — Cap Never Sent)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setProverMode('sandbox')}
+            className={`px-2.5 py-1 rounded text-[11px] font-medium ${
+              proverMode === 'sandbox' ? 'bg-hold/15 text-hold' : 'text-fg-muted hover:text-fg'
+            }`}
+          >
+            {isAr ? 'مساعد الخادم (/prove-cap)' : 'Server Sandbox Helper (/prove-cap)'}
+          </button>
+        </div>
+      </div>
+
       {/* Inputs + Wire Boundary */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="space-y-3">
@@ -442,7 +652,7 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
               <span className="flex items-center justify-between gap-1 text-fg-muted">
                 <span>{isAr ? 'الحد الأقصى السري' : 'Secret Max Cap'}</span>
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-hold/15 text-hold">
-                  {isAr ? 'لن يُرسل للمتحقق' : 'never sent to verifier'}
+                  {isAr ? 'مخفي عن المتحقق' : 'hidden from verifier'}
                 </span>
               </span>
               <input
@@ -505,9 +715,13 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
           </div>
 
           <p className="text-[11px] text-fg-dim">
-            {isAr
-              ? 'ملاحظة: يعمل /api/v4/zk/prove-cap كمساعد sandbox لتوليد الالتزام؛ يتحقق /api/v4/zk/verify-cap من الحقول العمياء فقط.'
-              : 'Note: /api/v4/zk/prove-cap runs as a sandbox helper; /api/v4/zk/verify-cap receives ONLY the blind fields (secretMaxCap is absent).'}
+            {proverMode === 'local'
+              ? isAr
+                ? 'المتصفح المحلي: يتم حساب Ristretto255 + CDS94 محلياً؛ 0 بايت من secretMaxCap يُرسل للشبكة.'
+                : 'Local Browser: Ristretto255 + CDS94 proofs are computed locally; 0 bytes of secretMaxCap leave your tab.'
+              : isAr
+                ? 'ملاحظة: يعمل /api/v4/zk/prove-cap كمساعد sandbox؛ يتحقق /api/v4/zk/verify-cap من الحقول العمياء فقط.'
+                : 'Sandbox Helper: /api/v4/zk/prove-cap generates the proof; /api/v4/zk/verify-cap receives ONLY the blind fields.'}
           </p>
 
           <div className="flex flex-wrap gap-2">
@@ -519,6 +733,15 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               {isAr ? 'إثبات وتسوية عمياء' : 'Prove & Blind-Clear'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleRace2x()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-hold/15 hover:bg-hold/25 border border-hold/40 px-3 py-1.5 text-xs font-medium text-hold disabled:opacity-50"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              {isAr ? 'سباق متزامن 2x' : 'Race 2x Simultaneous'}
             </button>
             <button
               type="button"
@@ -539,6 +762,23 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
               {isAr ? 'تلاعب بالمبلغ +1 (403)' : 'Tamper Amount +1 (403 Test)'}
             </button>
           </div>
+
+          {raceResults && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] font-mono" dir="ltr">
+              {raceResults.map((r) => (
+                <div
+                  key={r.lane}
+                  className={`rounded border px-2.5 py-1.5 ${
+                    r.status === 200
+                      ? 'border-pass/40 bg-pass/10 text-pass'
+                      : 'border-block/40 bg-block/10 text-block'
+                  }`}
+                >
+                  {r.lane}: HTTP {r.status} · {r.code} ({r.ms}ms)
+                </div>
+              ))}
+            </div>
+          )}
 
           {(validationError || errorMsg) && (
             <div className="rounded-lg border border-block/40 bg-block/10 px-3 py-2 text-xs text-block flex items-center gap-2">
@@ -696,6 +936,14 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
             </button>
             <button
               type="button"
+              onClick={() => void handleAuditHashChain()}
+              className="inline-flex items-center gap-1 rounded border border-pass/30 bg-pass/10 px-2.5 py-1 text-[11px] font-medium text-pass hover:bg-pass/20"
+            >
+              <ShieldCheck className="w-3 h-3" />
+              {isAr ? 'تدقيق سلسلة التجزئة' : 'Audit Hash Chain'}
+            </button>
+            <button
+              type="button"
               onClick={() => void testKemEnvelope()}
               className="inline-flex items-center gap-1 rounded border border-pass/30 bg-pass/10 px-2.5 py-1 text-[11px] font-medium text-pass hover:bg-pass/20"
             >
@@ -726,6 +974,19 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
             </div>
           </div>
         </div>
+
+        {chainAuditMsg && (
+          <div
+            dir="ltr"
+            className={`rounded border px-2.5 py-1.5 text-[11px] font-mono ${
+              chainAuditMsg.ok
+                ? 'border-pass/40 bg-pass/10 text-pass'
+                : 'border-block/40 bg-block/10 text-block'
+            }`}
+          >
+            {chainAuditMsg.text}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <label className="inline-flex items-center gap-1.5 text-fg-muted">
@@ -764,7 +1025,7 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
                 rel="noopener noreferrer"
                 className="text-pass hover:underline"
               >
-                SCITT-ACR Projection (/api/v4/ledger/acr/{ledgerEntry.leafIndex})
+                SCITT-ACR JSON (/api/v4/ledger/acr/{ledgerEntry.leafIndex})
               </a>
             </div>
           </div>

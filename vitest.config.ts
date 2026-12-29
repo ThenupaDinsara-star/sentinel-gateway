@@ -8,6 +8,7 @@ export default defineConfig({
         __dirname,
         'apps/worker/src/__tests__/cloudflareWorkersShim.ts'
       ),
+      '@noble/curves': path.resolve(__dirname, 'apps/worker/node_modules/@noble/curves'),
     },
   },
 });

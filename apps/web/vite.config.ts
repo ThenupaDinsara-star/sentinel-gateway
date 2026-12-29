@@ -1,8 +1,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import path from 'node:path';
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      '@noble/curves': path.resolve(__dirname, '../worker/node_modules/@noble/curves'),
+    },
+  },
   build: {
     target: 'es2020',
     outDir: 'dist',

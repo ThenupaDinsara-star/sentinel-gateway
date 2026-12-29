@@ -68,11 +68,13 @@ import {
   verifyZkCap,
 } from './zkMandate';
 import {
+  appendMemoryTransparencyLeaf,
   decapsulateMemorySealedPayload,
   getConsensusLedgerStub,
   getMemoryInclusionEntry,
   getMemoryKemPublicKey,
   getMemoryTransparencyHead,
+  LedgerUnavailableError,
   type ConsensusLedgerBinding,
 } from './consensusLedger';
 
@@ -218,6 +220,11 @@ function bytesToHex(bytes: Uint8Array): string {
   return hex;
 }
 
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return bytesToHex(new Uint8Array(digest));
+}
+
 async function computeHmacSha256Hex(secret: string, body: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -250,8 +257,65 @@ type V4Env = LedgerPersistEnv &
     PQC_ATTESTATION_HMAC_SECRET?: string;
     MPP_VERIFIER_URL?: string;
     MPP_HMAC_SECRET?: string;
+    MPP_CHALLENGE_SECRET?: string;
     SENTINEL_LEDGER?: ConsensusLedgerBinding;
   };
+
+const MAX_JSON_BODY_BYTES = 65536;
+const rateBuckets = new Map<string, { windowStart: number; count: number }>();
+
+async function readBoundedJson(
+  c: Context<{ Bindings: V4Env }>,
+  maxBytes = MAX_JSON_BODY_BYTES
+): Promise<{ ok: true; data: unknown } | { ok: false; status: 400 | 413; error: string }> {
+  const lenHeader = Number(c.req.header('Content-Length') || '0');
+  if (Number.isFinite(lenHeader) && lenHeader > maxBytes) {
+    return { ok: false, status: 413, error: 'PAYLOAD_TOO_LARGE' };
+  }
+  const text = await c.req.text();
+  if (new TextEncoder().encode(text).byteLength > maxBytes) {
+    return { ok: false, status: 413, error: 'PAYLOAD_TOO_LARGE' };
+  }
+  try {
+    return { ok: true, data: JSON.parse(text) as unknown };
+  } catch {
+    return { ok: false, status: 400, error: 'INVALID_JSON' };
+  }
+}
+
+function checkEdgeRateLimit(
+  c: Context<{ Bindings: V4Env }>,
+  bucket: string,
+  limit: number
+): Response | null {
+  const ip = c.req.header('CF-Connecting-IP')?.trim();
+  if (!ip) return null;
+  const now = Date.now();
+  const windowMs = 60_000;
+  if (rateBuckets.size > 500) {
+    for (const [k, v] of rateBuckets) {
+      if (now - v.windowStart >= windowMs) rateBuckets.delete(k);
+    }
+  }
+  const key = `${bucket}:${ip}`;
+  const existing = rateBuckets.get(key);
+  if (!existing || now - existing.windowStart >= windowMs) {
+    rateBuckets.set(key, { windowStart: now, count: 1 });
+    return null;
+  }
+  if (existing.count >= limit) {
+    const retryAfter = Math.max(1, Math.ceil((windowMs - (now - existing.windowStart)) / 1000));
+    return new Response(JSON.stringify({ error: 'RATE_LIMITED', retryAfterSeconds: retryAfter }), {
+      status: 429,
+      headers: {
+        'Content-Type': 'application/json',
+        'Retry-After': String(retryAfter),
+      },
+    });
+  }
+  existing.count += 1;
+  return null;
+}
 
 let v4StartedAt: number | undefined;
 const DAILY_MCP_FREE_LIMIT = 25;
@@ -448,6 +512,7 @@ export function resetV4RuntimeStateForTests(): void {
   totalInjectionsBlocked = 0;
   totalProofsVerified = 0;
   resetZkMandateStateForTests();
+  rateBuckets.clear();
 }
 
 function getV4UptimeSeconds(): number {
@@ -695,7 +760,10 @@ async function buildX402PaymentRequired(
   c: Context<{ Bindings: V4Env }>,
   options: { problemType?: string; rpcId?: unknown } = {}
 ) {
-  const payTo = c.env?.TREASURY_WALLET || X402_DEFAULT_PAY_TO;
+  const configuredWallet = c.env?.TREASURY_WALLET?.trim();
+  const treasuryConfigured = Boolean(configuredWallet);
+  const payTo = configuredWallet || X402_DEFAULT_PAY_TO;
+  const safeRecipient = treasuryConfigured ? payTo : 'unconfigured';
   const paymentRequirements = buildX402PaymentRequirements(payTo);
   const realm = MPP_PAYMENT_METADATA.realm;
   const method = MPP_PAYMENT_METADATA.method;
@@ -703,10 +771,12 @@ async function buildX402PaymentRequired(
   const requestB64 = encodeBase64UrlJson({
     amount: X402_AMOUNT,
     currency: 'USDC',
-    recipient: payTo,
+    recipient: safeRecipient,
+    settlementConfigured: treasuryConfigured,
   });
   const expiresAt = Math.floor(Date.now() / 1000) + 300;
   const hmacSecret =
+    c.env?.MPP_CHALLENGE_SECRET?.trim() ||
     c.env?.MPP_HMAC_SECRET?.trim() ||
     c.env?.PQC_ATTESTATION_HMAC_SECRET?.trim() ||
     'sentinel-mpp-challenge-secret';
@@ -718,6 +788,7 @@ async function buildX402PaymentRequired(
   const x402Header = encodeBase64Json({
     x402Version: 2,
     error: 'Payment required',
+    settlementConfigured: treasuryConfigured,
     extensions: { bazaar: X402_BAZAAR_EXTENSION },
     resource: {
       url: c.req.url,
@@ -737,11 +808,13 @@ async function buildX402PaymentRequired(
     type: problemType,
     title,
     status: 402,
+    settlementConfigured: treasuryConfigured,
+    recipient: safeRecipient,
     protocol: 'x402',
     asset: 'USDC',
     network: 'base',
     amount: '0.01',
-    payTo,
+    payTo: safeRecipient,
     upgradeUrl: c.env?.STRIPE_PAYMENT_LINK || X402_DEFAULT_UPGRADE_URL,
   };
 
@@ -1360,17 +1433,62 @@ export function createV4Router() {
   router.post('/api/v4/action-gate/verify', handleActionGateVerify);
   router.post('/api/v4/action/execute', handleActionGateVerify);
 
+  router.get('/api/v4/health', async (c) => {
+    let kemMode = 'unavailable';
+    try {
+      const ledger = getConsensusLedgerStub(c.env);
+      const kem = ledger ? await ledger.getKemPublicKey() : await getMemoryKemPublicKey();
+      kemMode = kem.mode;
+    } catch {
+      kemMode = 'unavailable';
+    }
+    return c.json({
+      status: 'ok',
+      version: '4.0.1',
+      freezeTag: 'v4.2.0-freeze',
+      ledgerBound: Boolean(c.env?.SENTINEL_LEDGER),
+      consistency: c.env?.SENTINEL_LEDGER ? 'linearizable-sqlite-do' : 'test-memory',
+      pqcDsaMode: 'native-webcrypto',
+      pqcKemMode: kemMode,
+      treasuryConfigured: Boolean(c.env?.TREASURY_WALLET?.trim()),
+      mppVerifierConfigured: Boolean(c.env?.MPP_VERIFIER_URL?.trim()),
+      mcpProtocolVersions: MCP_PROTOCOL_VERSIONS,
+      zkProtocol: 'zk-pedersen-cds94-ristretto255',
+      endpoints: {
+        health: '/api/v4/health',
+        mcp: '/api/v4/mcp',
+        zkProveCap: '/api/v4/zk/prove-cap',
+        zkVerifyCap: '/api/v4/zk/verify-cap',
+        zkPassport: '/api/v4/zk/passport/:nullifier',
+        zkBadge: '/api/v4/zk/badge/:nullifier.svg',
+        ledgerHead: '/api/v4/ledger/head',
+        ledgerEntry: '/api/v4/ledger/entry/:leafIndex',
+        ledgerAcr: '/api/v4/ledger/acr/:leafIndex',
+        ledgerSealVerdict: '/api/v4/ledger/seal-verdict',
+        pqcKemKey: '/api/v4/pqc/kem-key',
+        pqcSealedVerify: '/api/v4/pqc/sealed-verify',
+        tapVerify: '/api/v4/tap/verify',
+        sdk: '/sdk/sentinel-guard.js',
+        ucp: '/.well-known/ucp',
+        agentCard: '/.well-known/agent.json',
+      },
+    });
+  });
+
   router.post('/api/v4/tap/verify', async (c) => {
+    const limited = checkEdgeRateLimit(c, 'tap', 120);
+    if (limited) return limited;
     const requestHeaders = c.req.raw.headers;
     const rawBody = await c.req.raw.clone().text();
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_JSON_BODY_BYTES) {
+      return c.json({ verified: false, error: 'PAYLOAD_TOO_LARGE' }, 413);
+    }
     let payload: unknown = {};
     if (rawBody.trim()) {
       try {
         payload = JSON.parse(rawBody) as unknown;
       } catch {
-        if (!requestHeaders.has('Signature-Input') || !requestHeaders.has('Signature')) {
-          return c.json({ verified: false, error: 'TAP_PAYLOAD_INVALID' }, 401);
-        }
+        return c.json({ verified: false, error: 'INVALID_JSON' }, 400);
       }
     }
     const input = createTapVerificationInput(
@@ -1382,23 +1500,30 @@ export function createV4Router() {
     if (!input) {
       return c.json({ verified: false, error: 'TAP_PAYLOAD_INVALID' }, 401);
     }
-    const result = await verifyTapSignature(input, c.env);
-    if (!result.verified) {
-      return c.json({ verified: false, error: result.error }, result.status);
+    try {
+      const result = await verifyTapSignature(input, c.env);
+      if (!result.verified) {
+        return c.json({ verified: false, error: result.error }, result.status);
+      }
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ verified: false, error: error.code }, 503);
+      }
+      throw error;
     }
-    return c.json(result);
   });
 
   router.post('/api/v4/pqc/attest', async (c) => {
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: 'PQC_INPUT_INVALID' }, 400);
+    const limited = checkEdgeRateLimit(c, 'pqc', 120);
+    if (limited) return limited;
+    const parsed = await readBoundedJson(c);
+    if (!parsed.ok) {
+      return c.json({ error: parsed.error }, parsed.status);
     }
     try {
       const attestation = await createPqcAttestation(
-        body,
+        parsed.data,
         c.env?.PQC_ATTESTATION_HMAC_SECRET
       );
       return c.json(attestation);
@@ -1412,12 +1537,13 @@ export function createV4Router() {
   });
 
   router.post('/api/v4/pqc/verify', async (c) => {
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ verified: false, error: 'PQC_ATTESTATION_INVALID' }, 403);
+    const limited = checkEdgeRateLimit(c, 'pqc', 120);
+    if (limited) return limited;
+    const parsed = await readBoundedJson(c);
+    if (!parsed.ok) {
+      return c.json({ verified: false, error: parsed.error }, parsed.status);
     }
+    const body = parsed.data;
     const attestation =
       body !== null && typeof body === 'object' && !Array.isArray(body) && 'attestation' in body
         ? (body as { attestation: unknown }).attestation
@@ -1433,18 +1559,26 @@ export function createV4Router() {
 
   // Native Post-Quantum Key Encapsulation (NIST FIPS 203 ML-KEM-768)
   router.get('/api/v4/pqc/kem-key', async (c) => {
-    const ledger = getConsensusLedgerStub(c.env);
-    const keyInfo = ledger ? await ledger.getKemPublicKey() : await getMemoryKemPublicKey();
-    return c.json(keyInfo);
+    try {
+      const ledger = getConsensusLedgerStub(c.env);
+      const keyInfo = ledger ? await ledger.getKemPublicKey() : await getMemoryKemPublicKey();
+      return c.json(keyInfo);
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ error: error.code }, 503);
+      }
+      throw error;
+    }
   });
 
   router.post('/api/v4/pqc/sealed-verify', async (c) => {
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ decryptedAndVerified: false, error: 'KEM_PAYLOAD_MALFORMED' }, 400);
+    const limited = checkEdgeRateLimit(c, 'sealed-verify', 30);
+    if (limited) return limited;
+    const parsed = await readBoundedJson(c);
+    if (!parsed.ok) {
+      return c.json({ decryptedAndVerified: false, error: parsed.error }, parsed.status);
     }
+    const body = parsed.data;
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       return c.json({ decryptedAndVerified: false, error: 'KEM_PAYLOAD_MALFORMED' }, 400);
     }
@@ -1457,67 +1591,94 @@ export function createV4Router() {
       return c.json({ decryptedAndVerified: false, error: 'KEM_PAYLOAD_MALFORMED' }, 400);
     }
 
-    const ledger = getConsensusLedgerStub(c.env);
-    const decaps = ledger
-      ? await ledger.decapsulateAndVerify({ keyId, kemCiphertextB64, ivB64, encryptedPayloadB64 })
-      : await decapsulateMemorySealedPayload({ keyId, kemCiphertextB64, ivB64, encryptedPayloadB64 });
+    try {
+      const ledger = getConsensusLedgerStub(c.env);
+      const decaps = ledger
+        ? await ledger.decapsulateAndVerify({ keyId, kemCiphertextB64, ivB64, encryptedPayloadB64 })
+        : await decapsulateMemorySealedPayload({ keyId, kemCiphertextB64, ivB64, encryptedPayloadB64 });
 
-    if (!decaps.ok) {
-      return c.json({ decryptedAndVerified: false, error: decaps.error }, decaps.status);
-    }
-
-    const payload = decaps.payload;
-    if (
-      payload !== null &&
-      typeof payload === 'object' &&
-      !Array.isArray(payload) &&
-      'commitment' in payload &&
-      'proof' in payload &&
-      'nullifier' in payload
-    ) {
-      const zkResult = await verifyZkCap(payload, {
-        pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
-        ledgerEnv: c.env,
-      });
-      if (!zkResult.ok) {
-        return c.json({ decryptedAndVerified: false, error: zkResult.error }, zkResult.status);
+      if (!decaps.ok) {
+        if (decaps.status === 409) {
+          return c.json(
+            {
+              decryptedAndVerified: false,
+              error: decaps.error,
+              keyId: decaps.keyId,
+              publicKeyJwk: decaps.publicKeyJwk,
+              algorithm: decaps.algorithm,
+              mode: decaps.mode,
+            },
+            409
+          );
+        }
+        return c.json({ decryptedAndVerified: false, error: decaps.error }, decaps.status);
       }
+
+      const payload = decaps.payload;
+      if (
+        payload !== null &&
+        typeof payload === 'object' &&
+        !Array.isArray(payload) &&
+        'commitment' in payload &&
+        'proof' in payload &&
+        'nullifier' in payload
+      ) {
+        const zkResult = await verifyZkCap(payload, {
+          pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
+          ledgerEnv: c.env,
+        });
+        if (!zkResult.ok) {
+          return c.json({ decryptedAndVerified: false, error: zkResult.error }, zkResult.status);
+        }
+        return c.json({
+          decryptedAndVerified: true,
+          kemAlgorithm: 'ML-KEM-768',
+          kemMode: decaps.mode,
+          ...zkResult.data,
+        });
+      }
+
+      const payloadDigest = await sha256Hex(JSON.stringify(payload));
+      const pqcReceipt = await createPqcAttestation(
+        { mandateHash: payloadDigest },
+        c.env?.PQC_ATTESTATION_HMAC_SECRET
+      );
       return c.json({
         decryptedAndVerified: true,
         kemAlgorithm: 'ML-KEM-768',
         kemMode: decaps.mode,
-        ...zkResult.data,
+        payloadDigest,
+        pqcReceipt,
       });
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ decryptedAndVerified: false, error: error.code }, 503);
+      }
+      throw error;
     }
-
-    const payloadDigest = await sha256Hex(JSON.stringify(payload));
-    const pqcReceipt = await createPqcAttestation(
-      { mandateHash: payloadDigest },
-      c.env?.PQC_ATTESTATION_HMAC_SECRET
-    );
-    return c.json({
-      decryptedAndVerified: true,
-      kemAlgorithm: 'ML-KEM-768',
-      kemMode: decaps.mode,
-      payloadDigest,
-      pqcReceipt,
-    });
   });
 
   // Append-Only SCITT-Style Global Transparency Log
   router.get('/api/v4/ledger/head', async (c) => {
-    const ledger = getConsensusLedgerStub(c.env);
-    const head = ledger ? await ledger.getTransparencyHead() : getMemoryTransparencyHead();
-    const pqcReceipt = await createPqcAttestation(
-      { merkleRoot: head.rootHash },
-      c.env?.PQC_ATTESTATION_HMAC_SECRET
-    );
-    return c.json({
-      protocol: 'sentinel-global-sql-ledger',
-      consistency: 'linearizable-sqlite-do',
-      ...head,
-      pqcReceipt,
-    });
+    try {
+      const ledger = getConsensusLedgerStub(c.env);
+      const head = ledger ? await ledger.getTransparencyHead() : getMemoryTransparencyHead();
+      const pqcReceipt = await createPqcAttestation(
+        { merkleRoot: head.rootHash },
+        c.env?.PQC_ATTESTATION_HMAC_SECRET
+      );
+      return c.json({
+        protocol: 'sentinel-global-sql-ledger',
+        consistency: 'linearizable-sqlite-do',
+        ...head,
+        pqcReceipt,
+      });
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ error: error.code }, 503);
+      }
+      throw error;
+    }
   });
 
   router.get('/api/v4/ledger/entry/:leafIndex', async (c) => {
@@ -1525,14 +1686,21 @@ export function createV4Router() {
     if (!Number.isSafeInteger(rawIndex) || rawIndex < 1) {
       return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND' }, 404);
     }
-    const ledger = getConsensusLedgerStub(c.env);
-    const entry = ledger
-      ? await ledger.getInclusionEntry(rawIndex)
-      : getMemoryInclusionEntry(rawIndex);
-    if (!entry) {
-      return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND', leafIndex: rawIndex }, 404);
+    try {
+      const ledger = getConsensusLedgerStub(c.env);
+      const entry = ledger
+        ? await ledger.getInclusionEntry(rawIndex)
+        : getMemoryInclusionEntry(rawIndex);
+      if (!entry) {
+        return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND', leafIndex: rawIndex }, 404);
+      }
+      return c.json(entry);
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ error: error.code }, 503);
+      }
+      throw error;
     }
-    return c.json(entry);
   });
 
   // SCITT-ACR Draft Profile Projection (draft-romo-scitt-agentic-commerce-receipts-01)
@@ -1541,48 +1709,98 @@ export function createV4Router() {
     if (!Number.isSafeInteger(rawIndex) || rawIndex < 1) {
       return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND' }, 404);
     }
-    const ledger = getConsensusLedgerStub(c.env);
-    const entry = ledger
-      ? await ledger.getInclusionEntry(rawIndex)
-      : getMemoryInclusionEntry(rawIndex);
-    if (!entry) {
-      return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND', leafIndex: rawIndex }, 404);
+    try {
+      const ledger = getConsensusLedgerStub(c.env);
+      const entry = ledger
+        ? await ledger.getInclusionEntry(rawIndex)
+        : getMemoryInclusionEntry(rawIndex);
+      if (!entry) {
+        return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND', leafIndex: rawIndex }, 404);
+      }
+      const pqcReceipt = await createPqcAttestation(
+        { merkleRoot: entry.entryHash },
+        c.env?.PQC_ATTESTATION_HMAC_SECRET
+      );
+      return c.json({
+        format: 'json-projection',
+        draft: 'draft-romo-scitt-agentic-commerce-receipts-01',
+        acrClaims: {
+          v: 1,
+          iss: SENTINEL_PUBLIC_ORIGIN,
+          sub: entry.eventType,
+          sequenceFloor: entry.leafIndex,
+          digest: entry.digest,
+          prevHash: entry.prevHash,
+          entryHash: entry.entryHash,
+          createdAt: entry.createdAt,
+        },
+        transparencyBinding: {
+          standard: 'RFC 9943 / RFC 9942 profile projection',
+          treeConsistency: 'linearizable-sqlite-do',
+          leafIndex: entry.leafIndex,
+        },
+        pqcReceipt,
+      });
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ error: error.code }, 503);
+      }
+      throw error;
     }
-    const pqcReceipt = await createPqcAttestation(
-      { merkleRoot: entry.entryHash },
-      c.env?.PQC_ATTESTATION_HMAC_SECRET
-    );
-    return c.json({
-      format: 'json-projection',
-      draft: 'draft-romo-scitt-agentic-commerce-receipts-01',
-      acrClaims: {
-        v: 1,
-        iss: SENTINEL_PUBLIC_ORIGIN,
-        sub: entry.eventType,
-        sequenceFloor: entry.leafIndex,
-        digest: entry.digest,
+  });
+
+  router.post('/api/v4/ledger/seal-verdict', async (c) => {
+    const limited = checkEdgeRateLimit(c, 'seal-verdict', 30);
+    if (limited) return limited;
+    const parsed = await readBoundedJson(c);
+    if (!parsed.ok) {
+      return c.json({ error: parsed.error }, parsed.status);
+    }
+    if (parsed.data === null || typeof parsed.data !== 'object' || Array.isArray(parsed.data)) {
+      return c.json({ error: 'SEAL_INPUT_INVALID' }, 400);
+    }
+    const body = parsed.data as Record<string, unknown>;
+    const eventType =
+      typeof body.eventType === 'string' && /^[A-Z0-9_]{3,48}$/.test(body.eventType.trim())
+        ? body.eventType.trim()
+        : 'SCENARIO_VERDICT_SEAL';
+    const digest =
+      typeof body.digest === 'string' && /^[0-9a-f]{64}$/i.test(body.digest.trim())
+        ? body.digest.trim().toLowerCase()
+        : await sha256Hex(JSON.stringify(body.metadata ?? body));
+    try {
+      const ledger = getConsensusLedgerStub(c.env);
+      const entry = ledger
+        ? await ledger.sealVerdict(eventType, digest)
+        : await appendMemoryTransparencyLeaf(eventType, digest);
+      const pqcReceipt = await createPqcAttestation(
+        { merkleRoot: entry.entryHash },
+        c.env?.PQC_ATTESTATION_HMAC_SECRET
+      );
+      return c.json({
+        leafIndex: entry.leafIndex,
         prevHash: entry.prevHash,
         entryHash: entry.entryHash,
-        createdAt: entry.createdAt,
-      },
-      transparencyBinding: {
-        standard: 'RFC 9943 / RFC 9942 profile projection',
-        treeConsistency: 'linearizable-sqlite-do',
-        leafIndex: entry.leafIndex,
-      },
-      pqcReceipt,
-    });
+        acrUrl: `/api/v4/ledger/acr/${entry.leafIndex}`,
+        pqcReceipt,
+      });
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ error: error.code }, 503);
+      }
+      throw error;
+    }
   });
 
   // Zero-Knowledge Blind Cap Clearing (Ristretto255 Pedersen + 12-bit CDS94 + ML-DSA-65)
   router.post('/api/v4/zk/prove-cap', async (c) => {
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ error: 'ZK_PROVE_INPUT_INVALID' }, 400);
+    const limited = checkEdgeRateLimit(c, 'prove-cap', 30);
+    if (limited) return limited;
+    const parsed = await readBoundedJson(c);
+    if (!parsed.ok) {
+      return c.json({ error: parsed.error }, parsed.status);
     }
-    const result = await proveZkCap(body);
+    const result = await proveZkCap(parsed.data);
     if (!result.ok) {
       return c.json({ error: result.error }, result.status);
     }
@@ -1590,14 +1808,14 @@ export function createV4Router() {
   });
 
   router.post('/api/v4/zk/verify-cap', async (c) => {
-    let body: unknown;
-    try {
-      body = await c.req.json();
-    } catch {
-      return c.json({ verified: false, error: 'ZK_PROOF_INVALID' }, 403);
+    const limited = checkEdgeRateLimit(c, 'verify-cap', 120);
+    if (limited) return limited;
+    const parsed = await readBoundedJson(c);
+    if (!parsed.ok) {
+      return c.json({ verified: false, error: parsed.error }, parsed.status);
     }
     try {
-      const result = await verifyZkCap(body, {
+      const result = await verifyZkCap(parsed.data, {
         pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
         ledgerEnv: c.env,
       });
@@ -1606,6 +1824,9 @@ export function createV4Router() {
       }
       return c.json(result.data);
     } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ verified: false, error: error.code }, 503);
+      }
       if (error instanceof PqcError) {
         return c.json(
           { verified: false, error: error.code },
@@ -1618,20 +1839,39 @@ export function createV4Router() {
 
   router.get('/api/v4/zk/passport/:nullifier', async (c) => {
     const nullifier = c.req.param('nullifier');
-    const passport = await getZkPassport(nullifier, c.env);
-    if (!passport) {
-      return c.json({ error: 'ZK_PASSPORT_NOT_FOUND', nullifier }, 404);
+    try {
+      const passport = await getZkPassport(nullifier, c.env);
+      if (!passport) {
+        return c.json({ error: 'ZK_PASSPORT_NOT_FOUND', nullifier }, 404);
+      }
+      return c.json(passport);
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ error: error.code }, 503);
+      }
+      throw error;
     }
-    return c.json(passport);
   });
 
   router.get('/api/v4/zk/badge/:nullifier', async (c) => {
     const nullifier = c.req.param('nullifier');
-    const svg = await renderZkBadgeSvg(nullifier, c.env);
-    return c.body(svg, 200, {
-      'Content-Type': 'image/svg+xml; charset=utf-8',
-      'Cache-Control': 'no-store',
-    });
+    try {
+      const rendered = await renderZkBadgeSvg(nullifier, c.env);
+      if (!rendered.ok) {
+        return c.json({ error: rendered.error }, rendered.status);
+      }
+      return c.body(rendered.svg, 200, {
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'Cache-Control': 'no-store',
+      });
+    } catch (error) {
+      if (error instanceof LedgerUnavailableError) {
+        return c.json({ error: error.code }, 503);
+      }
+      throw error;
+    }
   });
 
   // Zero-Install 1-Line Global Edge SDK (ES Module + WebMCP bridge)
@@ -1670,6 +1910,18 @@ export class SentinelGuard {
     return data;
   }
 
+  getHealth() {
+    return this._request('/api/v4/health', { method: 'GET' });
+  }
+
+  discoverMcp() {
+    return this._request('/api/v4/mcp', {
+      method: 'POST',
+      headers: { 'MCP-Protocol-Version': '2026-07-28' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'server/discover' }),
+    });
+  }
+
   proveCap(payload) {
     return this._request('/api/v4/zk/prove-cap', {
       method: 'POST',
@@ -1704,6 +1956,10 @@ export class SentinelGuard {
 
   getLedgerHead() {
     return this._request('/api/v4/ledger/head', { method: 'GET' });
+  }
+
+  getAcrProjection(leafIndex) {
+    return this._request('/api/v4/ledger/acr/' + Number(leafIndex), { method: 'GET' });
   }
 
   getKemPublicKey() {
@@ -1889,16 +2145,18 @@ export default SentinelGuard;
       if (!(await consumeDailyMcpQuota(ip, c.env))) return buildX402PaymentRequired(c);
     }
 
-    let rpc: {
+    const parsedRpc = await readBoundedJson(c);
+    if (!parsedRpc.ok) {
+      if (parsedRpc.status === 413) {
+        return c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: parsedRpc.error } }, 413);
+      }
+      return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
+    }
+    const rpc = parsedRpc.data as {
       id?: unknown;
       method?: string;
       params?: { name?: string; arguments?: Record<string, unknown> };
     };
-    try {
-      rpc = (await c.req.json()) as typeof rpc;
-    } catch {
-      return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
-    }
     const id = rpc.id ?? null;
     const rpcMethod = rpc.method || c.req.header('Mcp-Method')?.trim();
 

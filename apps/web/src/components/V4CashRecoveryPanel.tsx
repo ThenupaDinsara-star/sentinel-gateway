@@ -109,6 +109,12 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
     state: 'IDLE' | 'HALTED_APPROVAL' | 'DRIFT_BLOCKED_403' | 'SEALED';
     message?: string;
   }>({ state: 'IDLE' });
+  const [liveEdgeSeal, setLiveEdgeSeal] = useState<{
+    leafIndex: number;
+    entryHash: string;
+    pqcMode: string;
+    acrUrl: string;
+  } | null>(null);
   const [verifyStatus, setVerifyStatus] = useState<'IDLE' | 'VERIFIED' | 'TAMPER DETECTED — FAILED'>('IDLE');
   const [lowerTab, setLowerTab] = useState<LowerTab>('protocol');
   const [apiKey, setApiKey] = useState<string | null>(null);
@@ -151,6 +157,7 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
     setRunning(true);
     setErrorMsg(null);
     setVerifyStatus('IDLE');
+    setLiveEdgeSeal(null);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (apiKey) headers['X-Sentinel-Key'] = apiKey;
@@ -182,6 +189,37 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
           : undefined,
       });
       if (data.quota) setFreeRemaining(Number(data.quota.free_audits_remaining ?? freeRemaining));
+      try {
+        const sealRes = await fetch('/api/v4/ledger/seal-verdict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            eventType: 'SCENARIO_VERDICT_SEAL',
+            metadata: {
+              caseId: data.caseId,
+              lane: data.lane,
+              verdict: data.verdict,
+              recoverableUsd: data.recoverableUsd,
+            },
+          }),
+        });
+        if (sealRes.ok) {
+          const sealed = (await sealRes.json()) as {
+            leafIndex: number;
+            entryHash: string;
+            acrUrl: string;
+            pqcReceipt?: { implementation?: string };
+          };
+          setLiveEdgeSeal({
+            leafIndex: sealed.leafIndex,
+            entryHash: sealed.entryHash,
+            pqcMode: sealed.pqcReceipt?.implementation ?? 'native-webcrypto',
+            acrUrl: sealed.acrUrl,
+          });
+        }
+      } catch {
+        // Non-blocking: scenario demo continues if edge seal is offline
+      }
       void refreshTelemetry();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Request failed');
@@ -579,6 +617,31 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
             {gateStatus.message && (
               <div className="rounded-lg border border-border bg-elevated p-2.5 font-mono text-[11px] text-fg-muted break-all">
                 <Ltr>{gateStatus.message}</Ltr>
+              </div>
+            )}
+
+            {liveEdgeSeal && (
+              <div className="rounded-lg border border-pass-ink/40 bg-elevated p-2.5 space-y-1 text-[11px] font-mono">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-pass-ink font-semibold">
+                  <span>{isAr ? 'ختم الحافة المباشر' : 'Live Edge Seal'} · #{liveEdgeSeal.leafIndex}</span>
+                  <span>ML-DSA-65 ({liveEdgeSeal.pqcMode})</span>
+                </div>
+                <div className="text-fg-muted truncate" dir="ltr">
+                  {liveEdgeSeal.entryHash.slice(0, 14)}…{liveEdgeSeal.entryHash.slice(-8)}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                  <a
+                    href={liveEdgeSeal.acrUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-info-ink underline"
+                  >
+                    ACR Projection
+                  </a>
+                  <a href="#zk-blind-console" className="text-pass-ink underline">
+                    {isAr ? 'الانتقال لوحدة ZK-Blind' : 'Jump to ZK-Blind Console'}
+                  </a>
+                </div>
               </div>
             )}
 

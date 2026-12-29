@@ -67,8 +67,29 @@ export interface SentinelConsensusLedgerStub {
     encryptedPayloadB64: string;
   }): Promise<
     | { ok: true; payload: unknown; mode: 'native-webcrypto' | 'test-fallback' }
-    | { ok: false; status: 400 | 403; error: string }
+    | {
+        ok: false;
+        status: 400 | 403 | 409;
+        error: string;
+        keyId?: string;
+        publicKeyJwk?: JsonWebKey | Record<string, string>;
+        algorithm?: 'ML-KEM-768';
+        mode?: 'native-webcrypto' | 'test-fallback';
+      }
   >;
+  sealVerdict(
+    eventType: string,
+    digest: string
+  ): Promise<{ leafIndex: number; prevHash: string; entryHash: string; createdAt: string }>;
+}
+
+export class LedgerUnavailableError extends Error {
+  readonly status = 503 as const;
+  readonly code = 'LEDGER_UNAVAILABLE' as const;
+  constructor(message = 'SENTINEL_LEDGER Durable Object binding is required in production.') {
+    super(message);
+    this.name = 'LedgerUnavailableError';
+  }
 }
 
 const GENESIS_HASH = '0'.repeat(64);
@@ -78,6 +99,15 @@ const HKDF_SALT = new Uint8Array(32);
 async function sha256Hex(input: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function computeTransparencyEntryHash(
+  prevHash: string,
+  eventType: string,
+  digest: string,
+  leafIndex: number
+): Promise<string> {
+  return sha256Hex(`${prevHash}|${eventType}|${digest}|${leafIndex}`);
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -187,10 +217,26 @@ async function decapsulatePayloadWithState(
   }
 ): Promise<
   | { ok: true; payload: unknown; mode: 'native-webcrypto' | 'test-fallback' }
-  | { ok: false; status: 400 | 403; error: string }
+  | {
+      ok: false;
+      status: 400 | 403 | 409;
+      error: string;
+      keyId?: string;
+      publicKeyJwk?: JsonWebKey | Record<string, string>;
+      algorithm?: 'ML-KEM-768';
+      mode?: 'native-webcrypto' | 'test-fallback';
+    }
 > {
   if (!params.keyId || params.keyId !== state.keyId) {
-    return { ok: false, status: 403, error: 'KEM_KEY_EXPIRED' };
+    return {
+      ok: false,
+      status: 409,
+      error: 'KEM_KEY_ROTATED',
+      keyId: state.keyId,
+      publicKeyJwk: state.publicKeyJwk,
+      algorithm: 'ML-KEM-768',
+      mode: state.mode,
+    };
   }
   const kemCt = fromBase64(params.kemCiphertextB64);
   const iv = fromBase64(params.ivB64);
@@ -276,7 +322,7 @@ export class SentinelConsensusLedger extends DurableObject<Record<string, unknow
     });
   }
 
-  private async appendLogEntry(eventType: string, digest: string): Promise<{
+  private async prepareNextLogEntry(eventType: string, digest: string): Promise<{
     leafIndex: number;
     prevHash: string;
     entryHash: string;
@@ -289,18 +335,38 @@ export class SentinelConsensusLedger extends DurableObject<Record<string, unknow
       .toArray();
     const prevHash = headRows.length > 0 ? String(headRows[0].entry_hash) : GENESIS_HASH;
     const leafIndex = headRows.length > 0 ? Number(headRows[0].leaf_index) + 1 : 1;
-    const entryHash = await sha256Hex(`${prevHash}|${eventType}|${digest}|${leafIndex}`);
+    const entryHash = await computeTransparencyEntryHash(prevHash, eventType, digest, leafIndex);
     const createdAt = new Date().toISOString();
+    return { leafIndex, prevHash, entryHash, createdAt };
+  }
+
+  private insertPreparedLogEntry(
+    eventType: string,
+    digest: string,
+    log: { leafIndex: number; prevHash: string; entryHash: string; createdAt: string }
+  ): void {
     this.ctx.storage.sql.exec(
       'INSERT INTO transparency_log (leaf_index, event_type, digest, prev_hash, entry_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      leafIndex,
+      log.leafIndex,
       eventType,
       digest,
-      prevHash,
-      entryHash,
-      createdAt
+      log.prevHash,
+      log.entryHash,
+      log.createdAt
     );
-    return { leafIndex, prevHash, entryHash, createdAt };
+  }
+
+  async sealVerdict(
+    eventType: string,
+    digest: string
+  ): Promise<{ leafIndex: number; prevHash: string; entryHash: string; createdAt: string }> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const log = await this.prepareNextLogEntry(eventType, digest);
+      this.ctx.storage.transactionSync(() => {
+        this.insertPreparedLogEntry(eventType, digest, log);
+      });
+      return log;
+    });
   }
 
   async burnNullifierAndAppend(params: {
@@ -314,35 +380,47 @@ export class SentinelConsensusLedger extends DurableObject<Record<string, unknow
     | { ok: true; leafIndex: number; entryHash: string; prevHash: string; burnedAt: string }
     | { ok: false; status: 409; error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' }
   > {
-    const existing = this.ctx.storage.sql
-      .exec<{ nullifier: string }>('SELECT nullifier FROM nullifiers WHERE nullifier = ?', params.nullifier)
-      .toArray();
-    if (existing.length > 0) {
-      return { ok: false, status: 409, error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' };
-    }
-    const log = await this.appendLogEntry('ZK_BLIND_CLEAR', params.digest);
-    this.ctx.storage.sql.exec(
-      'INSERT INTO nullifiers (nullifier, commitment, order_amount, unit_scale, burned_at, leaf_index) VALUES (?, ?, ?, ?, ?, ?)',
-      params.nullifier,
-      params.commitment,
-      params.orderAmount,
-      params.unitScale,
-      log.createdAt,
-      log.leafIndex
-    );
-    this.ctx.storage.sql.exec(
-      'INSERT INTO passports (nullifier, payload_json, created_at) VALUES (?, ?, ?)',
-      params.nullifier,
-      params.passportJson,
-      log.createdAt
-    );
-    return {
-      ok: true,
-      leafIndex: log.leafIndex,
-      entryHash: log.entryHash,
-      prevHash: log.prevHash,
-      burnedAt: log.createdAt,
-    };
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const preCheck = this.ctx.storage.sql
+        .exec<{ nullifier: string }>('SELECT nullifier FROM nullifiers WHERE nullifier = ?', params.nullifier)
+        .toArray();
+      if (preCheck.length > 0) {
+        return { ok: false, status: 409, error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' };
+      }
+      const log = await this.prepareNextLogEntry('ZK_BLIND_CLEAR', params.digest);
+      const result = this.ctx.storage.transactionSync(() => {
+        const existing = this.ctx.storage.sql
+          .exec<{ nullifier: string }>('SELECT nullifier FROM nullifiers WHERE nullifier = ?', params.nullifier)
+          .toArray();
+        if (existing.length > 0) {
+          return { ok: false as const, status: 409 as const, error: 'DOUBLE_SPEND_NULLIFIER_REJECTED' as const };
+        }
+        this.insertPreparedLogEntry('ZK_BLIND_CLEAR', params.digest, log);
+        this.ctx.storage.sql.exec(
+          'INSERT INTO nullifiers (nullifier, commitment, order_amount, unit_scale, burned_at, leaf_index) VALUES (?, ?, ?, ?, ?, ?)',
+          params.nullifier,
+          params.commitment,
+          params.orderAmount,
+          params.unitScale,
+          log.createdAt,
+          log.leafIndex
+        );
+        this.ctx.storage.sql.exec(
+          'INSERT INTO passports (nullifier, payload_json, created_at) VALUES (?, ?, ?)',
+          params.nullifier,
+          params.passportJson,
+          log.createdAt
+        );
+        return {
+          ok: true as const,
+          leafIndex: log.leafIndex,
+          entryHash: log.entryHash,
+          prevHash: log.prevHash,
+          burnedAt: log.createdAt,
+        };
+      });
+      return result;
+    });
   }
 
   async getPassport(nullifier: string): Promise<string | null> {
@@ -361,20 +439,25 @@ export class SentinelConsensusLedger extends DurableObject<Record<string, unknow
     | { ok: true; leafIndex: number; entryHash: string }
     | { ok: false; status: 403; error: 'TAP_NONCE_REPLAY' }
   > {
-    this.ctx.storage.sql.exec('DELETE FROM tap_nonces WHERE expires_at <= ?', nowMs);
-    const existing = this.ctx.storage.sql
-      .exec<{ nonce: string }>('SELECT nonce FROM tap_nonces WHERE nonce = ?', nonce)
-      .toArray();
-    if (existing.length > 0) {
-      return { ok: false, status: 403, error: 'TAP_NONCE_REPLAY' };
-    }
-    this.ctx.storage.sql.exec(
-      'INSERT INTO tap_nonces (nonce, expires_at) VALUES (?, ?)',
-      nonce,
-      nowMs + ttlMs
-    );
-    const log = await this.appendLogEntry('TAP_VERIFIED', digest);
-    return { ok: true, leafIndex: log.leafIndex, entryHash: log.entryHash };
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const log = await this.prepareNextLogEntry('TAP_VERIFIED', digest);
+      return this.ctx.storage.transactionSync(() => {
+        this.ctx.storage.sql.exec('DELETE FROM tap_nonces WHERE expires_at <= ?', nowMs);
+        const existing = this.ctx.storage.sql
+          .exec<{ nonce: string }>('SELECT nonce FROM tap_nonces WHERE nonce = ?', nonce)
+          .toArray();
+        if (existing.length > 0) {
+          return { ok: false as const, status: 403 as const, error: 'TAP_NONCE_REPLAY' as const };
+        }
+        this.ctx.storage.sql.exec(
+          'INSERT INTO tap_nonces (nonce, expires_at) VALUES (?, ?)',
+          nonce,
+          nowMs + ttlMs
+        );
+        this.insertPreparedLogEntry('TAP_VERIFIED', digest, log);
+        return { ok: true as const, leafIndex: log.leafIndex, entryHash: log.entryHash };
+      });
+    });
   }
 
   async incrementQuota(
@@ -382,31 +465,33 @@ export class SentinelConsensusLedger extends DurableObject<Record<string, unknow
     dayUtc: string,
     limit: number
   ): Promise<{ allowed: boolean; count: number }> {
-    const rows = this.ctx.storage.sql
-      .exec<{ day_utc: string; count: number }>(
-        'SELECT day_utc, count FROM daily_quotas WHERE quota_key = ?',
-        quotaKey
-      )
-      .toArray();
-    if (rows.length === 0 || String(rows[0].day_utc) !== dayUtc) {
+    return this.ctx.storage.transactionSync(() => {
+      const rows = this.ctx.storage.sql
+        .exec<{ day_utc: string; count: number }>(
+          'SELECT day_utc, count FROM daily_quotas WHERE quota_key = ?',
+          quotaKey
+        )
+        .toArray();
+      if (rows.length === 0 || String(rows[0].day_utc) !== dayUtc) {
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO daily_quotas (quota_key, day_utc, count) VALUES (?, ?, 1)',
+          quotaKey,
+          dayUtc
+        );
+        return { allowed: true, count: 1 };
+      }
+      const current = Number(rows[0].count);
+      if (current >= limit) {
+        return { allowed: false, count: current };
+      }
+      const next = current + 1;
       this.ctx.storage.sql.exec(
-        'INSERT OR REPLACE INTO daily_quotas (quota_key, day_utc, count) VALUES (?, ?, 1)',
-        quotaKey,
-        dayUtc
+        'UPDATE daily_quotas SET count = ? WHERE quota_key = ?',
+        next,
+        quotaKey
       );
-      return { allowed: true, count: 1 };
-    }
-    const current = Number(rows[0].count);
-    if (current >= limit) {
-      return { allowed: false, count: current };
-    }
-    const next = current + 1;
-    this.ctx.storage.sql.exec(
-      'UPDATE daily_quotas SET count = ? WHERE quota_key = ?',
-      next,
-      quotaKey
-    );
-    return { allowed: true, count: next };
+      return { allowed: true, count: next };
+    });
   }
 
   async getTransparencyHead(): Promise<TransparencyHead> {
@@ -492,7 +577,15 @@ export class SentinelConsensusLedger extends DurableObject<Record<string, unknow
     encryptedPayloadB64: string;
   }): Promise<
     | { ok: true; payload: unknown; mode: 'native-webcrypto' | 'test-fallback' }
-    | { ok: false; status: 400 | 403; error: string }
+    | {
+        ok: false;
+        status: 400 | 403 | 409;
+        error: string;
+        keyId?: string;
+        publicKeyJwk?: JsonWebKey | Record<string, string>;
+        algorithm?: 'ML-KEM-768';
+        mode?: 'native-webcrypto' | 'test-fallback';
+      }
   > {
     const state = await this.ensureKemState();
     return decapsulatePayloadWithState(state, params);
@@ -514,7 +607,7 @@ export async function appendMemoryTransparencyLeaf(
 ): Promise<TransparencyEntry> {
   const prevHash = memoryLog.length > 0 ? memoryLog[memoryLog.length - 1].entryHash : GENESIS_HASH;
   const leafIndex = memoryLog.length + 1;
-  const entryHash = await sha256Hex(`${prevHash}|${eventType}|${digest}|${leafIndex}`);
+  const entryHash = await computeTransparencyEntryHash(prevHash, eventType, digest, leafIndex);
   const entry: TransparencyEntry = {
     leafIndex,
     eventType,
@@ -577,7 +670,12 @@ export async function decapsulateMemorySealedPayload(params: {
 export function getConsensusLedgerStub(env?: {
   SENTINEL_LEDGER?: ConsensusLedgerBinding;
 }): SentinelConsensusLedgerStub | null {
-  if (!env?.SENTINEL_LEDGER) return null;
-  const id = env.SENTINEL_LEDGER.idFromName('global');
-  return env.SENTINEL_LEDGER.get(id);
+  if (env?.SENTINEL_LEDGER) {
+    const id = env.SENTINEL_LEDGER.idFromName('global');
+    return env.SENTINEL_LEDGER.get(id);
+  }
+  if (isVitestRuntime()) {
+    return null;
+  }
+  throw new LedgerUnavailableError();
 }
