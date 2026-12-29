@@ -1,5 +1,12 @@
 # Changelog
 
+## v5.0.1-ga (2026-12-29)
+
+### Fixed & Hardened
+- **Stateless Cross-Isolate `ML-DSA-65` Verification (`apps/worker/src/pqc.ts`):** When `PQC_ATTESTATION_HMAC_SECRET` is unset, `verifyPqcAttestation` verifies deterministically from the submitted `ML-DSA-65` public JWK and signature without relying on isolate-local ephemeral HMAC keys (still verifying HMAC when `PQC_ATTESTATION_HMAC_SECRET` is configured or in `test-fallback` mode, and failing closed `403` on tampered payloads).
+- **Full-Entrypoint Regression Coverage (`apps/worker/src/saas/saas.test.ts`):** Added real Worker `app.fetch()` tests covering `GET /api/v4/billing/plans` (`200`), unauthenticated `/api/v4/{keys,policies,usage,admin/overview}` (`401`), `GET /api/v4/auth/me` (`200`), and `POST /api/v4/pqc/attest` -> `POST /api/v4/pqc/verify` (`200` / `403`).
+- **Live Audit (`scripts/verify-live.mjs`):** Check #1 now explicitly asserts and prints `saasDbBound=true`; post-deploy `scripts/verify-live.mjs` confirms full `15/15` production health.
+
 ## v5.0.0-launch (2026-12-29)
 
 ### Added

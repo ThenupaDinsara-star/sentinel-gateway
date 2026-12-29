@@ -433,4 +433,55 @@ describe('Sentinel Gateway v5.0.0 Commercial SaaS Control Plane', () => {
     expect(await signHmacSha256Hex('k', 'm')).toHaveLength(64);
     expect(base64Url('ok')).toBe('b2s');
   });
+
+  it('dispatches billing plans, unauth 401 guards, auth/me, and pqc attest->verify through real Worker fetch()', async () => {
+    const env = { PBKDF2_ITERATIONS: '1000' };
+
+    const plansRes = await app.fetch(new Request('http://localhost/api/v4/billing/plans'), env);
+    expect(plansRes.status).toBe(200);
+    const plansJson = (await plansRes.json()) as { plans: Array<{ plan: string }> };
+    expect(plansJson.plans.map((p) => p.plan)).toEqual(['free', 'pro', 'scale']);
+
+    for (const path of ['/api/v4/keys', '/api/v4/policies', '/api/v4/saas/usage', '/api/v4/admin/overview']) {
+      const r = await app.fetch(new Request(`http://localhost${path}`), env);
+      expect(r.status).toBe(401);
+    }
+
+    const meRes = await app.fetch(new Request('http://localhost/api/v4/auth/me'), env);
+    expect(meRes.status).toBe(200);
+    expect(((await meRes.json()) as { authenticated: boolean }).authenticated).toBe(false);
+
+    const attestRes = await app.fetch(
+      new Request('http://localhost/api/v4/pqc/attest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mandateHash: 'sha256:entrypoint-test' }),
+      }),
+      env
+    );
+    expect(attestRes.status).toBe(200);
+    const att = (await attestRes.json()) as Record<string, unknown>;
+
+    const verifyOk = await app.fetch(
+      new Request('http://localhost/api/v4/pqc/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(att),
+      }),
+      env
+    );
+    expect(verifyOk.status).toBe(200);
+    expect(((await verifyOk.json()) as { verified: boolean }).verified).toBe(true);
+
+    const verifyTampered = await app.fetch(
+      new Request('http://localhost/api/v4/pqc/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...att, subject: 'sha256:tampered' }),
+      }),
+      env
+    );
+    expect(verifyTampered.status).toBe(403);
+    expect(((await verifyTampered.json()) as { verified: boolean }).verified).toBe(false);
+  });
 });

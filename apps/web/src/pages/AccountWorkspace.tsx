@@ -82,7 +82,7 @@ export const AccountWorkspace: React.FC<Props> = ({ me, initialTab = 'overview',
       if (dRes.ok) setDeliveries(dRes.data.deliveries || []);
     } else if (target === 'usage') {
       const [uRes, aRes] = await Promise.all([
-        saasFetch<{ events?: Array<Record<string, unknown>> }>('/api/v4/usage'),
+        saasFetch<{ events?: Array<Record<string, unknown>> }>('/api/v4/saas/usage'),
         saasFetch<{ logs?: Array<Record<string, unknown>> }>('/api/v4/audit'),
       ]);
       if (uRes.ok) setUsageEvents(uRes.data.events || []);
@@ -496,7 +496,7 @@ export const AccountWorkspace: React.FC<Props> = ({ me, initialTab = 'overview',
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
             <a
-              href={resolveApiUrl('/api/v4/usage/export.csv')}
+              href={resolveApiUrl('/api/v4/saas/usage/export.csv')}
               className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs flex items-center gap-1.5"
             >
               <Download className="h-3.5 w-3.5" /> Export Usage CSV

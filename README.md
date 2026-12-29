@@ -1,4 +1,4 @@
-# Sentinel Gateway (`v5.0.0-launch`)
+# Sentinel Gateway (`v5.0.1-ga`)
 
 Zero-Knowledge Post-Quantum Blind Clearinghouse, Autonomous Agentic-Commerce Guardrail, and Multi-Tenant Edge SaaS Control Plane on Cloudflare Workers.
 

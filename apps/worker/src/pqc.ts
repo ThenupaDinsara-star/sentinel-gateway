@@ -235,7 +235,9 @@ export async function verifyPqcAttestation(
   }
 
   const message = getAttestationMessage(attestation.subjectType, attestation.subject);
-  if (!(await verifyHmac(message, attestation.hmacSha256, hmacSecret))) return false;
+  if (hmacSecret?.trim() || attestation.implementation === 'test-fallback') {
+    if (!(await verifyHmac(message, attestation.hmacSha256, hmacSecret))) return false;
+  }
   const signature = fromBase64Url(attestation.signature);
   if (!signature) return false;
 

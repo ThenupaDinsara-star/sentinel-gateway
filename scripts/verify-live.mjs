@@ -38,8 +38,9 @@ await check('1. GET /api/v4/health', async () => {
   const j = await r.json();
   assert(j.status === 'ok', `status=${j.status}`);
   assert(j.ledgerBound === true, `ledgerBound=${j.ledgerBound}`);
+  assert(j.saasDbBound === true, `saasDbBound=${j.saasDbBound}`);
   assert(j.pqcDsaMode === 'native-webcrypto', `pqcDsaMode=${j.pqcDsaMode}`);
-  return `ledgerBound=true kem=${j.pqcKemMode}`;
+  return `ledgerBound=true saasDbBound=${j.saasDbBound} kem=${j.pqcKemMode}`;
 });
 
 // 2. Discovery docs + /sdk/sentinel-guard.js

@@ -274,6 +274,7 @@ export function createKeysAndPoliciesRouter() {
   router.use('/api/v4/keys*', saasCredentialCors);
   router.use('/api/v4/policies*', saasCredentialCors);
   router.use('/api/v4/usage*', saasCredentialCors);
+  router.use('/api/v4/saas/usage*', saasCredentialCors);
   router.use('/api/v4/webhooks*', saasCredentialCors);
   router.use('/api/v4/notifications*', saasCredentialCors);
   router.use('/api/v4/audit*', saasCredentialCors);
@@ -624,7 +625,7 @@ export function createKeysAndPoliciesRouter() {
   });
 
   // USAGE, AUDIT & NOTIFICATIONS
-  router.get('/api/v4/usage', async (c) => {
+  const handleSaasUsage = async (c: Context<{ Bindings: SaasEnv }>) => {
     const sess = await resolveSession(c);
     if (!sess) return c.json({ error: 'UNAUTHORIZED' }, 401);
     const limit = Math.min(Math.max(1, Number(c.req.query('limit') || '50')), 200);
@@ -645,9 +646,11 @@ export function createKeysAndPoliciesRouter() {
       monthlyQuota: sess.monthlyQuota,
       events: events.results,
     });
-  });
+  };
+  router.get('/api/v4/usage', handleSaasUsage);
+  router.get('/api/v4/saas/usage', handleSaasUsage);
 
-  router.get('/api/v4/usage/export.csv', async (c) => {
+  const handleSaasUsageCsv = async (c: Context<{ Bindings: SaasEnv }>) => {
     const sess = await resolveSession(c);
     if (!sess) return c.json({ error: 'UNAUTHORIZED' }, 401);
     const db = getSaasDb(c.env);
@@ -660,7 +663,9 @@ export function createKeysAndPoliciesRouter() {
       results.map((r) => [r.id, r.endpoint, r.method, r.status_code, r.verdict, r.error_code, r.ledger_leaf, r.latency_ms, r.created_at])
     );
     return c.body(csv, 200, { 'Content-Type': 'text/csv; charset=utf-8' });
-  });
+  };
+  router.get('/api/v4/usage/export.csv', handleSaasUsageCsv);
+  router.get('/api/v4/saas/usage/export.csv', handleSaasUsageCsv);
 
   router.get('/api/v4/audit', async (c) => {
     const sess = await resolveSession(c);
