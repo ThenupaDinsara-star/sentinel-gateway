@@ -588,21 +588,21 @@ export const AccountWorkspace: React.FC<Props> = ({ me, initialTab = 'overview',
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-4 space-y-2">
-              <h3 className="font-semibold text-sm">Free ($0/mo)</h3>
-              <p className="text-xs text-slate-500">1,000 calls/mo · 2 keys · 2 policies</p>
+              <h3 className="font-semibold text-sm">Shadow Sandbox ($0 Upfront)</h3>
+              <p className="text-xs text-slate-500">14-day read-only shadow sandbox · 50-row replay · zero PAN/PII</p>
             </div>
             <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 space-y-3">
-              <h3 className="font-semibold text-sm">Pro ($49/mo)</h3>
-              <p className="text-xs text-slate-500">50,000 calls/mo · 10 keys · 20 policies · 5 members</p>
+              <h3 className="font-semibold text-sm">Rail 1A / 1B (PSP &amp; PayFac)</h3>
+              <p className="text-xs text-slate-500">15 bps ($0.075–$0.35 cap) or $0.12/tx + 15% won dispute. Polar (&lt;$2.5K/mo) or Wire/ACH (~$25 flat &gt;=$2.5K/mo).</p>
               <button type="button" onClick={() => startCheckout('pro')} className="w-full rounded-lg bg-emerald-600 text-white py-2 text-xs font-medium">
-                Upgrade to Pro
+                Activate Outcome Rail
               </button>
             </div>
             <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-4 space-y-3">
-              <h3 className="font-semibold text-sm">Scale ($299/mo)</h3>
-              <p className="text-xs text-slate-500">500,000 calls/mo · 100 keys · 100 policies · 25 members</p>
+              <h3 className="font-semibold text-sm">Rail 2 OEM / Rail 3 Amazon 1P</h3>
+              <p className="text-xs text-slate-500">$0 OEM license ($0.08/seal) · Amazon 1P 80/15/5 split ($49 flat strictly &lt; $500 claims).</p>
               <button type="button" onClick={() => startCheckout('scale')} className="w-full rounded-lg bg-slate-800 text-white py-2 text-xs font-medium">
-                Upgrade to Scale
+                Activate Partner / Agency
               </button>
             </div>
           </div>

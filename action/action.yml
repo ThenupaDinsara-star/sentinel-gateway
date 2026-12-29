@@ -1,0 +1,17 @@
+name: 'Sentinel Agentic Readiness Check'
+description: 'Checks a domain for UCP, ACP, agent.json, MCP 2026-07-28, and RFC 9421 readiness and emits a 1-line PR fix snippet.'
+author: 'Sentinel Gateway'
+inputs:
+  domain:
+    description: 'Target domain to check (e.g. example.com)'
+    required: true
+  gateway_url:
+    description: 'Sentinel Gateway base URL'
+    required: false
+    default: 'https://sentinel-gateway.acrn-vault.workers.dev'
+runs:
+  using: 'node20'
+  main: 'check.mjs'
+branding:
+  icon: 'shield'
+  color: 'green'

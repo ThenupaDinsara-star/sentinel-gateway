@@ -4,6 +4,7 @@ import { createAuthRouter } from "./saas/authRouter";
 import { createKeysAndPoliciesRouter } from "./saas/keysAndPoliciesRouter";
 import { createBillingRouter } from "./saas/billingRouter";
 import { createSupportAndAdminRouter } from "./saas/supportAndAdminRouter";
+import { createAutonomousRouter } from "./autonomousRouter";
 import { runScheduledMaintenance } from "./saas/cron";
 import type { SaasEnv } from "./saas/db";
 import {
@@ -1220,6 +1221,7 @@ app.route('/', createAuthRouter() as unknown as Hono<{ Bindings: Env; Variables:
 app.route('/', createKeysAndPoliciesRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route('/', createBillingRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route('/', createSupportAndAdminRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createAutonomousRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route("/", createResendIngestRouter((req, env, ctx) => Promise.resolve(app.fetch(req, env as unknown as Env, ctx as ExecutionContext | undefined))) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
 // IndexNow verification key file + HTMLRewriter Edge SEO prerendering for SPA routes

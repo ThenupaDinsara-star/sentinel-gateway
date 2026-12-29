@@ -1,0 +1,22 @@
+{
+  "name": "Sentinel Gateway Readiness & Clearing",
+  "version": "6.0.0",
+  "auth": {
+    "readTools": "none",
+    "writeTools": "oauth2.1",
+    "apiKeysRequired": false
+  },
+  "mcpEndpoint": "https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp",
+  "positiveTests": [
+    "Call server/discover on /api/v4/mcp with MCP-Protocol-Version: 2026-07-28",
+    "List policy packs via list_policy_packs with zero auth",
+    "Fetch GET /api/v4/grade/stripe.com readiness scorecard",
+    "Fetch GET /api/v4/grade/amazon-1p?annualRevenueUsd=10000000&mode=agency",
+    "Verify a valid Ristretto255 blind cap proof returning blindCleared: true and leakedCapBits: 0"
+  ],
+  "negativeTests": [
+    "Submit tampered orderAmount to verify_zk_blind_mandate -> expect HTTP 403 ZK_PROOF_INVALID",
+    "Replay spent nullifier -> expect HTTP 409 DOUBLE_SPEND_NULLIFIER_REJECTED",
+    "Submit unverified Authorization: Payment token -> expect HTTP 402 with WWW-Authenticate: Payment"
+  ]
+}

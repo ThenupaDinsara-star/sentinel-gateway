@@ -35,6 +35,8 @@ export interface SaasEnv {
   ALLOWED_ORIGINS?: string;
   APP_BASE_URL?: string;
   TOTP_ENC_KEY?: string;
+  AUTH_PEPPER?: string;
+  INGEST_API_KEY?: string;
   PBKDF2_ITERATIONS?: string;
 }
 
@@ -46,6 +48,7 @@ export const PLAN_LIMITS: Record<
     plan: PlanTier;
     name: string;
     priceUsd: number;
+    pricingModel: string;
     monthlyQuota: number;
     maxKeys: number;
     maxPolicies: number;
@@ -54,8 +57,9 @@ export const PLAN_LIMITS: Record<
 > = {
   free: {
     plan: 'free',
-    name: 'Free',
+    name: 'Shadow Sandbox',
     priceUsd: 0,
+    pricingModel: '$0 upfront — 14-day read-only shadow sandbox',
     monthlyQuota: 1000,
     maxKeys: 2,
     maxPolicies: 2,
@@ -63,8 +67,9 @@ export const PLAN_LIMITS: Record<
   },
   pro: {
     plan: 'pro',
-    name: 'Pro',
-    priceUsd: 49,
+    name: 'Outcome Rail (1A / 1B)',
+    priceUsd: 0,
+    pricingModel: 'Outcome-based: Rail 1A 15 bps ($0.075-$0.35 cap) or Rail 1B $0.12/tx + 15% won',
     monthlyQuota: 50000,
     maxKeys: 10,
     maxPolicies: 20,
@@ -72,8 +77,9 @@ export const PLAN_LIMITS: Record<
   },
   scale: {
     plan: 'scale',
-    name: 'Scale',
-    priceUsd: 299,
+    name: 'Enterprise / Agency / OEM',
+    priceUsd: 0,
+    pricingModel: 'Rail 2 OEM ($0 license, $0.08/seal) or Rail 3 Amazon 1P (80/15/5 split, $49 flat < $500)',
     monthlyQuota: 500000,
     maxKeys: 100,
     maxPolicies: 100,

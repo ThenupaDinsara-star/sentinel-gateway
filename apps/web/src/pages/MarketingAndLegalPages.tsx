@@ -164,42 +164,42 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
   if (route === 'pricing') {
     const tiers = [
       {
-        name: 'Free Sandbox',
-        price: '$0',
-        period: '/month',
-        desc: 'For local prototypes, agent evaluation, and public cryptographic proofs.',
-        features: ['1,000 API verifications / mo', '2 active API keys', '2 spend policies', '1 workspace member', 'Client-side ZK prover & SQLite ledger'],
-        cta: 'Start Free',
-        action: () => navigate('/signup'),
-      },
-      {
-        name: 'Pro',
-        price: '$49',
-        period: '/month',
+        name: 'Rail 1A — PSP / PayFac VAS',
+        price: '15 bps',
+        period: 'floor $0.075 · cap $0.35/tx',
         featured: true,
-        desc: 'For production AI agent teams enforcing caps, webhooks, and PQC receipts.',
-        features: ['50,000 API verifications / mo', '10 active API keys', '20 spend policies + HMAC webhooks', '5 team members with RBAC', 'Priority Polar Merchant-of-Record billing'],
-        cta: 'Upgrade to Pro',
-        action: () => navigate('/dashboard?tab=billing'),
+        desc: 'Founding 10 (pre-Mar 1, 2027, 24-mo lock): $0.25 Sentinel / $0.10 PSP. Standard: $0.29 / $0.06.',
+        features: ['$0 upfront · 14-day read-only shadow sandbox', 'Optional 0.10%-0.25% Anchor Warrant after $50M+ GMV', 'Live Chargeflow ($0.10) vs Stripe CBP (0.40%) comparator', 'Auto-switches to Wire/ACH (~$25 flat) >= $2,500/mo'],
+        cta: 'Open Pilot DPA',
+        action: () => navigate('/legal/pilot-dpa'),
       },
       {
-        name: 'Scale',
-        price: '$299',
-        period: '/month',
-        desc: 'For high-throughput autonomous commerce platforms & clearinghouses.',
-        features: ['500,000 API verifications / mo', '100 active API keys', '100 spend policies & IP allowlists', '25 team members with RBAC', 'Full audit exports & SLA support'],
-        cta: 'Choose Scale',
-        action: () => navigate('/dashboard?tab=billing'),
+        name: 'Rail 1B & Rail 2 OEM',
+        price: '$0.12/tx',
+        period: 'or $0.08/seal OEM',
+        desc: 'Ultra-Lean Hybrid ($0.08/$0.04 flat + 15% won dispute) or White-Label OEM ($0 license).',
+        features: ['Auto-default for lean-margin PayFacs / low-AOV', 'Rail 2 OEM: $0.08/seal OR 20% of partner 25% win fee', 'Client-side Ristretto255 ZK proofs (0 bits leaked)', 'SCITT-ACR JSON draft projection (non-CBOR)'],
+        cta: 'Run Local Backtest',
+        action: () => navigate('/backtest'),
+      },
+      {
+        name: 'Rail 3 — Amazon 1P Recovery',
+        price: '80/15/5',
+        period: 'Brand / Sentinel / Agency',
+        desc: 'Direct brands keep 82% / 18%. Flat $49 fee applies strictly to micro-claims under $500.',
+        features: ['3%-11% total revenue leak & 0.5%-3% shortage estimator', '$132,840/yr modeled agency profit per 20-brand agency', 'Loop 2 verifier footer auto-attached on every export', 'Zero-gate /partners portal with ?ref= attribution'],
+        cta: 'Open Amazon 1P Estimator',
+        action: () => navigate('/grade/amazon-1p'),
       },
     ];
     return (
       <div className="mx-auto max-w-6xl px-4 py-10 space-y-8">
         <div className="text-center max-w-2xl mx-auto">
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
-            Transparent Clearinghouse Pricing
+            Zero-Upfront Outcome-Based Rails
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Cryptographic proof generation in your browser is always zero-cost. Pay only for managed policy enforcement, ledger telemetry, and team governance.
+            Zero linear monthly SaaS fees. Start in a 14-day read-only shadow sandbox and align settlement strictly to cleared transactions and recovered claims.
           </p>
         </div>
 
@@ -215,7 +215,7 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
             >
               <div>
                 <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{t.name}</h2>
-                <div className="mt-2 flex items-baseline gap-1">
+                <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
                   <span className="text-3xl font-bold text-slate-900 dark:text-slate-100">{t.price}</span>
                   <span className="text-xs text-slate-500">{t.period}</span>
                 </div>
@@ -242,10 +242,9 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1320] p-5 text-xs text-slate-600 dark:text-slate-400 space-y-2">
-          <p className="font-semibold text-slate-900 dark:text-slate-100">Billing, Taxes &amp; Agentic x402 v2 Tollgate</p>
+          <p className="font-semibold text-slate-900 dark:text-slate-100">State 4 Billing Rail Switcher &amp; Agentic x402 v2 Tollgate</p>
           <p>
-            Subscriptions are processed via Polar.sh (Merchant of Record, handling global VAT/sales tax and receipts).
-            Unauthenticated autonomous AI agents calling <code dir="ltr">/api/v4/mcp</code> beyond the free daily allowance receive dual-rail HTTP 402 challenges (<code dir="ltr">PAYMENT-REQUIRED</code> x402 v2 + <code dir="ltr">WWW-Authenticate: Payment</code> MPP).
+            Monthly bills under $2,500/mo settle via Polar.sh (<code dir="ltr">Polar-Version: 2026-10</code>). Bills &gt;= $2,500/mo auto-switch to B2B Wire/ACH (~$25 flat) or <code dir="ltr">x402</code> Base USDC (when <code dir="ltr">TREASURY_WALLET</code> is bound), with an optional 15% Prepaid Annual Credit Toggle.
             See our <button type="button" onClick={() => navigate('/refund')} className="text-emerald-500 underline">Refund Policy</button>.
           </p>
         </div>
@@ -404,9 +403,9 @@ const receipt = await guard.verifyBlindMandate(blindProofPayload);`}
     refund: {
       title: 'Refund & Cancellation Policy — Sentinel Gateway',
       sections: [
-        'You may cancel your Pro ($49/mo) or Scale ($299/mo) subscription at any time from Dashboard -> Billing -> Manage Subscription. Access continues until the end of the current billing period.',
-        'First-time paid subscribers may request a full refund within 14 days of initial purchase if the service does not meet expectations by contacting support at /contact.',
-        'Approved refunds are processed through Polar.sh (Merchant of Record) back to the original payment method.',
+        'All commercial rails operate $0 upfront month-to-month with 1-click cancellation from Dashboard -> Billing -> Manage Subscription.',
+        'Settlements under $2,500/mo processed via Polar.sh (Merchant of Record, Polar-Version: 2026-10) may request a refund within 14 days of initial charge via /contact.',
+        'Optional prepaid annual credit balances are prorated per the executed Mutual Pilot DPA & Founding 10 Addendum.',
       ],
     },
     aup: {

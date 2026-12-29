@@ -103,3 +103,20 @@ See [`.agents/rules/v4-invariants.md`](.agents/rules/v4-invariants.md) for the c
 - **Hero Recovery Engines:** Zero-LLM `packages/core/src/rules/retailDeductions.ts` (Amazon `-SC`, Walmart OTIF/APDP, Target) and `packages/core/src/rules/agenticDisputes.ts` (Visa VAMP / Rule `4.1.23`, Mastercard ECM/GMAP, AP2/ACP/UCP).
 - **Baseline Lock:** Never modify/delete tag `v3.1.0-final` or force-push `origin/main`.
 
+## 12. Sentinel Gateway v6.0.0-autonomous-engine Permanent Locks
+
+- **Zero Linear SaaS Pricing:** NEVER reintroduce `$49/mo`, `$250/mo`, or `$299/mo` monthly linear subscriptions anywhere in code, UI, docs, Polar configs, or tests. The ONLY permitted `$49` figure is the **Rail 3 Amazon 1P micro-claim flat fee** (`$49` flat strictly for claims `< $500`).
+- **Locked Deal Rails (`packages/shared/src/dealRails.ts`):**
+  - Rail 1A PSP/PayFac VAS (`15 bps`, floor `$0.075`, cap `$0.35`; Founding 10 pre-Mar 1, 2027 24-mo lock `$0.25/$0.10` vs Standard `$0.29/$0.06`, live D1 counter `X / 10`).
+  - Rail 1B Ultra-Lean Hybrid (`$0.12/tx` flat `$0.08/$0.04` + `15%` won dispute `12%/3%`).
+  - Rail 2 White-Label OEM (`$0` license, `$0.08/seal` or `20%` of partner's `25%` win fee).
+  - Rail 3 Amazon 1P Deduction & Shortage Recovery (`80/15/5` agency split, `82/18` direct, `$49` flat `< $500`).
+  - State 4 Billing Rail Switcher (`< $2,500/mo` -> Polar `Polar-Version: 2026-10`; `>= $2,500/mo` -> B2B Wire/ACH `~$25` flat or `x402` Base USDC ONLY when `TREASURY_WALLET` bound; optional `15%` Prepaid Annual Credit Toggle).
+- **Zero Manual Sales Friction:** No "Book a Demo", "Contact Sales", Zoom queues, manual ticket forms, or hardcoded vanity counters. Everything is self-serve and D1-backed.
+- **Polar.sh Pin:** Always send `Polar-Version: 2026-10` on outbound Polar calls and `"api_version": "2026-10"` on webhooks ahead of the Jan 11, 2027 cutover.
+- **Crypto & Disclosure Locks:** PBKDF2 100K ceiling mitigated via `AUTH_PEPPER` HMAC-SHA256 hook; exact integer/BigInt odd-cent headroom in `zkMandate.ts`; `/api/v4/ledger/acr/:leafIndex` explicitly labeled `"SCITT-ACR JSON draft projection (non-CBOR)"`; `webcrypto_modern_algorithms` disclosed as opt-in.
+- **Unbound Settlement Secrets:** Keep `TREASURY_WALLET` and `MPP_VERIFIER_URL` strictly unbound in production until live settlement activation.
+- **Polite Scanner & Legal Locks:** Public `GET` headers only (`SentinelGateway-ReadinessScanner/6.0`), 1-click Re-scan + permanent D1 Opt-out; `/backtest` runs 100% browser-local (zero PII/PAN uploads); `/legal/pilot-dpa` MUST include the **Adult / Legal Guardian Co-Signature OR Holding Entity Authorized Signatory** block while founder is under age 18.
+- **D1 Database Lock:** Never overwrite `database_id` (`4ae1a224-f096-46b8-ac9e-b8017e1a57cc`) in `apps/worker/wrangler.jsonc`. Keep static exclusions (`!/assets/*`, `!/og/*`, `!/*.png`, `!/*.js`, `!/*.css`, `!/*.ico`) in `assets.run_worker_first`.
+
+

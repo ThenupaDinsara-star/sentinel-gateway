@@ -91,6 +91,7 @@ import {
   getCanonicalOrigin,
   type SeoEnv,
 } from './edgeSeo';
+import { recordLoop2VerifierHit } from './autonomousRouter';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -1850,8 +1851,11 @@ export function createV4Router() {
         { merkleRoot: entry.entryHash },
         c.env?.PQC_ATTESTATION_HMAC_SECRET
       );
+      c.header('X-Sentinel-ACR-Format', 'SCITT-ACR JSON draft projection (non-CBOR)');
       return c.json({
         format: 'json-projection',
+        disclosure: 'SCITT-ACR JSON draft projection (non-CBOR)',
+        cborEncoded: false,
         draft: 'draft-romo-scitt-agentic-commerce-receipts-01',
         acrClaims: {
           v: 1,
@@ -2016,7 +2020,12 @@ export function createV4Router() {
       if (!passport) {
         return c.json({ error: 'ZK_PASSPORT_NOT_FOUND', nullifier }, 404);
       }
-      return c.json(passport);
+      const loop2 = await recordLoop2VerifierHit(c.env, {
+        path: `/api/v4/zk/passport/${nullifier}`,
+        referrer: c.req.header('Referer') || c.req.header('Origin'),
+        artifactId: nullifier,
+      });
+      return c.json({ ...passport, loop2 });
     } catch (error) {
       if (error instanceof LedgerUnavailableError) {
         return c.json({ error: error.code }, 503);

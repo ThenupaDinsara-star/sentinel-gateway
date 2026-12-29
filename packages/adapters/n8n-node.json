@@ -1,0 +1,10 @@
+{
+  "name": "n8n-nodes-sentinel-gateway",
+  "displayName": "Sentinel Gateway ZK-Blind Gate",
+  "version": "6.0.0",
+  "license": "MIT",
+  "endpoint": "https://sentinel-gateway.acrn-vault.workers.dev/api/v4/zk/verify-cap",
+  "method": "POST",
+  "authHeader": "Authorization: Bearer <sg_live_key>",
+  "docsUrl": "https://sentinel-gateway.acrn-vault.workers.dev/docs"
+}

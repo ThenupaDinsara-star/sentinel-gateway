@@ -27,7 +27,27 @@ export function generateOpaqueToken(prefix: 'sg_sess_' | 'sg_live_' | 'sg_tok_' 
   return `${prefix}${b64url}`;
 }
 
-export async function hashPassword(password: string, configuredIters?: string): Promise<{
+async function applyAuthPepper(password: string, pepper?: string): Promise<Uint8Array> {
+  const secret = pepper?.trim();
+  if (!secret) {
+    return new TextEncoder().encode(password);
+  }
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(password));
+  return new Uint8Array(mac);
+}
+
+export async function hashPassword(
+  password: string,
+  configuredIters?: string | number,
+  authPepper?: string
+): Promise<{
   hash: string;
   salt: string;
 }> {
@@ -35,9 +55,10 @@ export async function hashPassword(password: string, configuredIters?: string): 
   const saltBytes = new Uint8Array(16);
   crypto.getRandomValues(saltBytes);
   const saltB64 = toBase64(saltBytes);
+  const peppered = await applyAuthPepper(password, authPepper);
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(password),
+    peppered,
     'PBKDF2',
     false,
     ['deriveBits']
@@ -54,15 +75,20 @@ export async function hashPassword(password: string, configuredIters?: string): 
   };
 }
 
-export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+export async function verifyPassword(
+  password: string,
+  stored: string,
+  authPepper?: string
+): Promise<boolean> {
   const parts = stored.split('$');
   if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
   const iters = Math.min(Math.max(1, Number(parts[1]) || 0), 100000);
   const saltBytes = fromBase64(parts[2]);
   const expectedBytes = fromBase64(parts[3]);
+  const peppered = await applyAuthPepper(password, authPepper);
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
-    new TextEncoder().encode(password),
+    peppered,
     'PBKDF2',
     false,
     ['deriveBits']

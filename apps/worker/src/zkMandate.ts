@@ -209,19 +209,28 @@ export async function proveZkCap(
     return { ok: false, status: 400, error: 'ZK_PROVE_INPUT_INVALID' };
   }
 
-  if (orderAmount > secretMaxCap) {
+  if (typeof secretMaxCap !== 'number' || !Number.isSafeInteger(secretMaxCap) || secretMaxCap < 0) {
+    if (!Number.isFinite(secretMaxCap) || secretMaxCap < 0) {
+      return { ok: false, status: 400, error: 'ZK_PROVE_INPUT_INVALID' };
+    }
+  }
+  const capCents = BigInt(Math.round(secretMaxCap));
+  const orderBig = BigInt(orderAmount);
+  const scaleBig = BigInt(unitScale);
+
+  if (orderBig > capCents) {
     return { ok: false, status: 400, error: 'ORDER_EXCEEDS_SECRET_CAP' };
   }
 
-  const headroom = Math.floor((secretMaxCap - orderAmount) / unitScale);
-  if (headroom < 0 || headroom > ZK_MAX_HEADROOM) {
+  // Exact integer/BigInt odd-cent headroom (zero floating-point drift)
+  const headroomBig = (capCents - orderBig) / scaleBig;
+  if (headroomBig < 0n || headroomBig > BigInt(ZK_MAX_HEADROOM)) {
     return { ok: false, status: 400, error: 'ZK_HEADROOM_OUT_OF_RANGE' };
   }
+  const headroom = Number(headroomBig);
 
   const normalizedNonce = spendNonce.trim();
   const H = await getH();
-  const orderBig = BigInt(orderAmount);
-  const scaleBig = BigInt(unitScale);
 
   const bitBlindings: bigint[] = [];
   const bitValues: bigint[] = [];

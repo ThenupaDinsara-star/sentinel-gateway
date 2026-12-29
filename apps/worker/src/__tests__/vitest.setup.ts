@@ -6,10 +6,15 @@ const MIGRATION_SQL = fs.readFileSync(
   path.resolve(__dirname, '../../migrations/0001_saas_init.sql'),
   'utf8'
 );
+const MIGRATION_V6_SQL = fs.readFileSync(
+  path.resolve(__dirname, '../../migrations/0002_autonomous_acquisition.sql'),
+  'utf8'
+);
 
 function createSqliteD1Adapter() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(MIGRATION_SQL);
+  sqlite.exec(MIGRATION_V6_SQL);
 
   function makeStatement(query: string, bound: unknown[] = []) {
     return {

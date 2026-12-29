@@ -1,0 +1,35 @@
+name: Batch Agentic Readiness Scan (Loop 6)
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      cohort:
+        description: 'Cohort tag (priority_psp, ucp_storefronts, cem_ea)'
+        required: false
+        default: 'priority_psp'
+
+permissions:
+  contents: read
+
+jobs:
+  batch-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run polite public-header batch scan
+        env:
+          APP_BASE_URL: https://sentinel-gateway.acrn-vault.workers.dev
+          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
+          SCAN_COHORT: ${{ github.event.inputs.cohort || 'priority_psp' }}
+        run: node scripts/batch-scan.mjs
+      - name: Ping IndexNow (optional)
+        if: env.INDEXNOW_KEY != ''
+        env:
+          APP_BASE_URL: https://sentinel-gateway.acrn-vault.workers.dev
+          INDEXNOW_KEY: ${{ secrets.INDEXNOW_KEY }}
+        run: node scripts/ping-indexnow.mjs

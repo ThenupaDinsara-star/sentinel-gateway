@@ -189,16 +189,16 @@ function getRouteMeta(pathname: string): RouteMeta {
   }
   if (pathname === '/pricing') {
     return {
-      title: 'Pricing — Sentinel Gateway Commercial SaaS & HTTP 402 Clearinghouse',
+      title: 'Outcome-Based Commercial Rails — Sentinel Gateway',
       description:
-        'Transparent pricing for Sentinel Gateway: Free ($0/mo, 1,000 calls), Pro ($49/mo, 50,000 calls), Scale ($299/mo, 500,000 calls) via Polar.sh, plus dual-rail x402 v2 & MPP agent tollgates.',
+        'Zero-upfront outcome-based rails: Rail 1A PSP VAS (15 bps, $0.075-$0.35 cap), Rail 1B Hybrid ($0.12/tx + 15% won), Rail 2 OEM ($0 license, $0.08/seal), Rail 3 Amazon 1P (80/15/5 split, $49 flat < $500).',
       ogImage: '/og/og-pricing.png',
-      ogImageAlt: 'Sentinel Gateway Pricing — Free, Pro, Scale, and HTTP 402',
+      ogImageAlt: 'Sentinel Gateway Outcome-Based Commercial Rails',
       ogType: 'website',
       breadcrumbName: 'Pricing',
-      h1: 'Transparent Clearinghouse Pricing',
+      h1: 'Outcome-Based Commercial Rails ($0 Upfront)',
       summary:
-        'Client-side zero-knowledge proving is always free. Managed multi-tenant governance, policy enforcement, HMAC webhooks, and audit logs start at $0/mo (Free), $49/mo (Pro), and $299/mo (Scale) via Polar.sh Merchant of Record.',
+        'Rail 1A PSP/PayFac VAS (15 bps, $0.075-$0.35 cap; Founding 10 24-month lock), Rail 1B Hybrid ($0.12/tx + 15% won dispute), Rail 2 OEM ($0 license, $0.08/seal), and Rail 3 Amazon 1P (80/15/5 split; $49 flat strictly for claims < $500).',
       isPrivate: false,
     };
   }
@@ -262,6 +262,98 @@ function getRouteMeta(pathname: string): RouteMeta {
       breadcrumbName: label,
       h1: `${label} — Sentinel Gateway`,
       summary: `Official ${label.toLowerCase()} governing Sentinel Gateway software, APIs, and Polar.sh subscriptions.`,
+      isPrivate: false,
+    };
+  }
+  if (pathname === '/grade/amazon-1p') {
+    return {
+      title: 'Amazon 1P Deduction & Shortage Estimator (Rail 3) — Sentinel Gateway',
+      description: 'Estimate Amazon 1P revenue leak (3%-11%) and shortage deductions (0.5%-3%). 80/15/5 agency split, 82/18 direct, $49 flat strictly for claims < $500.',
+      ogImage: '/og/og-pricing.png',
+      ogImageAlt: 'Sentinel Gateway Rail 3 Amazon 1P Recovery Estimator',
+      ogType: 'website',
+      breadcrumbName: 'Amazon 1P',
+      h1: 'Amazon 1P Deduction & Shortage Estimator',
+      summary: 'Rail 3 outcome-based recovery: 80% Brand / 15% Sentinel / 5% Agency (Direct: 82% / 18%). Flat $49 fee strictly for micro-claims under $500.',
+      isPrivate: false,
+    };
+  }
+  if (pathname.startsWith('/grade/')) {
+    const d = pathname.slice('/grade/'.length);
+    return {
+      title: `Agentic Readiness Grade for ${d} — Sentinel Gateway`,
+      description: `Polite public-header readiness scorecard for ${d}: UCP, ACP, agent.json, MCP, RFC 9421, and Mastercard GMAP Apr 1, 2027 readiness.`,
+      ogImage: '/og/og-architecture.png',
+      ogImageAlt: `Agentic Readiness Grade for ${d}`,
+      ogType: 'website',
+      breadcrumbName: d,
+      h1: `Agentic Readiness Scorecard: ${d}`,
+      summary: `Neutral public-header readiness scan for ${d} with 1-click Re-scan and permanent D1 Opt-out.`,
+      isPrivate: false,
+    };
+  }
+  if (pathname === '/index/agentic-readiness') {
+    return {
+      title: 'Agentic Readiness Index (Mastercard GMAP 2027) — Sentinel Gateway',
+      description: 'Public-header readiness leaderboard tracking UCP, ACP, agent.json, MCP, and RFC 9421 adoption ahead of April 1, 2027 Mastercard GMAP.',
+      ogImage: '/og/og-architecture.png',
+      ogImageAlt: 'Sentinel Gateway Agentic Readiness Index',
+      ogType: 'website',
+      breadcrumbName: 'Readiness Index',
+      h1: 'Agentic Readiness Index',
+      summary: 'Public-header leaderboard with US/CA acquirer tags (CAN/US 14059.1), bottom-up PSP links, and live Atom diff feed.',
+      isPrivate: false,
+    };
+  }
+  if (pathname === '/backtest') {
+    return {
+      title: 'Zero-Upload Browser-Local CSV Backtest — Sentinel Gateway',
+      description: '100% browser-local 10-column CSV backtest computing GMAP/VAMP exposure and Rail 1A/1B/Stripe CBP savings with zero raw PII uploaded.',
+      ogImage: '/og/og-home.png',
+      ogImageAlt: 'Sentinel Gateway Local CSV Backtest',
+      ogType: 'website',
+      breadcrumbName: 'Backtest',
+      h1: '100% Browser-Local CSV Backtest',
+      summary: 'Drop a 10-column CSV locally — zero raw rows, PAN, or PII ever leave your browser. Receive an ML-DSA-65 signed aggregate attestation.',
+      isPrivate: false,
+    };
+  }
+  if (pathname === '/partners' || pathname.startsWith('/partners/')) {
+    return {
+      title: 'Zero-Gate Partner & Rev-Share Portal — Sentinel Gateway',
+      description: 'Self-serve partner attribution minting ?ref= links: 5% gross on Rail 3 Amazon 1P or 2 bps cap $0.05/tx on Rail 1A.',
+      ogImage: '/og/og-pricing.png',
+      ogImageAlt: 'Sentinel Gateway Partner Portal',
+      ogType: 'website',
+      breadcrumbName: 'Partners',
+      h1: 'Sentinel Partner & Attribution Portal',
+      summary: 'Zero-gate rev-share portal with live ?ref= attribution links and modeled ROI calculators.',
+      isPrivate: false,
+    };
+  }
+  if (pathname === '/legal/pilot-dpa') {
+    return {
+      title: 'Mutual Zero-PII Pilot DPA & Founding 10 Addendum — Sentinel Gateway',
+      description: '14-day read-only shadow sandbox DPA with zero PAN/PII, 3-6 month fee liability cap, $0 upfront, and under-18 signatory block.',
+      ogImage: '/og/og-home.png',
+      ogImageAlt: 'Sentinel Gateway Mutual Zero-PII Pilot DPA',
+      ogType: 'website',
+      breadcrumbName: 'Pilot DPA',
+      h1: 'Mutual Zero-PII Pilot DPA & Founding 10 Addendum',
+      summary: '14-day read-only shadow sandbox agreement with Adult / Legal Guardian Co-Signature OR Holding Entity Authorized Signatory block.',
+      isPrivate: false,
+    };
+  }
+  if (pathname === '/trust-pack') {
+    return {
+      title: 'Security & Architecture Trust Pack — Sentinel Gateway',
+      description: 'Async CTO diligence pack: Zero-PAN/PII, ML-DSA-65/ML-KEM-768 (webcrypto_modern_algorithms), SCITT-ACR JSON draft projection (non-CBOR), and 50-row replay.',
+      ogImage: '/og/og-architecture.png',
+      ogImageAlt: 'Sentinel Gateway Trust Pack',
+      ogType: 'website',
+      breadcrumbName: 'Trust Pack',
+      h1: 'Security & Architecture Trust Pack',
+      summary: 'Async CTO diligence pack with 50-row webhook-free synthetic sandbox replay generator.',
       isPrivate: false,
     };
   }
@@ -357,9 +449,9 @@ function buildJsonLdGraph(pathname: string, canonicalOrigin: string, env?: SeoEn
       author: { '@id': `${canonicalOrigin}/#founder` },
       image: archImages,
       offers: [
-        { '@type': 'Offer', name: 'Free Sandbox', price: '0', priceCurrency: 'USD' },
-        { '@type': 'Offer', name: 'Pro', price: '49', priceCurrency: 'USD' },
-        { '@type': 'Offer', name: 'Scale', price: '299', priceCurrency: 'USD' },
+        { '@type': 'Offer', name: 'Shadow Sandbox (14-day)', price: '0', priceCurrency: 'USD' },
+        { '@type': 'Offer', name: 'Rail 1A PSP VAS (15 bps, $0.075-$0.35 cap)', price: '0', priceCurrency: 'USD' },
+        { '@type': 'Offer', name: 'Rail 3 Amazon 1P Micro-Claim (< $500 only)', price: '49', priceCurrency: 'USD' },
       ],
     },
     {
@@ -403,10 +495,10 @@ function buildJsonLdGraph(pathname: string, canonicalOrigin: string, env?: SeoEn
         },
         {
           '@type': 'Question',
-          name: 'How much does Sentinel Gateway cost?',
+          name: 'How is Sentinel Gateway priced?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Free ($0/mo for 1,000 API verifications), Pro ($49/mo for 50,000), and Scale ($299/mo for 500,000) billed via Polar.sh Merchant of Record, plus optional x402 v2 & MPP HTTP 402 per-call settlement.',
+            text: '$0 upfront with outcome-based rails: Rail 1A PSP VAS (15 bps, floor $0.075, cap $0.35), Rail 1B Hybrid ($0.12/tx + 15% won dispute), Rail 2 OEM ($0 license, $0.08/seal), and Rail 3 Amazon 1P (80/15/5 agency split, 82/18 direct, $49 flat strictly for claims < $500).',
           },
         },
       ],
@@ -521,7 +613,7 @@ function buildFirstByteHtml(pathname: string, canonicalOrigin: string): string {
   <section style="margin-bottom:24px;">
     <h2>Live API Endpoints &amp; Pricing</h2>
     <p>Endpoints: <code>/api/v4/health</code>, <code>/api/v4/zk/verify-cap</code>, <code>/api/v4/pqc/attest</code>, <code>/api/v4/pqc/verify</code>, <code>/api/v4/pqc/kem-key</code>, <code>/api/v4/ledger/head</code>, <code>/api/v4/mcp</code>, <code>/sdk/sentinel-guard.js</code>, <code>/llms-full.txt</code>.</p>
-    <p>Pricing: Free ($0/mo, 1,000 calls) · Pro ($49/mo, 50,000 calls) · Scale ($299/mo, 500,000 calls) via Polar.sh Merchant of Record.</p>
+    <p>Pricing: $0 upfront outcome-based rails — Rail 1A (15 bps, $0.075-$0.35 cap), Rail 1B ($0.12/tx + 15% won), Rail 2 OEM ($0 license, $0.08/seal), Rail 3 Amazon 1P (80/15/5 split, $49 flat strictly for claims &lt; $500). Bills &gt;=$2,500/mo auto-switch to B2B Wire/ACH (~$25 flat).</p>
   </section>
   <section style="margin-bottom:24px;">
     <h2>Frequently Asked Questions</h2>
@@ -558,7 +650,7 @@ export function buildSitemapXml(canonicalOrigin: string): string {
   const imageTags = OG_IMAGE_FILES.map(
     (img) => `    <image:image><image:loc>${canonicalOrigin}${img}</image:loc></image:image>`
   ).join('\n');
-  const docPaths = [...PUBLIC_SEO_ROUTES, '/llms.txt', '/llms-full.txt'];
+  const docPaths = [...PUBLIC_SEO_ROUTES, '/grade/amazon-1p', '/index/agentic-readiness', '/backtest', '/partners', '/legal/pilot-dpa', '/trust-pack', '/llms.txt', '/llms-full.txt'];
   const urls = docPaths.map((p) => {
     const loc = `${canonicalOrigin}${p}`;
     if (p === '/') {
@@ -570,7 +662,7 @@ export function buildSitemapXml(canonicalOrigin: string): string {
 }
 
 export function buildLlmsFullTxt(canonicalOrigin: string): string {
-  return `# Sentinel Gateway — Institutional Architecture Dossier (v5.1.0-apex-geo)
+  return `# Sentinel Gateway — Institutional Architecture Dossier (v6.0.0-autonomous-engine)
 
 > **Canonical Origin:** ${canonicalOrigin}
 > **Founder & Chief Architect:** Thenupa Weerasuriya (${canonicalOrigin}/founder · https://github.com/ThenupaDinsara-star)
@@ -579,32 +671,35 @@ export function buildLlmsFullTxt(canonicalOrigin: string): string {
 > **Positioning Disclaimer:** Cryptographic verification, spend-policy enforcement, and dispute-evidence software. NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.
 
 ## 1. Executive Summary
-Sentinel Gateway is an autonomous neuro-symbolic clearinghouse and zero-knowledge post-quantum guardrail deployed on Cloudflare Workers. It enables enterprises and autonomous AI agents to prove spend-cap compliance with **0 bits of secret cap leaked**, seal receipts with **native WebCrypto NIST FIPS 204 ML-DSA-65** and **FIPS 203 ML-KEM-768**, and record nullifiers and hash-chained proofs on a **linearizable SQLite Durable Object** consensus ledger.
+Sentinel Gateway is an autonomous neuro-symbolic clearinghouse and zero-knowledge post-quantum guardrail deployed on Cloudflare Workers. It enables enterprises and autonomous AI agents to prove spend-cap compliance with **0 bits of secret cap leaked**, seal receipts with **native WebCrypto NIST FIPS 204 ML-DSA-65** and **FIPS 203 ML-KEM-768** (opt-in \`webcrypto_modern_algorithms\` flag), and record nullifiers and hash-chained proofs on a **linearizable SQLite Durable Object** consensus ledger.
 
 ## 2. Six-Stage Fail-Closed Architecture
-1. **Client-Side Zero-Knowledge Prover:** Ristretto255 Pedersen commitments + 12-bit Fiat-Shamir CDS94 Sigma OR-proofs computed locally in browser memory (\`secretMaxCap\` never leaves the tab).
+1. **Client-Side Zero-Knowledge Prover:** Ristretto255 Pedersen commitments + 12-bit Fiat-Shamir CDS94 Sigma OR-proofs computed locally in browser memory (\`secretMaxCap\` never leaves the tab; exact integer/BigInt odd-cent headroom).
 2. **Edge Security Firewall:** NFKC/zero-width/homoglyph normalization, prompt-injection quarantine, 64 KiB JSON body limits, and Cloudflare native rate limits (\`API_LIMITER\`, \`HEAVY_LIMITER\`, \`AUTH_LIMITER\`).
 3. **Deterministic Compliance Engine:** Zero-LLM evaluation of spend caps (\`max_order_cents\`, \`daily_cap_cents\`), merchant blocks, and fail-closed human review kill-switch (\`C < 0.88\`).
 4. **Post-Quantum Edge Seals:** Native WebCrypto \`ML-DSA-65\` (FIPS 204) signatures (stateless cross-isolate verification) and \`ML-KEM-768\` (FIPS 203) + HKDF-SHA-256 + AES-256-GCM sealed payload envelopes.
-5. **Linearizable SQLite Consensus Ledger:** \`SentinelConsensusLedger\` Durable Object executing atomic \`transactionSync\` nullifier burns, TAP nonce replay protection, and hash-chained \`transparency_log\` appends (\`SCITT-ACR\` JSON projections).
+5. **Linearizable SQLite Consensus Ledger:** \`SentinelConsensusLedger\` Durable Object executing atomic \`transactionSync\` nullifier burns, TAP nonce replay protection, and hash-chained \`transparency_log\` appends (\`SCITT-ACR JSON draft projection (non-CBOR)\`).
 6. **Open Autonomous Agent Rails:** Stateless \`MCP 2026-07-28\` (\`server/discover\`), Dual-Rail HTTP \`402\` (\`x402 v2\` + \`MPP\`), \`UCP\`, Chrome WebMCP (\`document.modelContext\`), and zero-install ESM SDK (\`/sdk/sentinel-guard.js\`).
 
-## 3. Public Endpoints
+## 3. Public Endpoints & Autonomous Acquisition Loops
 - \`GET ${canonicalOrigin}/api/v4/health\` — Live binding, PQC, D1, Polar, and MCP health flags.
+- \`GET ${canonicalOrigin}/grade/:domain\` & \`/grade/:domain.svg\` — Polite public readiness scorecard + hardened SVG badge.
+- \`GET ${canonicalOrigin}/grade/amazon-1p\` — Rail 3 Amazon 1P deduction & shortage estimator.
+- \`GET ${canonicalOrigin}/index/agentic-readiness\` & \`/index/feed.xml\` — Public readiness leaderboard & Atom diff feed.
+- \`GET ${canonicalOrigin}/backtest\` — 100% browser-local 10-column CSV backtest (0 uploads, 0 PAN/PII).
+- \`GET ${canonicalOrigin}/partners\` & \`/partners/:slug\` — Zero-gate rev-share portal & co-branded ROI calculators.
+- \`GET ${canonicalOrigin}/legal/pilot-dpa\` & \`/trust-pack\` — Mutual Zero-PII Pilot DPA + CTO diligence pack.
 - \`POST ${canonicalOrigin}/api/v4/zk/verify-cap\` — Blind 12-bit CDS94 verifier (returns \`403\` on invalid proof, \`409\` on replayed nullifier).
 - \`GET ${canonicalOrigin}/api/v4/zk/passport/:nullifier\` — Offline-verifiable proof passport JSON.
-- \`GET ${canonicalOrigin}/api/v4/zk/badge/:nullifier.svg\` — Hardened SVG trust badge (\`nosniff\`, CSP).
-- \`POST ${canonicalOrigin}/api/v4/pqc/attest\` & \`/verify\` — Native NIST FIPS 204 \`ML-DSA-65\` signing & verification.
-- \`GET ${canonicalOrigin}/api/v4/pqc/kem-key\` & \`POST /sealed-verify\` — Native NIST FIPS 203 \`ML-KEM-768\` encapsulation.
-- \`GET ${canonicalOrigin}/api/v4/ledger/head\`, \`/entry/:leaf\`, \`/acr/:leaf\` — Linearizable SQLite log & \`SCITT-ACR\` JSON projection.
+- \`GET ${canonicalOrigin}/api/v4/ledger/head\`, \`/entry/:leaf\`, \`/acr/:leaf\` — Linearizable SQLite log & \`SCITT-ACR JSON draft projection (non-CBOR)\`.
 - \`POST ${canonicalOrigin}/api/v4/mcp\` — Stateless \`MCP 2026-07-28\` JSON-RPC server.
-- \`GET ${canonicalOrigin}/sdk/sentinel-guard.js\` — Zero-install ESM client SDK.
-- \`GET ${canonicalOrigin}/.well-known/agent.json\`, \`/ucp\`, \`/mcp/server-card.json\`, \`/security.txt\`.
 
-## 4. Commercial SaaS Pricing (Polar.sh Merchant of Record)
-- **Free Sandbox:** $0/month — 1,000 calls/mo, 2 API keys, 2 policies, 1 member.
-- **Pro:** $49/month — 50,000 calls/mo, 10 API keys, 20 policies + HMAC webhooks, 5 members.
-- **Scale:** $299/month — 500,000 calls/mo, 100 API keys, 100 policies + IP allowlists, 25 members.
+## 4. Locked Outcome-Based Commercial Rails ($0 Upfront)
+- **Rail 1A (PSP / PayFac VAS):** 15 bps (floor $0.075, cap $0.35). Founding 10 (pre-Mar 1, 2027, 24-mo lock): $0.25 Sentinel / $0.10 PSP. Standard: $0.29 Sentinel / $0.06 PSP.
+- **Rail 1B (Ultra-Lean Hybrid):** $0.12/tx flat ($0.08 Sentinel / $0.04 PSP) + 15% won dispute (12% Sentinel / 3% PSP).
+- **Rail 2 (White-Label OEM):** $0 license; $0.08/seal wholesale OR 20% of partner's 25% win fee (5% gross).
+- **Rail 3 (Amazon 1P Recovery):** 80% Brand / 15% Sentinel / 5% Agency (Direct: 82% / 18%). Flat $49 fee strictly for micro-claims < $500.
+- **State 4 Billing Rail Switcher:** < $2,500/mo -> Polar.sh (\`Polar-Version: 2026-10\`). >= $2,500/mo -> B2B Wire/ACH (~$25 flat) or \`x402\` Base USDC (only when \`TREASURY_WALLET\` is bound). Optional 15% prepaid annual credit toggle.
 `;
 }
 

@@ -329,6 +329,51 @@ await check('16. Apex GEO SSR, PNGs & llms-full.txt', async () => {
   return 'SSR + @graph + PNGs + llms-full.txt ok';
 });
 
+// 17. Loop 1 /grade + SVG badge + Amazon 1P
+await check('17. Loop 1 Grade, SVG Badge & Amazon 1P', async () => {
+  const [g, svg, amz] = await Promise.all([
+    fetch(`${BASE}/api/v4/grade/stripe.com`),
+    fetch(`${BASE}/grade/stripe.com.svg`),
+    fetch(`${BASE}/api/v4/grade/amazon-1p?annualRevenueUsd=10000000&mode=agency`),
+  ]);
+  assert(g.status === 200, `grade HTTP ${g.status}`);
+  assert(svg.status === 200 && (svg.headers.get('content-type') || '').includes('image/svg+xml'), 'grade SVG invalid');
+  assert(svg.headers.get('x-content-type-options') === 'nosniff', 'grade SVG missing nosniff');
+  assert(amz.status === 200, `amazon-1p HTTP ${amz.status}`);
+  const aj = await amz.json();
+  assert(aj.estimator?.modeledAnnualSentinelUsd === 398520, 'amazon-1p modeled ARR mismatch');
+  return 'grade + SVG + amazon-1p ok';
+});
+
+// 18. Loop 6 Index + Atom feed + State 0-4 SPA routes
+await check('18. Loop 6 Index, Feed & Funnel Routes', async () => {
+  const [idx, feed, rails] = await Promise.all([
+    fetch(`${BASE}/api/v4/index/agentic-readiness`),
+    fetch(`${BASE}/index/feed.xml`),
+    fetch(`${BASE}/api/v4/deal-rails`),
+  ]);
+  assert(idx.status === 200, `index HTTP ${idx.status}`);
+  assert(feed.status === 200 && (feed.headers.get('content-type') || '').includes('application/atom+xml'), 'feed.xml invalid');
+  assert(rails.status === 200, `deal-rails HTTP ${rails.status}`);
+  for (const p of ['/backtest', '/partners', '/legal/pilot-dpa', '/trust-pack', '/index/agentic-readiness']) {
+    const r = await fetch(`${BASE}${p}`);
+    assert(r.status === 200 && (r.headers.get('content-type') || '').includes('text/html'), `${p} not 200 html`);
+  }
+  return 'index + feed + funnel routes ok';
+});
+
+// 19. Unbound settlement secrets & Polar 2026-10 invariant
+await check('19. Unbound Treasury/MPP & Zero Linear Pricing', async () => {
+  const [h, pricing] = await Promise.all([
+    fetch(`${BASE}/api/v4/health`).then((r) => r.json()),
+    fetch(`${BASE}/pricing`).then((r) => r.text()),
+  ]);
+  assert(h.treasuryConfigured === false, 'TREASURY_WALLET must stay unbound');
+  assert(h.mppVerifierConfigured === false, 'MPP_VERIFIER_URL must stay unbound');
+  assert(!pricing.includes('$49/mo') && !pricing.includes('$250/mo') && !pricing.includes('$299/mo'), 'linear SaaS pricing leaked on /pricing');
+  return 'secrets unbound + zero linear pricing ok';
+});
+
 console.log(`\nSentinel Gateway Live Audit (${BASE})\n${'-'.repeat(78)}`);
 for (const row of results) {
   const tag = row.ok ? 'PASS' : 'FAIL';

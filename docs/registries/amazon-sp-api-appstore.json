@@ -1,0 +1,12 @@
+{
+  "appName": "Sentinel Gateway — Amazon 1P Deduction & Shortage Recovery (Rail 3)",
+  "listingFeeUsd": 0,
+  "rail": "rail_3_amazon_1p",
+  "agencySplit": "80% Brand / 15% Sentinel / 5% Agency",
+  "directSplit": "82% Brand / 18% Sentinel",
+  "microClaimFlatFeeUsd": 49,
+  "microClaimThresholdUsd": 500,
+  "estimatorUrl": "https://sentinel-gateway.acrn-vault.workers.dev/grade/amazon-1p",
+  "verifierFooter": "Every exported packet links /api/v4/zk/passport/:nullifier and /api/v4/ledger/acr/:leafIndex (SCITT-ACR JSON draft projection (non-CBOR)).",
+  "shopifyNote": "Phase 2 Shopify connector accounts for expiring offline tokens effective Jan 1, 2027."
+}

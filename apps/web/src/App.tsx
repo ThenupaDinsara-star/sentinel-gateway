@@ -68,6 +68,9 @@ const VerifyProofPage = lazy(() =>
 const AdminConsolePage = lazy(() =>
   import('./pages/AdminAndVerifyPages').then((m) => ({ default: m.AdminConsolePage }))
 );
+const AutonomousPages = lazy(() =>
+  import('./pages/AutonomousPages').then((m) => ({ default: m.AutonomousPages }))
+);
 
 interface NavItem {
   id: WorkspaceId;
@@ -622,6 +625,14 @@ function WorkbenchShell() {
                     route={pathname.slice(1) as 'about' | 'founder' | 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup'}
                     navigate={navigate}
                   />
+                ) : pathname.startsWith('/grade/') ||
+                  pathname === '/index/agentic-readiness' ||
+                  pathname === '/backtest' ||
+                  pathname === '/partners' ||
+                  pathname.startsWith('/partners/') ||
+                  pathname === '/legal/pilot-dpa' ||
+                  pathname === '/trust-pack' ? (
+                  <AutonomousPages pathname={pathname} navigate={navigate} />
                 ) : pathname.startsWith('/verify/') ? (
                   <VerifyProofPage nullifier={decodeURIComponent(pathname.slice('/verify/'.length))} navigate={navigate} />
                 ) : pathname === '/admin' ? (
@@ -696,6 +707,11 @@ function WorkbenchShell() {
         <footer className="app-footer border-t border-border bg-surface px-5 md:px-8 py-3 text-[12px] text-fg-dim flex flex-wrap items-center justify-between gap-3 shrink-0">
           <p className="leading-relaxed max-w-3xl">{dict.disclaimerBanner}</p>
           <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <button type="button" onClick={() => navigate('/index/agentic-readiness')} className="hover:text-fg">Index</button>
+            <button type="button" onClick={() => navigate('/backtest')} className="hover:text-fg">Backtest</button>
+            <button type="button" onClick={() => navigate('/partners')} className="hover:text-fg">Partners</button>
+            <button type="button" onClick={() => navigate('/legal/pilot-dpa')} className="hover:text-fg">Pilot DPA</button>
+            <button type="button" onClick={() => navigate('/trust-pack')} className="hover:text-fg">Trust Pack</button>
             <button type="button" onClick={() => navigate('/about')} className="hover:text-fg">About</button>
             <button type="button" onClick={() => navigate('/founder')} className="hover:text-fg">Founder</button>
             <button type="button" onClick={() => navigate('/pricing')} className="hover:text-fg">Pricing</button>

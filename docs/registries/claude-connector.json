@@ -1,0 +1,9 @@
+{
+  "name": "Sentinel Gateway",
+  "protocol": "mcp",
+  "protocolVersion": "2026-07-28",
+  "transport": "streamable-http",
+  "url": "https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp",
+  "registryTarget": "official-mcp-registry-and-glama",
+  "deprecatedExcluded": ["smithery-shutdown-2026-10-31"]
+}

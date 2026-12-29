@@ -1,0 +1,13 @@
+{
+  "name": "sentinel-audit",
+  "version": "6.0.0",
+  "description": "Zero-bloat MIT CLI outputting an A+ to F Agentic Readiness Scorecard via Sentinel Gateway.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "sentinel-audit": "./bin/cli.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

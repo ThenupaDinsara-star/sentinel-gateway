@@ -6,7 +6,7 @@
     "url": "https://github.com/ThenupaDinsara-star/sentinel-gateway",
     "source": "github"
   },
-  "version": "5.1.0",
+  "version": "6.0.0",
   "remotes": [
     {
       "type": "streamable-http",
