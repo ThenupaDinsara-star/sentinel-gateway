@@ -24,6 +24,34 @@
       "storage": "sqlite"
     }
   },
+  "d1_databases": [
+    {
+      "binding": "SAAS_DB",
+      "database_name": "sentinel-saas",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "API_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    {
+      "name": "HEAVY_LIMITER",
+      "namespace_id": "1002",
+      "simple": { "limit": 30, "period": 60 }
+    },
+    {
+      "name": "AUTH_LIMITER",
+      "namespace_id": "1003",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  },
   "build": {
     "command": "npm --prefix ../web run build"
   },
@@ -32,17 +60,16 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": [
+      "/api/*",
       "/.well-known/*",
+      "/sdk/*",
       "/llms.txt",
+      "/robots.txt",
+      "/sitemap.xml",
       "/a2a*",
       "/health",
       "/v1/*",
-      "/api/v1/*",
-      "/api/v4/*",
-      "/api/ingest/email",
       "/mcp",
-      "/sdk/*",
-      "/verify/*",
       "/r/*"
     ]
   }

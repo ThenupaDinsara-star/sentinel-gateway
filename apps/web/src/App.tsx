@@ -14,10 +14,13 @@ import {
   Moon,
   Sun,
   Search,
+  Bell,
+  User,
   type LucideIcon,
 } from 'lucide-react';
 import { APP_VERSION } from './config/version';
 import { apiRequest } from './lib/api';
+import { saasFetch, type SaasMeResponse } from './lib/saasApi';
 import { safeStorage, STORAGE_KEYS } from './lib/storage';
 import { DICTIONARY, I18N, Ltr, type Locale, type WorkspaceId } from './i18n/index';
 import { SentinelLogo } from './components/Icons';
@@ -49,6 +52,21 @@ const AuditSlaDocs = lazy(() =>
 );
 const EmbedApp = lazy(() =>
   import('./components/EmbedApp').then((m) => ({ default: m.EmbedApp }))
+);
+const AuthPages = lazy(() =>
+  import('./pages/AuthPages').then((m) => ({ default: m.AuthPages }))
+);
+const AccountWorkspace = lazy(() =>
+  import('./pages/AccountWorkspace').then((m) => ({ default: m.AccountWorkspace }))
+);
+const MarketingAndLegalPages = lazy(() =>
+  import('./pages/MarketingAndLegalPages').then((m) => ({ default: m.MarketingAndLegalPages }))
+);
+const VerifyProofPage = lazy(() =>
+  import('./pages/AdminAndVerifyPages').then((m) => ({ default: m.VerifyProofPage }))
+);
+const AdminConsolePage = lazy(() =>
+  import('./pages/AdminAndVerifyPages').then((m) => ({ default: m.AdminConsolePage }))
 );
 
 interface NavItem {
@@ -149,6 +167,35 @@ function WorkbenchShell() {
     meta: null,
   });
 
+  const [pathname, setPathname] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname || '/' : '/'
+  );
+  const [me, setMe] = useState<SaasMeResponse>({ authenticated: false });
+
+  const navigate = useCallback((to: string) => {
+    if (typeof window !== 'undefined') {
+      const target = to.startsWith('/') ? to : `/${to}`;
+      window.history.pushState({}, '', target);
+      setPathname(target.split('?')[0] || '/');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    setMobileOpen(false);
+  }, []);
+
+  const refreshMe = useCallback(async () => {
+    const res = await saasFetch<SaasMeResponse>('/api/v4/auth/me');
+    if (res.ok && res.data) {
+      setMe(res.data);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMe();
+    const onPop = () => setPathname(window.location.pathname || '/');
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [refreshMe]);
+
   const t = I18N[locale];
   const dict = DICTIONARY[locale];
 
@@ -227,9 +274,12 @@ function WorkbenchShell() {
   }, []);
 
   const selectWorkspace = useCallback((id: WorkspaceId) => {
+    if (pathname !== '/') {
+      navigate('/');
+    }
     setWorkspace(id);
     setMobileOpen(false);
-  }, []);
+  }, [pathname, navigate]);
 
   const renderNavGroups = (isCollapsed: boolean) => (
     <div className="py-4 space-y-5">
@@ -398,6 +448,28 @@ function WorkbenchShell() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <nav className="hidden xl:flex items-center gap-1 text-[12px] font-medium text-fg-muted me-1">
+              <button type="button" onClick={() => navigate('/pricing')} className="px-2 py-1 rounded hover:bg-elevated hover:text-fg">
+                Pricing
+              </button>
+              <button type="button" onClick={() => navigate('/docs')} className="px-2 py-1 rounded hover:bg-elevated hover:text-fg">
+                Docs
+              </button>
+              <button type="button" onClick={() => navigate('/status')} className="px-2 py-1 rounded hover:bg-elevated hover:text-fg">
+                Status
+              </button>
+              {me.authenticated && (
+                <button type="button" onClick={() => navigate('/dashboard')} className="px-2 py-1 rounded hover:bg-elevated hover:text-fg">
+                  Dashboard
+                </button>
+              )}
+              {me.isAdmin && (
+                <button type="button" onClick={() => navigate('/admin')} className="px-2 py-1 rounded hover:bg-elevated text-pass">
+                  Admin
+                </button>
+              )}
+            </nav>
+
             <HealthPill
               health={health}
               onRefresh={pingHealth}
@@ -405,6 +477,37 @@ function WorkbenchShell() {
               offlineLabel={dict.offline}
               locale={locale}
             />
+
+            {me.authenticated && (
+              <button
+                type="button"
+                onClick={() => navigate('/dashboard')}
+                className="relative p-1.5 rounded-md bg-elevated hover:bg-subtle text-fg-muted hover:text-fg"
+                title="Notifications"
+                aria-label="Notifications"
+              >
+                <Bell className="w-4 h-4" strokeWidth={1.5} />
+                {(me.unreadNotifications || 0) > 0 && (
+                  <span className="absolute -top-1 -end-1 px-1 min-w-[16px] h-4 rounded-full bg-pass text-white text-[10px] font-mono flex items-center justify-center">
+                    {me.unreadNotifications}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => navigate(me.authenticated ? '/dashboard' : '/login')}
+              className="ease-sentinel inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-elevated hover:bg-subtle text-[12px] font-medium text-fg"
+            >
+              <User className="w-3.5 h-3.5 text-pass" strokeWidth={1.6} />
+              <span>{me.authenticated ? (me.workspace?.name || 'Account') : 'Sign In'}</span>
+              {me.authenticated && me.workspace?.plan && (
+                <span className="px-1.5 py-0.5 rounded bg-pass/15 text-pass text-[10px] font-mono uppercase">
+                  {me.workspace.plan}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -478,7 +581,54 @@ function WorkbenchShell() {
 
         {/* Naturally Scrollable Workspace Viewport */}
         <main className="print-full flex-1 min-w-0">
-          {workspace === 'mission' ? (
+          {pathname !== '/' ? (
+            <ErrorBoundary locale={locale} label="Sentinel">
+              <Suspense fallback={<WorkspaceSkeleton label={dict.loadingWorkspace} />}>
+                {pathname === '/login' ||
+                pathname === '/signup' ||
+                pathname === '/forgot-password' ||
+                pathname === '/reset-password' ||
+                pathname === '/verify-email' ||
+                pathname === '/accept-invite' ? (
+                  <AuthPages
+                    mode={pathname.slice(1) as 'login' | 'signup' | 'forgot-password' | 'reset-password' | 'verify-email' | 'accept-invite'}
+                    navigate={navigate}
+                    onAuthSuccess={refreshMe}
+                  />
+                ) : pathname === '/dashboard' || pathname === '/billing' || pathname === '/settings' ? (
+                  <AccountWorkspace
+                    me={me}
+                    initialTab={pathname === '/billing' ? 'billing' : pathname === '/settings' ? 'settings' : 'overview'}
+                    navigate={navigate}
+                    refreshMe={refreshMe}
+                  />
+                ) : pathname === '/pricing' ||
+                  pathname === '/docs' ||
+                  pathname === '/status' ||
+                  pathname === '/contact' ||
+                  pathname === '/privacy' ||
+                  pathname === '/terms' ||
+                  pathname === '/refund' ||
+                  pathname === '/aup' ? (
+                  <MarketingAndLegalPages
+                    route={pathname.slice(1) as 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup'}
+                    navigate={navigate}
+                  />
+                ) : pathname.startsWith('/verify/') ? (
+                  <VerifyProofPage nullifier={decodeURIComponent(pathname.slice('/verify/'.length))} navigate={navigate} />
+                ) : pathname === '/admin' ? (
+                  <AdminConsolePage />
+                ) : (
+                  <div className="mx-auto max-w-md px-4 py-12 text-center space-y-3">
+                    <p className="text-sm text-fg-muted">Route not found.</p>
+                    <button type="button" onClick={() => navigate('/')} className="rounded-lg bg-emerald-600 text-white px-4 py-2 text-xs">
+                      Return to Command Center
+                    </button>
+                  </div>
+                )}
+              </Suspense>
+            </ErrorBoundary>
+          ) : workspace === 'mission' ? (
             <ErrorBoundary locale={locale} label={t.nav.mission.label}>
               <AgentMissionControl
                 locale={locale}
@@ -536,10 +686,17 @@ function WorkbenchShell() {
 
         {/* Clean Un-Truncated Wrapping Footer */}
         <footer className="app-footer border-t border-border bg-surface px-5 md:px-8 py-3 text-[12px] text-fg-dim flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <p className="leading-relaxed max-w-4xl">{dict.disclaimerBanner}</p>
-          <Ltr className="hidden sm:inline font-mono text-[11px] text-fg-dim whitespace-nowrap">
-            {dict.kbdHints}
-          </Ltr>
+          <p className="leading-relaxed max-w-3xl">{dict.disclaimerBanner}</p>
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <button type="button" onClick={() => navigate('/pricing')} className="hover:text-fg">Pricing</button>
+            <button type="button" onClick={() => navigate('/docs')} className="hover:text-fg">Docs</button>
+            <button type="button" onClick={() => navigate('/status')} className="hover:text-fg">Status</button>
+            <button type="button" onClick={() => navigate('/contact')} className="hover:text-fg">Contact</button>
+            <button type="button" onClick={() => navigate('/privacy')} className="hover:text-fg">Privacy</button>
+            <button type="button" onClick={() => navigate('/terms')} className="hover:text-fg">Terms</button>
+            <button type="button" onClick={() => navigate('/refund')} className="hover:text-fg">Refund</button>
+            <button type="button" onClick={() => navigate('/aup')} className="hover:text-fg">AUP</button>
+          </div>
         </footer>
       </div>
 

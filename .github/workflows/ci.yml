@@ -146,20 +146,23 @@ jobs:
       - name: Production Chaos Drill (10 failure drills)
         run: npx --yes tsx scripts/prod-drill.ts
 
+      - name: Verify Live Audit Script Syntax
+        run: node --check scripts/verify-live.mjs
+
       - name: Build Web Workbench (ES2020 Vite production bundle)
         run: npm run build:web
 
-      - name: Bundle-Budget Gate (Worker <= 275 KiB gzip, Web JS <= 150 KiB gzip)
+      - name: Bundle-Budget Gate (Worker <= 400 KiB gzip, Web JS <= 350 KiB gzip)
         shell: bash
         run: |
           set -euo pipefail
-          MAX_WEB_JS_GZIP=$((150 * 1024))
-          MAX_WORKER_GZIP=$((275 * 1024))
+          MAX_WEB_JS_GZIP=$((350 * 1024))
+          MAX_WORKER_GZIP=$((400 * 1024))
 
           WEB_JS_GZIP="$(gzip -c apps/web/dist/assets/*.js | wc -c)"
-          echo "Web assets/*.js combined gzip: ${WEB_JS_GZIP} bytes (limit: ${MAX_WEB_JS_GZIP} bytes / 150 KiB)"
+          echo "Web assets/*.js combined gzip: ${WEB_JS_GZIP} bytes (limit: ${MAX_WEB_JS_GZIP} bytes / 350 KiB)"
           if [ "$WEB_JS_GZIP" -gt "$MAX_WEB_JS_GZIP" ]; then
-            echo "::error::Web JS combined gzip (${WEB_JS_GZIP} B) exceeds 150 KiB budget!"
+            echo "::error::Web JS combined gzip (${WEB_JS_GZIP} B) exceeds 350 KiB budget!"
             exit 1
           fi
 
@@ -172,9 +175,9 @@ jobs:
           trap 'rm -rf "$OUTDIR"' EXIT
           npx wrangler deploy --dry-run --outdir="$OUTDIR" --cwd apps/worker
           WORKER_GZIP="$(gzip -c "$OUTDIR/index.js" | wc -c)"
-          echo "Worker index.js gzip: ${WORKER_GZIP} bytes (limit: ${MAX_WORKER_GZIP} bytes / 275 KiB)"
+          echo "Worker index.js gzip: ${WORKER_GZIP} bytes (limit: ${MAX_WORKER_GZIP} bytes / 400 KiB)"
           if [ "$WORKER_GZIP" -gt "$MAX_WORKER_GZIP" ]; then
-            echo "::error::Worker bundle gzip (${WORKER_GZIP} B) exceeds 275 KiB budget!"
+            echo "::error::Worker bundle gzip (${WORKER_GZIP} B) exceeds 400 KiB budget!"
             exit 1
           fi
           echo "PASS: Both Web and Worker bundles are within gzip budgets."

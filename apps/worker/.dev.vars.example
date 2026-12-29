@@ -1,0 +1,27 @@
+# Sentinel Gateway Worker Environment Variables (.dev.vars.example)
+# Copy to .dev.vars for local wrangler dev or set via `wrangler secret put <NAME>`.
+
+# Polar.sh Merchant of Record Billing (2026-10)
+POLAR_ENV=sandbox
+POLAR_ACCESS_TOKEN=
+POLAR_WEBHOOK_SECRET=
+POLAR_WEBHOOK_FORMAT=standard
+POLAR_PRODUCT_PRO_ID=
+POLAR_PRODUCT_SCALE_ID=
+
+# On-chain / MPP Settlement (optional; fails closed until configured)
+TREASURY_WALLET=
+MPP_VERIFIER_URL=
+MPP_CHALLENGE_SECRET=
+PQC_ATTESTATION_HMAC_SECRET=
+
+# Transactional Email (Resend REST API; queues to D1 email_outbox in sandbox when unset)
+RESEND_API_KEY=
+EMAIL_FROM=noreply@sentinel-gateway.example
+
+# SaaS Security, Admin & CORS
+ADMIN_EMAILS=
+ALLOWED_ORIGINS=https://sentinel-gateway.acrn-vault.workers.dev
+APP_BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev
+TOTP_ENC_KEY=
+PBKDF2_ITERATIONS=100000

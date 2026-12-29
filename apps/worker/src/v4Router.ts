@@ -77,6 +77,13 @@ import {
   LedgerUnavailableError,
   type ConsensusLedgerBinding,
 } from './consensusLedger';
+import type { SaasEnv } from './saas/db';
+import { enforceRateLimit } from './saas/httpSecurity';
+import {
+  authenticateAndEnforceApiKey,
+  recordUsageAndDeliverWebhooks,
+  type ApiKeyAuthResult,
+} from './saas/keysAndPoliciesRouter';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -247,7 +254,8 @@ function getWebhookSecret(env?: { INGEST_WEBHOOK_SECRET?: string; SENTINEL_WEBHO
 }
 
 type V4Env = LedgerPersistEnv &
-  SettlementEnv & {
+  SettlementEnv &
+  SaasEnv & {
     INGEST_WEBHOOK_SECRET?: string;
     SENTINEL_WEBHOOK_SECRET?: string;
     SENTINEL_API_KEYS?: string;
@@ -260,6 +268,58 @@ type V4Env = LedgerPersistEnv &
     MPP_CHALLENGE_SECRET?: string;
     SENTINEL_LEDGER?: ConsensusLedgerBinding;
   };
+
+function safeWaitUntil(c: Context<{ Bindings: V4Env }>, promise: Promise<unknown>): void {
+  try {
+    c.executionCtx?.waitUntil?.(promise);
+  } catch {
+    void promise;
+  }
+}
+
+async function checkCombinedRateLimit(
+  c: Context<{ Bindings: V4Env }>,
+  bucket: string,
+  limit: number,
+  heavy = false
+): Promise<Response | null> {
+  const limiter = heavy ? c.env?.HEAVY_LIMITER : c.env?.API_LIMITER;
+  const nativeLimited = await enforceRateLimit(c as unknown as Context<{ Bindings: SaasEnv }>, limiter, bucket);
+  if (nativeLimited) return nativeLimited;
+  return checkEdgeRateLimit(c, bucket, limit);
+}
+
+async function maybeEnforceApiKey(
+  c: Context<{ Bindings: V4Env }>,
+  opts: { requiredScope: string; orderCents?: number; merchantId?: string; isZkBlind?: boolean; isPqc?: boolean }
+): Promise<{ ok: true; auth?: ApiKeyAuthResult } | { ok: false; response: Response }> {
+  const res = await authenticateAndEnforceApiKey(c as unknown as Context<{ Bindings: SaasEnv }>, opts);
+  if (res.kind === 'anonymous') return { ok: true };
+  if (res.kind === 'rejected') {
+    return {
+      ok: false,
+      response: c.json({ error: res.error, ...(res.policyName ? { policyName: res.policyName } : {}) }, res.status),
+    };
+  }
+  return { ok: true, auth: res.auth };
+}
+
+function logApiKeyUsage(
+  c: Context<{ Bindings: V4Env }>,
+  auth: ApiKeyAuthResult | undefined,
+  startedAt: number,
+  params: { endpoint: string; method: string; statusCode: number; amountCents?: number; merchantId?: string; verdict: string; errorCode?: string; ledgerLeaf?: number }
+): void {
+  if (!auth) return;
+  safeWaitUntil(
+    c,
+    recordUsageAndDeliverWebhooks(c.env, {
+      auth,
+      ...params,
+      latencyMs: Math.max(0, Date.now() - startedAt),
+    })
+  );
+}
 
 const MAX_JSON_BODY_BYTES = 65536;
 const rateBuckets = new Map<string, { windowStart: number; count: number }>();
@@ -1037,6 +1097,42 @@ export function createV4Router() {
   );
   router.get('/.well-known/ucp', (c) => c.json(UCP_MANIFEST));
 
+  router.get('/.well-known/security.txt', (c) => {
+    const origin = new URL(c.req.url).origin;
+    const expires = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
+    const body = [
+      `Contact: ${origin}/contact`,
+      'Preferred-Languages: en',
+      `Canonical: ${origin}/.well-known/security.txt`,
+      `Expires: ${expires}`,
+      `Policy: ${origin}/aup`,
+      '',
+    ].join('\n');
+    return c.body(body, 200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  });
+
+  router.get('/robots.txt', (c) => {
+    const origin = new URL(c.req.url).origin;
+    const body = [
+      'User-agent: *',
+      'Allow: /',
+      'Disallow: /api/',
+      'Disallow: /admin',
+      'Disallow: /dashboard',
+      `Sitemap: ${origin}/sitemap.xml`,
+      '',
+    ].join('\n');
+    return c.body(body, 200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  });
+
+  router.get('/sitemap.xml', (c) => {
+    const origin = new URL(c.req.url).origin;
+    const paths = ['/', '/pricing', '/docs', '/status', '/contact', '/privacy', '/terms', '/refund', '/aup'];
+    const urls = paths.map((p) => `  <url><loc>${origin}${p}</loc></url>`).join('\n');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+    return c.body(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' });
+  });
+
   // A2A v4.0.1-final Agent Card
   router.get('/.well-known/agent.json', async (c) => {
     const origin = new URL(c.req.url).origin;
@@ -1442,16 +1538,26 @@ export function createV4Router() {
     } catch {
       kemMode = 'unavailable';
     }
+    const polarConfigured = Boolean(c.env?.POLAR_ACCESS_TOKEN?.trim() && c.env?.POLAR_WEBHOOK_SECRET?.trim());
+    const polarMode = !polarConfigured
+      ? 'unconfigured'
+      : c.env?.POLAR_ENV === 'sandbox'
+        ? 'sandbox'
+        : 'live';
     return c.json({
       status: 'ok',
       version: '4.0.1',
-      freezeTag: 'v4.2.0-freeze',
+      freezeTag: 'v5.0.0-launch',
       ledgerBound: Boolean(c.env?.SENTINEL_LEDGER),
+      saasDbBound: Boolean(c.env?.SAAS_DB),
       consistency: c.env?.SENTINEL_LEDGER ? 'linearizable-sqlite-do' : 'test-memory',
       pqcDsaMode: 'native-webcrypto',
       pqcKemMode: kemMode,
       treasuryConfigured: Boolean(c.env?.TREASURY_WALLET?.trim()),
       mppVerifierConfigured: Boolean(c.env?.MPP_VERIFIER_URL?.trim()),
+      polarConfigured,
+      polarMode,
+      emailConfigured: Boolean(c.env?.RESEND_API_KEY?.trim() && c.env?.EMAIL_FROM?.trim()),
       mcpProtocolVersions: MCP_PROTOCOL_VERSIONS,
       zkProtocol: 'zk-pedersen-cds94-ristretto255',
       endpoints: {
@@ -1476,8 +1582,11 @@ export function createV4Router() {
   });
 
   router.post('/api/v4/tap/verify', async (c) => {
-    const limited = checkEdgeRateLimit(c, 'tap', 120);
+    const startedAt = Date.now();
+    const limited = await checkCombinedRateLimit(c, 'tap', 120);
     if (limited) return limited;
+    const keyGuard = await maybeEnforceApiKey(c, { requiredScope: 'tap:verify' });
+    if (!keyGuard.ok) return keyGuard.response;
     const requestHeaders = c.req.raw.headers;
     const rawBody = await c.req.raw.clone().text();
     if (new TextEncoder().encode(rawBody).byteLength > MAX_JSON_BODY_BYTES) {
@@ -1498,13 +1607,16 @@ export function createV4Router() {
       requestHeaders
     );
     if (!input) {
+      logApiKeyUsage(c, keyGuard.auth, startedAt, { endpoint: '/api/v4/tap/verify', method: 'POST', statusCode: 401, verdict: 'blocked', errorCode: 'TAP_PAYLOAD_INVALID' });
       return c.json({ verified: false, error: 'TAP_PAYLOAD_INVALID' }, 401);
     }
     try {
       const result = await verifyTapSignature(input, c.env);
       if (!result.verified) {
+        logApiKeyUsage(c, keyGuard.auth, startedAt, { endpoint: '/api/v4/tap/verify', method: 'POST', statusCode: result.status, verdict: 'blocked', errorCode: result.error });
         return c.json({ verified: false, error: result.error }, result.status);
       }
+      logApiKeyUsage(c, keyGuard.auth, startedAt, { endpoint: '/api/v4/tap/verify', method: 'POST', statusCode: 200, verdict: 'cleared' });
       return c.json(result);
     } catch (error) {
       if (error instanceof LedgerUnavailableError) {
@@ -1515,8 +1627,11 @@ export function createV4Router() {
   });
 
   router.post('/api/v4/pqc/attest', async (c) => {
-    const limited = checkEdgeRateLimit(c, 'pqc', 120);
+    const startedAt = Date.now();
+    const limited = await checkCombinedRateLimit(c, 'pqc', 120);
     if (limited) return limited;
+    const keyGuard = await maybeEnforceApiKey(c, { requiredScope: 'pqc:attest', isPqc: true });
+    if (!keyGuard.ok) return keyGuard.response;
     const parsed = await readBoundedJson(c);
     if (!parsed.ok) {
       return c.json({ error: parsed.error }, parsed.status);
@@ -1526,6 +1641,7 @@ export function createV4Router() {
         parsed.data,
         c.env?.PQC_ATTESTATION_HMAC_SECRET
       );
+      logApiKeyUsage(c, keyGuard.auth, startedAt, { endpoint: '/api/v4/pqc/attest', method: 'POST', statusCode: 200, verdict: 'cleared' });
       return c.json(attestation);
     } catch (error) {
       if (!(error instanceof PqcError)) throw error;
@@ -1537,8 +1653,11 @@ export function createV4Router() {
   });
 
   router.post('/api/v4/pqc/verify', async (c) => {
-    const limited = checkEdgeRateLimit(c, 'pqc', 120);
+    const startedAt = Date.now();
+    const limited = await checkCombinedRateLimit(c, 'pqc', 120);
     if (limited) return limited;
+    const keyGuard = await maybeEnforceApiKey(c, { requiredScope: 'pqc:verify', isPqc: true });
+    if (!keyGuard.ok) return keyGuard.response;
     const parsed = await readBoundedJson(c);
     if (!parsed.ok) {
       return c.json({ verified: false, error: parsed.error }, parsed.status);
@@ -1552,6 +1671,13 @@ export function createV4Router() {
       attestation,
       c.env?.PQC_ATTESTATION_HMAC_SECRET
     );
+    logApiKeyUsage(c, keyGuard.auth, startedAt, {
+      endpoint: '/api/v4/pqc/verify',
+      method: 'POST',
+      statusCode: verified ? 200 : 403,
+      verdict: verified ? 'cleared' : 'blocked',
+      errorCode: verified ? undefined : 'PQC_ATTESTATION_INVALID',
+    });
     return verified
       ? c.json({ verified: true, standard: 'NIST FIPS 204', algorithm: 'ML-DSA-65' })
       : c.json({ verified: false, error: 'PQC_ATTESTATION_INVALID' }, 403);
@@ -1750,8 +1876,11 @@ export function createV4Router() {
   });
 
   router.post('/api/v4/ledger/seal-verdict', async (c) => {
-    const limited = checkEdgeRateLimit(c, 'seal-verdict', 30);
+    const startedAt = Date.now();
+    const limited = await checkCombinedRateLimit(c, 'seal-verdict', 30, true);
     if (limited) return limited;
+    const keyGuard = await maybeEnforceApiKey(c, { requiredScope: 'ledger:seal', isPqc: true });
+    if (!keyGuard.ok) return keyGuard.response;
     const parsed = await readBoundedJson(c);
     if (!parsed.ok) {
       return c.json({ error: parsed.error }, parsed.status);
@@ -1777,6 +1906,13 @@ export function createV4Router() {
         { merkleRoot: entry.entryHash },
         c.env?.PQC_ATTESTATION_HMAC_SECRET
       );
+      logApiKeyUsage(c, keyGuard.auth, startedAt, {
+        endpoint: '/api/v4/ledger/seal-verdict',
+        method: 'POST',
+        statusCode: 200,
+        verdict: 'cleared',
+        ledgerLeaf: entry.leafIndex,
+      });
       return c.json({
         leafIndex: entry.leafIndex,
         prevHash: entry.prevHash,
@@ -1794,7 +1930,7 @@ export function createV4Router() {
 
   // Zero-Knowledge Blind Cap Clearing (Ristretto255 Pedersen + 12-bit CDS94 + ML-DSA-65)
   router.post('/api/v4/zk/prove-cap', async (c) => {
-    const limited = checkEdgeRateLimit(c, 'prove-cap', 30);
+    const limited = await checkCombinedRateLimit(c, 'prove-cap', 30, true);
     if (limited) return limited;
     const parsed = await readBoundedJson(c);
     if (!parsed.ok) {
@@ -1808,20 +1944,53 @@ export function createV4Router() {
   });
 
   router.post('/api/v4/zk/verify-cap', async (c) => {
-    const limited = checkEdgeRateLimit(c, 'verify-cap', 120);
+    const startedAt = Date.now();
+    const limited = await checkCombinedRateLimit(c, 'verify-cap', 120);
     if (limited) return limited;
     const parsed = await readBoundedJson(c);
     if (!parsed.ok) {
       return c.json({ verified: false, error: parsed.error }, parsed.status);
     }
+    const rawBody = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+      ? (parsed.data as Record<string, unknown>)
+      : {};
+    const orderAmount = typeof rawBody.orderAmount === 'number' && Number.isFinite(rawBody.orderAmount)
+      ? rawBody.orderAmount
+      : undefined;
+    const merchantId = typeof rawBody.merchantId === 'string' ? rawBody.merchantId : undefined;
+    const keyGuard = await maybeEnforceApiKey(c, {
+      requiredScope: 'zk:verify',
+      orderCents: orderAmount,
+      merchantId,
+      isZkBlind: true,
+      isPqc: true,
+    });
+    if (!keyGuard.ok) return keyGuard.response;
     try {
       const result = await verifyZkCap(parsed.data, {
         pqcHmacSecret: c.env?.PQC_ATTESTATION_HMAC_SECRET,
         ledgerEnv: c.env,
       });
       if (!result.ok) {
+        logApiKeyUsage(c, keyGuard.auth, startedAt, {
+          endpoint: '/api/v4/zk/verify-cap',
+          method: 'POST',
+          statusCode: result.status,
+          amountCents: orderAmount,
+          merchantId,
+          verdict: 'blocked',
+          errorCode: result.error,
+        });
         return c.json({ verified: false, error: result.error }, result.status);
       }
+      logApiKeyUsage(c, keyGuard.auth, startedAt, {
+        endpoint: '/api/v4/zk/verify-cap',
+        method: 'POST',
+        statusCode: 200,
+        amountCents: orderAmount,
+        merchantId,
+        verdict: 'cleared',
+      });
       return c.json(result.data);
     } catch (error) {
       if (error instanceof LedgerUnavailableError) {
@@ -1881,9 +2050,14 @@ export function createV4Router() {
 export class SentinelGuard {
   constructor(options = {}) {
     this.baseUrl = String(options.baseUrl || DEFAULT_BASE_URL).replace(/\\/+$/, '');
-    this.authorization = options.authorization || null;
+    this.authorization = options.authorization || (options.apiKey ? ('Bearer ' + options.apiKey) : null);
     this.paymentSignature = options.paymentSignature || null;
     this.fetchImpl = options.fetch || globalThis.fetch.bind(globalThis);
+  }
+
+  setApiKey(key) {
+    this.authorization = key ? ('Bearer ' + String(key).trim()) : null;
+    return this;
   }
 
   _headers(extra = {}) {
@@ -2074,6 +2248,7 @@ export default SentinelGuard;
 
   // Priced hireable MCP tools JSON-RPC handler
   router.post('/api/v4/mcp', async (c) => {
+    const startedAt = Date.now();
     const protoVersion =
       c.req.header('MCP-Protocol-Version')?.trim() ||
       c.req.header('Mcp-Protocol-Version')?.trim();
@@ -2082,7 +2257,10 @@ export default SentinelGuard;
     }
 
     const authorization = c.req.header('Authorization');
-    const hasValidApiKey = hasValidV4ApiKey(authorization, c.env?.SENTINEL_API_KEYS);
+    const keyGuard = await maybeEnforceApiKey(c, { requiredScope: 'mcp:call' });
+    if (!keyGuard.ok) return keyGuard.response;
+    const hasValidApiKey =
+      Boolean(keyGuard.auth) || hasValidV4ApiKey(authorization, c.env?.SENTINEL_API_KEYS);
     const mppCredentialToken = authorization?.startsWith('Payment ')
       ? authorization.slice('Payment '.length).trim()
       : '';
@@ -2144,6 +2322,13 @@ export default SentinelGuard;
       const ip = c.req.header('CF-Connecting-IP')?.trim() || 'unknown';
       if (!(await consumeDailyMcpQuota(ip, c.env))) return buildX402PaymentRequired(c);
     }
+
+    logApiKeyUsage(c, keyGuard.auth, startedAt, {
+      endpoint: '/api/v4/mcp',
+      method: 'POST',
+      statusCode: 200,
+      verdict: 'cleared',
+    });
 
     const parsedRpc = await readBoundedJson(c);
     if (!parsedRpc.ok) {

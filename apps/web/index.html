@@ -1,40 +1,48 @@
 <!doctype html>
-<html lang="en" dir="ltr" class="dark" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sentinel Gateway v4.0 — Autonomous Agentic Commerce &amp; Cash-Recovery Agent</title>
-    <meta
-      name="description"
-      content="Automated Invoice Verification, Cryptographic Archiving & Factual Draft Generation — NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP."
-    />
+    <title>Sentinel Gateway — Zero-Knowledge &amp; Post-Quantum Agentic Clearinghouse</title>
+    <meta name="description" content="Zero-knowledge Ristretto255 blind cap clearing, NIST FIPS 204 ML-DSA-65 &amp; FIPS 203 ML-KEM-768 post-quantum receipts, SQLite Durable Object consensus ledger, and MCP 2026-07-28 + x402 v2 enforcement." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#090D16" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Sentinel Gateway — ZK-Blind &amp; Post-Quantum Clearinghouse" />
+    <meta property="og:description" content="Verify agent spend caps with 0 bits leaked, ML-DSA-65 signatures, ML-KEM-768 sealed payloads, and linearizable SQLite transparency." />
+    <meta property="og:url" content="https://sentinel-gateway.acrn-vault.workers.dev/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Sentinel Gateway — ZK-Blind &amp; Post-Quantum Clearinghouse" />
+    <meta name="twitter:description" content="Zero-knowledge blind clearing, NIST ML-DSA-65 / ML-KEM-768, and programmable agentic spend policies." />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Sentinel Gateway",
+        "applicationCategory": "SecurityApplication",
+        "operatingSystem": "Web, Cloudflare Workers",
+        "url": "https://sentinel-gateway.acrn-vault.workers.dev/",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     <script>
       (function () {
+        var theme = localStorage.getItem('sentinel-theme') || 'dark';
+        var locale = localStorage.getItem('sentinel-locale') || 'en';
         var root = document.documentElement;
-        var theme = 'dark';
-        var locale = 'en';
-        try {
-          var savedTheme = window.localStorage.getItem('sentinel_theme');
-          if (savedTheme === 'light' || savedTheme === 'dark') {
-            theme = savedTheme;
-          }
-          var savedLocale = window.localStorage.getItem('sentinel_locale');
-          if (savedLocale === 'ar' || savedLocale === 'en') {
-            locale = savedLocale;
-          }
-        } catch (e) {
-          theme = 'dark';
-          locale = 'en';
-        }
-        root.dataset.theme = theme;
-        root.classList.toggle('dark', theme === 'dark');
-        root.dir = locale === 'ar' ? 'rtl' : 'ltr';
+        if (theme === 'dark') root.classList.add('dark');
+        else root.classList.remove('dark');
         root.lang = locale;
-        root.style.colorScheme = theme;
+        root.dir = locale === 'ar' ? 'rtl' : 'ltr';
       })();
     </script>
   </head>
-  <body class="bg-bg text-fg antialiased selection:bg-info/20 selection:text-fg">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

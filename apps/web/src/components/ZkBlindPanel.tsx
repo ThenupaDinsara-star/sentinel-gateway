@@ -112,11 +112,13 @@ interface KemKeyInfo {
 interface HealthInfo {
   status: string;
   ledgerBound: boolean;
+  saasDbBound?: boolean;
   consistency: string;
   pqcDsaMode: string;
   pqcKemMode: string;
   treasuryConfigured: boolean;
   mppVerifierConfigured: boolean;
+  polarMode?: string;
 }
 
 interface RaceAttempt {
@@ -590,6 +592,12 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
         <div className="flex flex-wrap items-center gap-1.5 text-[10px]" dir="ltr">
           <span className="px-2 py-0.5 rounded-full bg-pass/10 text-pass border border-pass/30 font-medium">
             {health?.ledgerBound ? 'SQLite DO Bound' : 'Test Memory'}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-elevated text-fg-dim border border-border font-medium">
+            D1 DB: {health?.saasDbBound ? 'Bound' : 'Standby'}
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-elevated text-fg-dim border border-border font-medium">
+            Polar: {health?.polarMode ?? 'unconfigured'}
           </span>
           <span className="px-2 py-0.5 rounded-full bg-pass/10 text-pass border border-pass/30 font-medium">
             ML-DSA-65 {health?.pqcDsaMode ?? 'native'}

@@ -269,6 +269,42 @@ await check('12. Public UI /', async () => {
   return 'text/html 200';
 });
 
+// 13. security.txt, robots.txt, sitemap.xml
+await check('13. Security.txt & SEO Routes', async () => {
+  const [sec, rob, map] = await Promise.all([
+    fetch(`${BASE}/.well-known/security.txt`),
+    fetch(`${BASE}/robots.txt`),
+    fetch(`${BASE}/sitemap.xml`),
+  ]);
+  assert(sec.status === 200 && (await sec.text()).includes('Contact:'), 'invalid security.txt');
+  assert(rob.status === 200 && (await rob.text()).includes('Sitemap:'), 'invalid robots.txt');
+  assert(map.status === 200 && (await map.text()).includes('<urlset'), 'invalid sitemap.xml');
+  return 'security.txt, robots.txt, sitemap.xml ok';
+});
+
+// 14. Billing plans + unauthenticated SaaS fail-closed
+await check('14. SaaS Billing Plans & Unauth 401', async () => {
+  const [plans, keys] = await Promise.all([
+    fetch(`${BASE}/api/v4/billing/plans`),
+    fetch(`${BASE}/api/v4/keys`),
+  ]);
+  assert(plans.status === 200, `plans HTTP ${plans.status}`);
+  const pj = await plans.json();
+  assert(Array.isArray(pj.plans) && pj.plans.length >= 3, 'missing billing plans');
+  assert(keys.status === 401, `expected unauth /api/v4/keys -> 401, got ${keys.status}`);
+  return `plans=${pj.plans.length}, unauth=/api/v4/keys 401`;
+});
+
+// 15. SPA routes return 200 text/html
+await check('15. SPA Routes (Pricing/Docs/Login)', async () => {
+  for (const p of ['/pricing', '/docs', '/login', '/privacy']) {
+    const r = await fetch(`${BASE}${p}`);
+    assert(r.status === 200, `${p} HTTP ${r.status}`);
+    assert((r.headers.get('content-type') || '').includes('text/html'), `${p} not text/html`);
+  }
+  return '/pricing, /docs, /login, /privacy -> 200';
+});
+
 console.log(`\nSentinel Gateway Live Audit (${BASE})\n${'-'.repeat(78)}`);
 for (const row of results) {
   const tag = row.ok ? 'PASS' : 'FAIL';

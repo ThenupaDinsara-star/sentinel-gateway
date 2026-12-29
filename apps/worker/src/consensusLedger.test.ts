@@ -434,7 +434,7 @@ describe('Global SQLite Consensus Ledger, SCITT Log, ML-KEM-768, UCP & WebMCP', 
     expect(health).toMatchObject({
       status: 'ok',
       version: '4.0.1',
-      freezeTag: 'v4.2.0-freeze',
+      freezeTag: 'v5.0.0-launch',
       ledgerBound: false,
       consistency: 'test-memory',
       treasuryConfigured: false,

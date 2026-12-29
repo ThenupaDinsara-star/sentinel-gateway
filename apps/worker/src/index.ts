@@ -1,5 +1,11 @@
 import { createResendIngestRouter } from "./resendIngest";
 import { createV4Router } from "./v4Router";
+import { createAuthRouter } from "./saas/authRouter";
+import { createKeysAndPoliciesRouter } from "./saas/keysAndPoliciesRouter";
+import { createBillingRouter } from "./saas/billingRouter";
+import { createSupportAndAdminRouter } from "./saas/supportAndAdminRouter";
+import { runScheduledMaintenance } from "./saas/cron";
+import type { SaasEnv } from "./saas/db";
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
@@ -45,7 +51,7 @@ export const SENTINEL_SPEC = 'PINT-AE-1.0.5' as const;
 export const MCP_PROTOCOL_VERSION = '2026-07-28' as const;
 export const KILL_SWITCH_THRESHOLD = 0.88 as const;
 
-export interface Env {
+export interface Env extends SaasEnv {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   GEMINI_API_KEY?: string;
@@ -1198,7 +1204,17 @@ app.route('/', createMcpRouter({
 }) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route('/', createA2aRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 
+app.route('/', createAuthRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createKeysAndPoliciesRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createBillingRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+app.route('/', createSupportAndAdminRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route("/", createResendIngestRouter((req, env, ctx) => Promise.resolve(app.fetch(req, env as unknown as Env, ctx as ExecutionContext | undefined))) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+
+(app as unknown as {
+  scheduled?: (event: unknown, env: Env, ctx: ExecutionContext) => Promise<void>;
+}).scheduled = async (_event, env, ctx) => {
+  ctx.waitUntil(runScheduledMaintenance(env as unknown as SaasEnv).then(() => undefined));
+};
 
 export { SentinelConsensusLedger } from './consensusLedger';
 export default app;
