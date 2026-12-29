@@ -179,7 +179,7 @@ type V4Env = LedgerPersistEnv &
     X402_FACILITATOR_URL?: string;
   };
 
-const V4_STARTED_AT = Date.now();
+let v4StartedAt: number | undefined;
 const DAILY_MCP_FREE_LIMIT = 25;
 const X402_DEFAULT_PAY_TO = '0x0000000000000000000000000000000000000000';
 const X402_DEFAULT_UPGRADE_URL = 'https://sentinel-gateway.acrn-vault.workers.dev';
@@ -187,6 +187,47 @@ const X402_DEFAULT_FACILITATOR_URL = 'https://x402.org/facilitator';
 const X402_BASE_USDC = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const X402_NETWORK = 'eip155:8453';
 const X402_AMOUNT = '10000';
+const X402_MCP_RESOURCE = 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp';
+const X402_BAZAAR_EXTENSION = {
+  info: {
+    input: {
+      type: 'mcp',
+      toolName: 'sentinel-gateway',
+      description:
+        'Autonomous AI checkout mandate clearinghouse (Visa 4.1.23, CaMeL prompt-injection quarantine, RFC 6962 Merkle proofs, Retail 1P recovery)',
+      transport: 'streamable-http',
+    },
+    output: { type: 'json' },
+  },
+  schema: {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    type: 'object',
+    properties: {
+      input: {
+        type: 'object',
+        properties: {
+          type: { const: 'mcp' },
+          toolName: { const: 'sentinel-gateway' },
+          description: {
+            const:
+              'Autonomous AI checkout mandate clearinghouse (Visa 4.1.23, CaMeL prompt-injection quarantine, RFC 6962 Merkle proofs, Retail 1P recovery)',
+          },
+          transport: { const: 'streamable-http' },
+        },
+        required: ['type', 'toolName', 'description', 'transport'],
+        additionalProperties: false,
+      },
+      output: {
+        type: 'object',
+        properties: { type: { const: 'json' } },
+        required: ['type'],
+        additionalProperties: false,
+      },
+    },
+    required: ['input', 'output'],
+    additionalProperties: false,
+  },
+} as const;
 let dailyMcpQuotaDay = new Date().toISOString().slice(0, 10);
 const dailyMcpRequests = new Map<string, number>();
 
@@ -197,9 +238,16 @@ let totalProofsVerified = 0;
 export function resetV4RuntimeStateForTests(): void {
   dailyMcpRequests.clear();
   dailyMcpQuotaDay = new Date().toISOString().slice(0, 10);
+  v4StartedAt = undefined;
   totalMandatesSealed = 0;
   totalInjectionsBlocked = 0;
   totalProofsVerified = 0;
+}
+
+function getV4UptimeSeconds(): number {
+  const now = Date.now();
+  v4StartedAt ??= now;
+  return Math.max(0, Math.floor((now - v4StartedAt) / 1000));
 }
 
 function hasValidV4ApiKey(authorization: string | undefined, configuredKeys: string | undefined): boolean {
@@ -286,10 +334,11 @@ async function verifyX402Payment(
   c: Context<{ Bindings: V4Env }>,
   encodedPayment: string
 ): Promise<VerifiedX402Payment | null> {
-  const paymentPayload = decodeBase64Json(encodedPayment);
-  if (!paymentPayload) {
+  const decodedPaymentPayload = decodeBase64Json(encodedPayment);
+  if (!decodedPaymentPayload) {
     return null;
   }
+  const paymentPayload = { ...decodedPaymentPayload, resource: X402_MCP_RESOURCE };
 
   const payTo = c.env?.TREASURY_WALLET || X402_DEFAULT_PAY_TO;
   const paymentRequirements = buildX402PaymentRequirements(payTo);
@@ -297,6 +346,7 @@ async function verifyX402Payment(
     x402Version: 2,
     paymentPayload,
     paymentRequirements,
+    extensions: { bazaar: X402_BAZAAR_EXTENSION },
   });
   const facilitatorUrl = (
     c.env?.X402_FACILITATOR_URL?.trim() || X402_DEFAULT_FACILITATOR_URL
@@ -338,6 +388,7 @@ async function settleX402Payment(payment: VerifiedX402Payment): Promise<string |
     x402Version: 2,
     paymentPayload: payment.paymentPayload,
     paymentRequirements: payment.paymentRequirements,
+    extensions: { bazaar: X402_BAZAAR_EXTENSION },
   });
   let settlement: Response;
   try {
@@ -398,6 +449,7 @@ function buildX402PaymentRequired(c: Context<{ Bindings: V4Env }>) {
     encodeBase64Json({
       x402Version: 2,
       error: 'Payment required',
+      extensions: { bazaar: X402_BAZAAR_EXTENSION },
       resource: {
         url: c.req.url,
         description: 'Sentinel Gateway MCP request',
@@ -630,7 +682,7 @@ export function createV4Router() {
 
   router.get('/api/v4/metrics', (c) => {
     return c.json({
-      uptime: Math.floor((Date.now() - V4_STARTED_AT) / 1000),
+      uptime: getV4UptimeSeconds(),
       version: '4.0.1',
       total_mandates_sealed: totalMandatesSealed,
       total_injections_blocked: totalInjectionsBlocked,

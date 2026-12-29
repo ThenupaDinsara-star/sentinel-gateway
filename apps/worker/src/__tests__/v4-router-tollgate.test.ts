@@ -256,8 +256,27 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     expect(response.headers.get('X-Payment-Required')).toBe('x402');
     const requiredHeader = response.headers.get('PAYMENT-REQUIRED');
     expect(requiredHeader).toBeTruthy();
-    expect(JSON.parse(atob(requiredHeader!))).toMatchObject({
+    const requiredPayload = JSON.parse(atob(requiredHeader!));
+    expect(requiredPayload).toMatchObject({
       x402Version: 2,
+      extensions: {
+        bazaar: {
+          info: {
+            input: {
+              type: 'mcp',
+              toolName: 'sentinel-gateway',
+              description:
+                'Autonomous AI checkout mandate clearinghouse (Visa 4.1.23, CaMeL prompt-injection quarantine, RFC 6962 Merkle proofs, Retail 1P recovery)',
+              transport: 'streamable-http',
+            },
+            output: { type: 'json' },
+          },
+          schema: {
+            $schema: 'https://json-schema.org/draft/2020-12/schema',
+            type: 'object',
+          },
+        },
+      },
       accepts: [
         {
           scheme: 'exact',
@@ -381,13 +400,36 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     const verifyRequest = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
     expect(verifyRequest).toMatchObject({
       x402Version: 2,
-      paymentPayload: { x402Version: 2, payload: { signature: 'valid' } },
+      paymentPayload: {
+        x402Version: 2,
+        payload: { signature: 'valid' },
+        resource: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp',
+      },
       paymentRequirements: {
         scheme: 'exact',
         network: 'eip155:8453',
         asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
         amount: '10000',
         payTo: '0x1111111111111111111111111111111111111111',
+      },
+    });
+    const settleRequest = JSON.parse(String(fetchMock.mock.calls[1][1]?.body));
+    expect(settleRequest).toMatchObject({
+      paymentPayload: {
+        resource: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp',
+      },
+      extensions: {
+        bazaar: {
+          info: {
+            input: {
+              type: 'mcp',
+              toolName: 'sentinel-gateway',
+              transport: 'streamable-http',
+            },
+            output: { type: 'json' },
+          },
+          schema: { $schema: 'https://json-schema.org/draft/2020-12/schema' },
+        },
       },
     });
     const paymentResponse = response.headers.get('PAYMENT-RESPONSE');
@@ -399,6 +441,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
     const response = await app.request('/api/v4/metrics');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
+      uptime: 0,
       version: '4.0.1',
       total_mandates_sealed: 0,
       total_injections_blocked: 0,
