@@ -248,6 +248,8 @@ type V4Env = LedgerPersistEnv &
     STRIPE_PAYMENT_LINK?: string;
     X402_FACILITATOR_URL?: string;
     PQC_ATTESTATION_HMAC_SECRET?: string;
+    MPP_VERIFIER_URL?: string;
+    MPP_HMAC_SECRET?: string;
     SENTINEL_LEDGER?: ConsensusLedgerBinding;
   };
 
@@ -324,10 +326,27 @@ const PQC_KEM_METADATA = {
   keyEndpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/pqc/kem-key`,
   sealedVerifyEndpoint: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/pqc/sealed-verify`,
 } as const;
+const MPP_PAYMENT_METADATA = {
+  scheme: 'Payment',
+  method: 'tempo',
+  intent: 'charge',
+  currency: 'USDC',
+  amount: X402_AMOUNT,
+  realm: 'sentinel-gateway.acrn-vault.workers.dev',
+  problemTypes: [
+    'https://paymentauth.org/problems/payment-required',
+    'https://paymentauth.org/problems/verification-failed',
+    'https://paymentauth.org/problems/malformed-credential',
+  ],
+} as const;
+const MCP_PROTOCOL_VERSIONS = ['2026-07-28', '2025-11-25', '2025-06-18'] as const;
 const UCP_MANIFEST = {
   protocol: 'ucp',
   version: '1.0',
   provider: 'Sentinel Gateway',
+  mcpProtocolVersions: MCP_PROTOCOL_VERSIONS,
+  mppPayment: MPP_PAYMENT_METADATA,
+  scittAcrEndpoint: '/api/v4/ledger/acr/:leafIndex',
   capabilities: [
     'zk_pedersen_cds94_blind_cap_clearing',
     'visa_tap_rfc9421_verification',
@@ -340,6 +359,7 @@ const UCP_MANIFEST = {
     zkVerifyCap: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/zk/verify-cap`,
     tapVerify: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/tap/verify`,
     ledgerHead: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/ledger/head`,
+    scittAcr: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/ledger/acr/:leafIndex`,
     agentCard: `${SENTINEL_PUBLIC_ORIGIN}/.well-known/agent.json`,
   },
 } as const;
@@ -356,7 +376,7 @@ const MCP_SERVER_CARD = {
       url: `${SENTINEL_PUBLIC_ORIGIN}/api/v4/mcp`,
     },
   ],
-  protocolVersions: ['2025-11-25', '2025-06-18'],
+  protocolVersions: MCP_PROTOCOL_VERSIONS,
   payment: {
     protocol: 'x402',
     version: '2',
@@ -396,7 +416,7 @@ const POST_QUANTUM_METADATA = {
 const LLMS_INDEX = [
   '# Sentinel Gateway',
   '',
-  '- MCP endpoint: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp (streamable HTTP)',
+  '- MCP endpoint: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp (streamable HTTP; MCP 2026-07-28, 2025-11-25, 2025-06-18)',
   '- A2A Agent Card: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/agent.json',
   '- MCP Server Card: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/mcp/server-cards.json',
   '- UCP Manifest: https://sentinel-gateway.acrn-vault.workers.dev/.well-known/ucp',
@@ -406,12 +426,12 @@ const LLMS_INDEX = [
   '- Visa TAP / Web Bot Auth verification: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/tap/verify (RFC 9421)',
   '- Post-quantum mandate attestation: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/pqc/attest (NIST FIPS 204 ML-DSA-65; verify at /api/v4/pqc/verify)',
   '- Post-quantum KEM sealed verification: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/pqc/kem-key & /api/v4/pqc/sealed-verify (NIST FIPS 203 ML-KEM-768)',
-  '- Global SCITT Transparency Log: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/ledger/head & /api/v4/ledger/entry/{leafIndex}',
+  '- Global SCITT Transparency Log & ACR Projection: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/ledger/head, /api/v4/ledger/entry/{leafIndex} & /api/v4/ledger/acr/{leafIndex}',
   '- Zero-Knowledge blind cap clearing: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/zk/prove-cap & /api/v4/zk/verify-cap (zk-pedersen-cds94-ristretto255 + NIST-FIPS-204-ML-DSA-65, leakedCapBits: 0)',
   '- Zero-Trust Proof Passport & SVG Badge: https://sentinel-gateway.acrn-vault.workers.dev/api/v4/zk/passport/{nullifier} & /api/v4/zk/badge/{nullifier}.svg',
   '- Zero-Install Edge SDK (ESM + WebMCP): https://sentinel-gateway.acrn-vault.workers.dev/sdk/sentinel-guard.js',
   '',
-  'Payment: x402 v2; 25 free requests per IP per day, then 0.01 USDC (10000 atomic units) on Base (eip155:8453).',
+  'Payment: Dual-Rail HTTP 402 (MPP WWW-Authenticate: Payment + x402 v2); 25 free requests per IP per day, then 0.01 USDC (10000 atomic units) on Base (eip155:8453).',
 ].join('\n');
 let dailyMcpQuotaDay = new Date().toISOString().slice(0, 10);
 const dailyMcpRequests = new Map<string, number>();
@@ -614,19 +634,55 @@ async function settleX402Payment(payment: VerifiedX402Payment): Promise<string |
   return encodeBase64Json(settlementResult);
 }
 
+function encodeBase64UrlJson(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeBase64UrlJson(token: string): Record<string, unknown> | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) return null;
+  try {
+    const std = token.replace(/-/g, '+').replace(/_/g, '/');
+    const pad = (4 - (std.length % 4)) % 4;
+    const bin = atob(std + '='.repeat(pad));
+    const bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 async function attachX402Settlement(
   c: Context<{ Bindings: V4Env }>,
   response: Response,
-  payment: VerifiedX402Payment | undefined
+  payment: VerifiedX402Payment | undefined,
+  mppReceipt?: string
 ): Promise<Response> {
-  if (!payment || response.status < 200 || response.status >= 300) {
+  if (response.status < 200 || response.status >= 300) {
     return response;
+  }
+  const headers = new Headers(response.headers);
+  if (mppReceipt) {
+    headers.set('Payment-Receipt', mppReceipt);
+    headers.set('Cache-Control', 'private');
+  }
+  if (!payment) {
+    return mppReceipt
+      ? new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        })
+      : response;
   }
   const settlementResponse = await settleX402Payment(payment);
   if (!settlementResponse) {
     return buildX402PaymentRequired(c);
   }
-  const headers = new Headers(response.headers);
   headers.set('PAYMENT-RESPONSE', settlementResponse);
   return new Response(response.body, {
     status: response.status,
@@ -635,36 +691,101 @@ async function attachX402Settlement(
   });
 }
 
-function buildX402PaymentRequired(c: Context<{ Bindings: V4Env }>) {
+async function buildX402PaymentRequired(
+  c: Context<{ Bindings: V4Env }>,
+  options: { problemType?: string; rpcId?: unknown } = {}
+) {
   const payTo = c.env?.TREASURY_WALLET || X402_DEFAULT_PAY_TO;
   const paymentRequirements = buildX402PaymentRequirements(payTo);
-  c.header(
-    'PAYMENT-REQUIRED',
-    encodeBase64Json({
-      x402Version: 2,
-      error: 'Payment required',
-      extensions: { bazaar: X402_BAZAAR_EXTENSION },
-      resource: {
-        url: c.req.url,
-        description: 'Sentinel Gateway MCP request',
-        mimeType: 'application/json',
-      },
-      accepts: [paymentRequirements],
-    })
+  const realm = MPP_PAYMENT_METADATA.realm;
+  const method = MPP_PAYMENT_METADATA.method;
+  const intent = MPP_PAYMENT_METADATA.intent;
+  const requestB64 = encodeBase64UrlJson({
+    amount: X402_AMOUNT,
+    currency: 'USDC',
+    recipient: payTo,
+  });
+  const expiresAt = Math.floor(Date.now() / 1000) + 300;
+  const hmacSecret =
+    c.env?.MPP_HMAC_SECRET?.trim() ||
+    c.env?.PQC_ATTESTATION_HMAC_SECRET?.trim() ||
+    'sentinel-mpp-challenge-secret';
+  const challengeId = await computeHmacSha256Hex(
+    hmacSecret,
+    `${realm}|${method}|${intent}|${requestB64}|${expiresAt}`
   );
-  c.header('X-Payment-Required', 'x402');
-  return c.json(
-    {
-      error: 'PAYMENT_REQUIRED',
-      protocol: 'x402',
-      asset: 'USDC',
-      network: 'base',
-      amount: '0.01',
-      payTo: c.env?.TREASURY_WALLET || X402_DEFAULT_PAY_TO,
-      upgradeUrl: c.env?.STRIPE_PAYMENT_LINK || X402_DEFAULT_UPGRADE_URL,
+
+  const x402Header = encodeBase64Json({
+    x402Version: 2,
+    error: 'Payment required',
+    extensions: { bazaar: X402_BAZAAR_EXTENSION },
+    resource: {
+      url: c.req.url,
+      description: 'Sentinel Gateway MCP request',
+      mimeType: 'application/json',
     },
-    402
-  );
+    accepts: [paymentRequirements],
+  });
+
+  const protoVersion =
+    c.req.header('MCP-Protocol-Version')?.trim() ||
+    c.req.header('Mcp-Protocol-Version')?.trim();
+  const problemType = options.problemType || 'https://paymentauth.org/problems/payment-required';
+  const title = options.problemType ? 'Payment Verification Failed' : 'Payment Required';
+
+  const body: Record<string, unknown> = {
+    type: problemType,
+    title,
+    status: 402,
+    protocol: 'x402',
+    asset: 'USDC',
+    network: 'base',
+    amount: '0.01',
+    payTo,
+    upgradeUrl: c.env?.STRIPE_PAYMENT_LINK || X402_DEFAULT_UPGRADE_URL,
+  };
+
+  if (protoVersion === '2026-07-28') {
+    body.jsonrpc = '2.0';
+    body.id = options.rpcId ?? null;
+    body.error = {
+      code: -32042,
+      message: 'Payment Required',
+      data: {
+        challenges: [
+          {
+            protocol: 'mpp',
+            id: challengeId,
+            realm,
+            method,
+            intent,
+            request: requestB64,
+          },
+          {
+            protocol: 'x402',
+            version: 2,
+            network: X402_NETWORK,
+            asset: 'USDC',
+            amount: X402_AMOUNT,
+            payTo,
+          },
+        ],
+      },
+    };
+  } else {
+    body.error = 'PAYMENT_REQUIRED';
+  }
+
+  return new Response(JSON.stringify(body), {
+    status: 402,
+    headers: {
+      'Content-Type': 'application/problem+json',
+      'Cache-Control': 'no-store',
+      'PAYMENT-REQUIRED': x402Header,
+      'X-Payment-Required': 'x402',
+      'WWW-Authenticate': `Payment id="${challengeId}", realm="${realm}", method="${method}", intent="${intent}", request="${requestB64}"`,
+    },
+  });
 }
 
 async function handleRecoverRequest(c: Context<{ Bindings: V4Env }>) {
@@ -923,6 +1044,9 @@ export function createV4Router() {
       zeroKnowledge: ZERO_KNOWLEDGE_METADATA,
       ledger: LEDGER_METADATA,
       pqcKem: PQC_KEM_METADATA,
+      mppPayment: MPP_PAYMENT_METADATA,
+      mcpProtocolVersions: MCP_PROTOCOL_VERSIONS,
+      scittAcrEndpoint: '/api/v4/ledger/acr/:leafIndex',
       ucp: `${SENTINEL_PUBLIC_ORIGIN}/.well-known/ucp`,
       sdkUrl: SDK_URL,
       mcp_tools: V4_PRICED_MCP_TOOLS,
@@ -1411,6 +1535,45 @@ export function createV4Router() {
     return c.json(entry);
   });
 
+  // SCITT-ACR Draft Profile Projection (draft-romo-scitt-agentic-commerce-receipts-01)
+  router.get('/api/v4/ledger/acr/:leafIndex', async (c) => {
+    const rawIndex = Number(c.req.param('leafIndex'));
+    if (!Number.isSafeInteger(rawIndex) || rawIndex < 1) {
+      return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND' }, 404);
+    }
+    const ledger = getConsensusLedgerStub(c.env);
+    const entry = ledger
+      ? await ledger.getInclusionEntry(rawIndex)
+      : getMemoryInclusionEntry(rawIndex);
+    if (!entry) {
+      return c.json({ error: 'LEDGER_ENTRY_NOT_FOUND', leafIndex: rawIndex }, 404);
+    }
+    const pqcReceipt = await createPqcAttestation(
+      { merkleRoot: entry.entryHash },
+      c.env?.PQC_ATTESTATION_HMAC_SECRET
+    );
+    return c.json({
+      format: 'json-projection',
+      draft: 'draft-romo-scitt-agentic-commerce-receipts-01',
+      acrClaims: {
+        v: 1,
+        iss: SENTINEL_PUBLIC_ORIGIN,
+        sub: entry.eventType,
+        sequenceFloor: entry.leafIndex,
+        digest: entry.digest,
+        prevHash: entry.prevHash,
+        entryHash: entry.entryHash,
+        createdAt: entry.createdAt,
+      },
+      transparencyBinding: {
+        standard: 'RFC 9943 / RFC 9942 profile projection',
+        treeConsistency: 'linearizable-sqlite-do',
+        leafIndex: entry.leafIndex,
+      },
+      pqcReceipt,
+    });
+  });
+
   // Zero-Knowledge Blind Cap Clearing (Ristretto255 Pedersen + 12-bit CDS94 + ML-DSA-65)
   router.post('/api/v4/zk/prove-cap', async (c) => {
     let body: unknown;
@@ -1655,12 +1818,67 @@ export default SentinelGuard;
 
   // Priced hireable MCP tools JSON-RPC handler
   router.post('/api/v4/mcp', async (c) => {
+    const protoVersion =
+      c.req.header('MCP-Protocol-Version')?.trim() ||
+      c.req.header('Mcp-Protocol-Version')?.trim();
+    if (protoVersion) {
+      c.header('MCP-Protocol-Version', protoVersion);
+    }
+
     const authorization = c.req.header('Authorization');
     const hasValidApiKey = hasValidV4ApiKey(authorization, c.env?.SENTINEL_API_KEYS);
+    const mppCredentialToken = authorization?.startsWith('Payment ')
+      ? authorization.slice('Payment '.length).trim()
+      : '';
     const paymentProof =
       c.req.header('PAYMENT-SIGNATURE')?.trim() || c.req.header('X-PAYMENT')?.trim();
     let verifiedPayment: VerifiedX402Payment | undefined;
-    if (!hasValidApiKey && paymentProof) {
+    let mppReceipt: string | undefined;
+
+    if (!hasValidApiKey && mppCredentialToken) {
+      const parsedCred = decodeBase64UrlJson(mppCredentialToken);
+      if (!parsedCred) {
+        return buildX402PaymentRequired(c, {
+          problemType: 'https://paymentauth.org/problems/malformed-credential',
+        });
+      }
+      const verifierUrl = c.env?.MPP_VERIFIER_URL?.trim();
+      if (!verifierUrl) {
+        return buildX402PaymentRequired(c, {
+          problemType: 'https://paymentauth.org/problems/verification-failed',
+        });
+      }
+      try {
+        const verifyRes = await fetch(verifierUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            credential: parsedCred,
+            realm: MPP_PAYMENT_METADATA.realm,
+            amount: X402_AMOUNT,
+            currency: 'USDC',
+          }),
+        });
+        const verifyBody = (await verifyRes.json().catch(() => null)) as { verified?: boolean } | null;
+        if (!verifyRes.ok || verifyBody?.verified !== true) {
+          return buildX402PaymentRequired(c, {
+            problemType: 'https://paymentauth.org/problems/verification-failed',
+          });
+        }
+      } catch {
+        return buildX402PaymentRequired(c, {
+          problemType: 'https://paymentauth.org/problems/verification-failed',
+        });
+      }
+      mppReceipt = encodeBase64UrlJson({
+        status: 'settled',
+        method: MPP_PAYMENT_METADATA.method,
+        intent: MPP_PAYMENT_METADATA.intent,
+        amount: X402_AMOUNT,
+        currency: 'USDC',
+        settledAt: new Date().toISOString(),
+      });
+    } else if (!hasValidApiKey && paymentProof) {
       const verification = await verifyX402Payment(c, paymentProof);
       if (!verification) {
         return buildX402PaymentRequired(c);
@@ -1682,23 +1900,60 @@ export default SentinelGuard;
       return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }, 400);
     }
     const id = rpc.id ?? null;
+    const rpcMethod = rpc.method || c.req.header('Mcp-Method')?.trim();
 
-    if (rpc.method === 'tools/list') {
+    if (rpcMethod === 'server/discover') {
       return attachX402Settlement(
         c,
-        c.json({ jsonrpc: '2.0', id, result: { tools: V4_PRICED_MCP_TOOLS } }),
-        verifiedPayment
+        c.json({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            resultType: 'complete',
+            supportedVersions: MCP_PROTOCOL_VERSIONS,
+            capabilities: { tools: {} },
+            _meta: {
+              'io.modelcontextprotocol/serverInfo': {
+                name: 'io.github.ThenupaDinsara-star/sentinel-gateway',
+                version: '4.0.1',
+              },
+            },
+            ttlMs: 3600000,
+            cacheScope: 'public',
+          },
+        }),
+        verifiedPayment,
+        mppReceipt
       );
     }
-    if (rpc.method !== 'tools/call') {
+
+    if (rpcMethod === 'tools/list') {
+      return attachX402Settlement(
+        c,
+        c.json({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            resultType: 'complete',
+            ttlMs: 300000,
+            cacheScope: 'public',
+            tools: V4_PRICED_MCP_TOOLS,
+          },
+        }),
+        verifiedPayment,
+        mppReceipt
+      );
+    }
+    if (rpcMethod !== 'tools/call') {
       return c.json(
-        { jsonrpc: '2.0', id, error: { code: -32601, message: `Unsupported method: ${String(rpc.method)}` } },
+        { jsonrpc: '2.0', id, error: { code: -32601, message: `Unsupported method: ${String(rpcMethod)}` } },
         400
       );
     }
 
-    const toolName = rpc.params?.name ?? '';
+    const toolName = rpc.params?.name || c.req.header('Mcp-Name')?.trim() || '';
     const args = rpc.params?.arguments ?? {};
+    const mcp2026Meta = protoVersion === '2026-07-28' ? { resultType: 'complete' as const } : {};
 
     if (toolName === 'verify_tap_signature') {
       const tapInput = createTapVerificationInput(
@@ -1735,7 +1990,7 @@ export default SentinelGuard;
       return c.json({
         jsonrpc: '2.0',
         id,
-        result: { tool: toolName, price_usd: 0, ...verification },
+        result: { ...mcp2026Meta, tool: toolName, price_usd: 0, ...verification },
       });
     }
 
@@ -1748,7 +2003,7 @@ export default SentinelGuard;
         return c.json({
           jsonrpc: '2.0',
           id,
-          result: { tool: toolName, price_usd: 0, ...attestation },
+          result: { ...mcp2026Meta, tool: toolName, price_usd: 0, ...attestation },
         });
       } catch (error) {
         if (!(error instanceof PqcError)) throw error;
@@ -1784,7 +2039,7 @@ export default SentinelGuard;
           c.json({
             jsonrpc: '2.0',
             id,
-            result: { tool: toolName, price_usd: 0, ...verification.data },
+            result: { ...mcp2026Meta, tool: toolName, price_usd: 0, ...verification.data },
           }),
           verifiedPayment
         );
@@ -1802,7 +2057,8 @@ export default SentinelGuard;
       return attachX402Settlement(
         c,
         c.json({ jsonrpc: '2.0', id, result: { price_usd: 0.0, packs } }),
-        verifiedPayment
+        verifiedPayment,
+        mppReceipt
       );
     }
     if (toolName === 'get_usage') {
@@ -1818,7 +2074,8 @@ export default SentinelGuard;
             ledger_summary: summarizeRecoveryLedger({ excludeQaSmoke: true }),
           },
         }),
-        verifiedPayment
+        verifiedPayment,
+        mppReceipt
       );
     }
     if (toolName === 'verify_proof') {
@@ -1835,7 +2092,8 @@ export default SentinelGuard;
             status: valid ? 'VERIFIED' : 'TAMPER DETECTED — FAILED',
           },
         }),
-        verifiedPayment
+        verifiedPayment,
+        mppReceipt
       );
     }
     if (toolName === 'seal_agentic_mandate') {
@@ -1892,7 +2150,8 @@ export default SentinelGuard;
             seal,
           },
         }),
-        verifiedPayment
+        verifiedPayment,
+        mppReceipt
       );
     }
     if (toolName === 'audit_recovery_case' || toolName === 'generate_dispute_dossier') {
@@ -1952,9 +2211,10 @@ export default SentinelGuard;
         c.json({
           jsonrpc: '2.0',
           id,
-          result: { tool: toolName, price_usd: priceUsd, quota: gate, run: runRes },
+          result: { ...mcp2026Meta, tool: toolName, price_usd: priceUsd, quota: gate, run: runRes },
         }),
-        verifiedPayment
+        verifiedPayment,
+        mppReceipt
       );
     }
 

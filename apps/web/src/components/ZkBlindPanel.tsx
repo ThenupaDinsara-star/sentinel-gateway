@@ -757,6 +757,16 @@ export function ZkBlindPanel({ locale }: { locale: Locale }) {
             <div>
               {truncHex(ledgerEntry.prevHash)} → <span className="text-fg">{truncHex(ledgerEntry.entryHash)}</span>
             </div>
+            <div>
+              <a
+                href={zkApiUrl(`/api/v4/ledger/acr/${ledgerEntry.leafIndex}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-pass hover:underline"
+              >
+                SCITT-ACR Projection (/api/v4/ledger/acr/{ledgerEntry.leafIndex})
+              </a>
+            </div>
           </div>
         )}
 

@@ -143,7 +143,7 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
           url: 'https://sentinel-gateway.acrn-vault.workers.dev/api/v4/mcp',
         },
       ],
-      protocolVersions: ['2025-11-25', '2025-06-18'],
+      protocolVersions: ['2026-07-28', '2025-11-25', '2025-06-18'],
       payment: {
         protocol: 'x402',
         version: '2',
@@ -382,7 +382,10 @@ describe('Sentinel Gateway v4.0.0-final Router, Seal, Webhooks, Toll-Gate, Ledge
         },
       ],
     });
-    expect(await response.json()).toEqual({
+    expect(await response.json()).toMatchObject({
+      type: 'https://paymentauth.org/problems/payment-required',
+      title: 'Payment Required',
+      status: 402,
       error: 'PAYMENT_REQUIRED',
       protocol: 'x402',
       asset: 'USDC',

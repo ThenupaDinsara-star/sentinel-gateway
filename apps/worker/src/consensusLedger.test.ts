@@ -220,4 +220,155 @@ describe('Global SQLite Consensus Ledger, SCITT Log, ML-KEM-768, UCP & WebMCP', 
     expect(js).toContain('getKemPublicKey');
     expect(js).toContain('sealedVerify');
   });
+
+  it('supports MCP 2026-07-28 server/discover and tools/list metadata', async () => {
+    const discoverRes = await app.request('/api/v4/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'MCP-Protocol-Version': '2026-07-28',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 101, method: 'server/discover' }),
+    });
+    expect(discoverRes.status).toBe(200);
+    expect(discoverRes.headers.get('MCP-Protocol-Version')).toBe('2026-07-28');
+    const discoverJson = await discoverRes.json();
+    expect(discoverJson.result).toMatchObject({
+      resultType: 'complete',
+      supportedVersions: ['2026-07-28', '2025-11-25', '2025-06-18'],
+      capabilities: { tools: {} },
+      ttlMs: 3600000,
+      cacheScope: 'public',
+    });
+
+    const listRes = await app.request('/api/v4/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'MCP-Protocol-Version': '2026-07-28',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 102, method: 'tools/list' }),
+    });
+    expect(listRes.status).toBe(200);
+    const listJson = await listRes.json();
+    expect(listJson.result).toMatchObject({
+      resultType: 'complete',
+      ttlMs: 300000,
+      cacheScope: 'public',
+    });
+  });
+
+  it('emits dual-rail HTTP 402 (PAYMENT-REQUIRED + WWW-Authenticate: Payment + -32042) and verifies MPP credentials fail-closed', async () => {
+    // Exhaust 25 free quota
+    for (let i = 0; i < 25; i++) {
+      const ok = await app.request('/api/v4/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: i, method: 'server/discover' }),
+      });
+      expect(ok.status).toBe(200);
+    }
+
+    const res402 = await app.request('/api/v4/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '198.51.100.77',
+        'MCP-Protocol-Version': '2026-07-28',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 99, method: 'tools/list' }),
+    });
+    expect(res402.status).toBe(402);
+    expect(res402.headers.get('Cache-Control')).toBe('no-store');
+    expect(res402.headers.get('Content-Type')).toBe('application/problem+json');
+    expect(res402.headers.get('PAYMENT-REQUIRED')).toBeTruthy();
+    const wwwAuth = res402.headers.get('WWW-Authenticate') || '';
+    expect(wwwAuth).toContain('Payment id=');
+    expect(wwwAuth).toContain('realm="sentinel-gateway.acrn-vault.workers.dev"');
+    expect(wwwAuth).toContain('method="tempo"');
+    expect(wwwAuth).toContain('intent="charge"');
+    const body402 = await res402.json();
+    expect(body402.type).toBe('https://paymentauth.org/problems/payment-required');
+    expect(body402.error.code).toBe(-32042);
+
+    // Unverified Authorization: Payment fails closed when MPP_VERIFIER_URL is unset
+    const credB64 = toBase64Url(new TextEncoder().encode(JSON.stringify({ proof: 'tempo-tx-1' })));
+    const failClosed = await app.request('/api/v4/mcp', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Payment ${credB64}`,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 100, method: 'tools/list' }),
+    });
+    expect(failClosed.status).toBe(402);
+    expect((await failClosed.json()).type).toBe('https://paymentauth.org/problems/verification-failed');
+
+    // Mocked MPP_VERIFIER_URL succeeds and returns Payment-Receipt + Cache-Control: private
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ verified: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+    try {
+      const mppOk = await app.request(
+        '/api/v4/mcp',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Payment ${credB64}`,
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 101, method: 'tools/list' }),
+        },
+        { MPP_VERIFIER_URL: 'https://verifier.example.test/mpp' }
+      );
+      expect(mppOk.status).toBe(200);
+      expect(mppOk.headers.get('Payment-Receipt')).toBeTruthy();
+      expect(mppOk.headers.get('Cache-Control')).toBe('private');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('serves SCITT-ACR draft profile projection at GET /api/v4/ledger/acr/:leafIndex', async () => {
+    const proved = await (
+      await app.request('/api/v4/zk/prove-cap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secretMaxCap: 20000, orderAmount: 4000, spendNonce: 'acr-1' }),
+      })
+    ).json();
+    expect(
+      (
+        await app.request('/api/v4/zk/verify-cap', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(proved),
+        })
+      ).status
+    ).toBe(200);
+
+    const acrRes = await app.request('/api/v4/ledger/acr/1');
+    expect(acrRes.status).toBe(200);
+    const acr = await acrRes.json();
+    expect(acr).toMatchObject({
+      format: 'json-projection',
+      draft: 'draft-romo-scitt-agentic-commerce-receipts-01',
+      acrClaims: {
+        v: 1,
+        iss: 'https://sentinel-gateway.acrn-vault.workers.dev',
+        sub: 'ZK_BLIND_CLEAR',
+        sequenceFloor: 1,
+      },
+      transparencyBinding: {
+        standard: 'RFC 9943 / RFC 9942 profile projection',
+        treeConsistency: 'linearizable-sqlite-do',
+        leafIndex: 1,
+      },
+    });
+    expect(acr.pqcReceipt.algorithm).toBe('ML-DSA-65');
+    expect((await app.request('/api/v4/ledger/acr/999')).status).toBe(404);
+  });
 });
