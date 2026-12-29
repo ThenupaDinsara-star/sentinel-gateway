@@ -28,7 +28,7 @@
     {
       "binding": "SAAS_DB",
       "database_name": "sentinel-saas",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "database_id": "4ae1a224-f096-46b8-ac9e-b8017e1a57cc",
       "migrations_dir": "migrations"
     }
   ],
