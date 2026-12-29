@@ -6,6 +6,12 @@ import { createBillingRouter } from "./saas/billingRouter";
 import { createSupportAndAdminRouter } from "./saas/supportAndAdminRouter";
 import { runScheduledMaintenance } from "./saas/cron";
 import type { SaasEnv } from "./saas/db";
+import {
+  getCanonicalOrigin,
+  maybeCanonicalRedirect,
+  transformHtmlWithSeo,
+  type SeoEnv,
+} from "./edgeSeo";
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { cors } from 'hono/cors';
 import { evaluateCompliance, type TradeDocument } from '../../../packages/core/src/index';
@@ -51,7 +57,7 @@ export const SENTINEL_SPEC = 'PINT-AE-1.0.5' as const;
 export const MCP_PROTOCOL_VERSION = '2026-07-28' as const;
 export const KILL_SWITCH_THRESHOLD = 0.88 as const;
 
-export interface Env extends SaasEnv {
+export interface Env extends SaasEnv, SeoEnv {
   SUPABASE_URL?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   GEMINI_API_KEY?: string;
@@ -515,6 +521,12 @@ export const firewallMiddleware: MiddlewareHandler<{ Bindings: Env; Variables: A
 };
 
 const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+
+app.use('*', async (c, next) => {
+  const redirect = maybeCanonicalRedirect(c.req.raw, c.env);
+  if (redirect) return redirect;
+  await next();
+});
 
 app.use(
   '*',
@@ -1209,6 +1221,32 @@ app.route('/', createKeysAndPoliciesRouter() as unknown as Hono<{ Bindings: Env;
 app.route('/', createBillingRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route('/', createSupportAndAdminRouter() as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
 app.route("/", createResendIngestRouter((req, env, ctx) => Promise.resolve(app.fetch(req, env as unknown as Env, ctx as ExecutionContext | undefined))) as unknown as Hono<{ Bindings: Env; Variables: AppVariables }>);
+
+// IndexNow verification key file + HTMLRewriter Edge SEO prerendering for SPA routes
+app.get('/:keyFile{[a-zA-Z0-9-]{8,128}\\.txt}', (c) => {
+  const configured = c.env?.INDEXNOW_KEY?.trim();
+  const keyFile = c.req.param('keyFile');
+  if (configured && /^[a-zA-Z0-9-]{8,128}$/.test(configured) && keyFile === `${configured}.txt`) {
+    return c.body(configured, 200, { 'Content-Type': 'text/plain; charset=utf-8' });
+  }
+  return c.notFound();
+});
+
+app.notFound(async (c) => {
+  const redirect = maybeCanonicalRedirect(c.req.raw, c.env);
+  if (redirect) return redirect;
+
+  const url = new URL(c.req.url);
+  if (!c.env?.ASSETS?.fetch || url.pathname.startsWith('/api/') || url.pathname.startsWith('/v1/')) {
+    return c.json({ error: 'NOT_FOUND', path: url.pathname }, 404);
+  }
+  const assetRes = await c.env.ASSETS.fetch(c.req.raw);
+  const contentType = assetRes.headers.get('content-type') || '';
+  if (contentType.includes('text/html')) {
+    return transformHtmlWithSeo(assetRes, url.pathname, getCanonicalOrigin(c.env, c.req.url), c.env);
+  }
+  return assetRes;
+});
 
 (app as unknown as {
   scheduled?: (event: unknown, env: Env, ctx: ExecutionContext) => Promise<void>;

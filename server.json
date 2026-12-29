@@ -1,13 +1,12 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.ThenupaDinsara-star/sentinel-gateway",
-  "title": "Sentinel Gateway",
-  "description": "Autonomous AI checkout mandate clearinghouse (Visa 4.1.23, RFC 6962 Merkle proofs, 1P recovery)",
-  "version": "4.0.1",
+  "description": "Zero-Knowledge Ristretto255 blind spend-cap clearinghouse with native NIST FIPS 204 ML-DSA-65, FIPS 203 ML-KEM-768, SQLite consensus ledger, and dual-rail x402 v2 / MPP HTTP 402.",
   "repository": {
     "url": "https://github.com/ThenupaDinsara-star/sentinel-gateway",
     "source": "github"
   },
+  "version": "5.1.0",
   "remotes": [
     {
       "type": "streamable-http",

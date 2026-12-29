@@ -25,3 +25,10 @@ ALLOWED_ORIGINS=https://sentinel-gateway.acrn-vault.workers.dev
 APP_BASE_URL=https://sentinel-gateway.acrn-vault.workers.dev
 TOTP_ENC_KEY=
 PBKDF2_ITERATIONS=100000
+
+# Edge SEO, Verification & Entity Graph (optional)
+GOOGLE_SITE_VERIFICATION=
+BING_SITE_VERIFICATION=
+INDEXNOW_KEY=
+SAME_AS_URLS=
+FOUNDER_SAME_AS_URLS=

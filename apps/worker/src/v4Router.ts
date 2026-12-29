@@ -84,6 +84,13 @@ import {
   recordUsageAndDeliverWebhooks,
   type ApiKeyAuthResult,
 } from './saas/keysAndPoliciesRouter';
+import {
+  buildLlmsFullTxt,
+  buildRobotsTxt,
+  buildSitemapXml,
+  getCanonicalOrigin,
+  type SeoEnv,
+} from './edgeSeo';
 
 export const V4_PRICED_MCP_TOOLS = [
   {
@@ -255,7 +262,8 @@ function getWebhookSecret(env?: { INGEST_WEBHOOK_SECRET?: string; SENTINEL_WEBHO
 
 type V4Env = LedgerPersistEnv &
   SettlementEnv &
-  SaasEnv & {
+  SaasEnv &
+  SeoEnv & {
     INGEST_WEBHOOK_SECRET?: string;
     SENTINEL_WEBHOOK_SECRET?: string;
     SENTINEL_API_KEYS?: string;
@@ -1095,10 +1103,15 @@ export function createV4Router() {
       'Content-Type': 'text/plain; charset=utf-8',
     })
   );
+  router.get('/llms-full.txt', (c) =>
+    c.body(buildLlmsFullTxt(getCanonicalOrigin(c.env, c.req.url)), 200, {
+      'Content-Type': 'text/markdown; charset=utf-8',
+    })
+  );
   router.get('/.well-known/ucp', (c) => c.json(UCP_MANIFEST));
 
   router.get('/.well-known/security.txt', (c) => {
-    const origin = new URL(c.req.url).origin;
+    const origin = getCanonicalOrigin(c.env, c.req.url);
     const expires = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
     const body = [
       `Contact: ${origin}/contact`,
@@ -1111,27 +1124,17 @@ export function createV4Router() {
     return c.body(body, 200, { 'Content-Type': 'text/plain; charset=utf-8' });
   });
 
-  router.get('/robots.txt', (c) => {
-    const origin = new URL(c.req.url).origin;
-    const body = [
-      'User-agent: *',
-      'Allow: /',
-      'Disallow: /api/',
-      'Disallow: /admin',
-      'Disallow: /dashboard',
-      `Sitemap: ${origin}/sitemap.xml`,
-      '',
-    ].join('\n');
-    return c.body(body, 200, { 'Content-Type': 'text/plain; charset=utf-8' });
-  });
+  router.get('/robots.txt', (c) =>
+    c.body(buildRobotsTxt(getCanonicalOrigin(c.env, c.req.url)), 200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+    })
+  );
 
-  router.get('/sitemap.xml', (c) => {
-    const origin = new URL(c.req.url).origin;
-    const paths = ['/', '/pricing', '/docs', '/status', '/contact', '/privacy', '/terms', '/refund', '/aup'];
-    const urls = paths.map((p) => `  <url><loc>${origin}${p}</loc></url>`).join('\n');
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
-    return c.body(xml, 200, { 'Content-Type': 'application/xml; charset=utf-8' });
-  });
+  router.get('/sitemap.xml', (c) =>
+    c.body(buildSitemapXml(getCanonicalOrigin(c.env, c.req.url)), 200, {
+      'Content-Type': 'application/xml; charset=utf-8',
+    })
+  );
 
   // A2A v4.0.1-final Agent Card
   router.get('/.well-known/agent.json', async (c) => {

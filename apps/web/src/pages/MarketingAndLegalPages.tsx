@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Terminal, Activity, Mail, Shield, ArrowRight } from 'lucide-react';
+import { CheckCircle2, Terminal, Activity, Mail, Shield, ArrowRight, ExternalLink, Layers, UserCheck } from 'lucide-react';
 import { saasFetch } from '../lib/saasApi';
 import { resolveApiUrl } from '../lib/api';
 
 interface Props {
-  route: 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup';
+  route: 'about' | 'founder' | 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup';
   navigate: (path: string) => void;
 }
 
@@ -43,6 +43,123 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
     setContactResult(`Ticket ${res.data.id || 'recorded'} received. We will respond by email.`);
     setContactForm({ name: '', email: '', topic: 'Design Partner / Enterprise', message: '' });
   };
+
+  if (route === 'about') {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-10 space-y-8">
+        <div className="space-y-3">
+          <p className="text-xs font-mono uppercase tracking-widest text-emerald-500">Institutional Infrastructure</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
+            <Layers className="h-6 w-6 text-emerald-500 shrink-0" />
+            <span>Sentinel Gateway — Autonomous Neuro-Symbolic Clearinghouse</span>
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-3xl">
+            Sentinel Gateway implements the Sentinel Protocol Clearinghouse Architecture: a deterministic, fail-closed edge clearing layer that verifies autonomous AI agent spend caps with zero secret disclosure, seals receipts with native WebCrypto post-quantum primitives, and records tamper-evident proofs on a linearizable SQLite consensus ledger.
+          </p>
+        </div>
+
+        <figure className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#050811]">
+          <img
+            src="/og/og-architecture.png"
+            alt="Sentinel Gateway 6-Stage Fail-Closed Clearinghouse Architecture"
+            width={1600}
+            height={900}
+            className="w-full h-auto block"
+          />
+        </figure>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          {[
+            ['Deterministic Pre-Execution Clearing', 'Zero-LLM compliance gates enforce max_order_cents, daily_cap_cents, merchant blocklists, and the fail-closed human review kill-switch (C < 0.88).'],
+            ['Browser-Side Ristretto255 ZK Proofs', '12-bit Fiat-Shamir CDS94 Sigma OR-proofs over Pedersen commitments prove orderAmount <= secretMaxCap with 0 bits of secret cap leaving the browser.'],
+            ['Native Post-Quantum Edge Cryptography', 'NIST FIPS 204 ML-DSA-65 stateless cross-isolate signatures and NIST FIPS 203 ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM sealed payload envelopes.'],
+            ['Linearizable SQLite Consensus & Open Rails', 'Atomic transactionSync nullifier burns, hash-chained transparency_log, SCITT-ACR JSON projections, stateless MCP 2026-07-28, and dual-rail x402 v2 / MPP 402.'],
+          ].map(([title, body]) => (
+            <div key={title} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-5 space-y-1.5">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{body}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1320] p-5 flex flex-wrap items-center justify-between gap-4 text-xs">
+          <div className="space-y-1">
+            <div className="font-semibold text-slate-900 dark:text-slate-100">Official References</div>
+            <div className="text-slate-500 flex flex-wrap gap-4" dir="ltr">
+              <button type="button" onClick={() => navigate('/founder')} className="text-emerald-500 hover:underline">Founder Profile (/founder)</button>
+              <a href="https://github.com/ThenupaDinsara-star/sentinel-gateway" target="_blank" rel="noreferrer" className="text-emerald-500 hover:underline inline-flex items-center gap-1">
+                GitHub Repository <ExternalLink className="h-3 w-3" />
+              </a>
+              <a href="/llms-full.txt" className="text-emerald-500 hover:underline">Architecture Dossier (/llms-full.txt)</a>
+            </div>
+          </div>
+          <button type="button" onClick={() => navigate('/docs')} className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 font-medium inline-flex items-center gap-1.5">
+            Developer Specs <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (route === 'founder') {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-10 space-y-8">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-6 sm:p-8 space-y-6">
+          <div className="flex flex-wrap items-start justify-between gap-6">
+            <div className="space-y-2 max-w-2xl">
+              <p className="text-xs font-mono uppercase tracking-widest text-emerald-500">Executive Leadership</p>
+              <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
+                <UserCheck className="h-6 w-6 text-emerald-500 shrink-0" />
+                <span>Thenupa Weerasuriya</span>
+              </h1>
+              <p className="text-sm font-medium text-emerald-600 dark:text-emerald-400">
+                Founder &amp; Chief Architect — Sentinel Gateway
+              </p>
+              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed pt-1">
+                Thenupa Weerasuriya is the Founder and Chief Architect of Sentinel Gateway, responsible for the architectural design and implementation of its neuro-symbolic clearing engine, Ristretto255 zero-knowledge mandate verification, native post-quantum WebCrypto edge primitives, and autonomous agentic commerce protocol integrations.
+              </p>
+            </div>
+          </div>
+
+          <figure className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-[#050811]">
+            <img
+              src="/og/og-founder.png"
+              alt="Thenupa Weerasuriya — Founder and Chief Architect, Sentinel Gateway"
+              width={1200}
+              height={630}
+              className="w-full h-auto block"
+            />
+          </figure>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            {[
+              ['Zero-Knowledge Mandate Clearing', 'Authored the client-side Ristretto255 Pedersen commitment and 12-bit Fiat-Shamir CDS94 Sigma OR-proof verifier keeping secret spend caps strictly inside the user browser.'],
+              ['Post-Quantum Edge Primitives', 'Engineered stateless cross-isolate NIST FIPS 204 ML-DSA-65 attestation verification and NIST FIPS 203 ML-KEM-768 sealed payload encapsulation on Cloudflare Workers WebCrypto.'],
+              ['Neuro-Symbolic Clearing Engine', 'Designed deterministic pre-execution compliance modules, CaMeL prompt-injection quarantine, and the fail-closed human review kill-switch (C < 0.88).'],
+              ['Autonomous Commerce Standards', 'Built native interoperability across stateless MCP 2026-07-28, Dual-Rail HTTP 402 (x402 v2 & MPP), UCP, SCITT-ACR JSON projections, and RFC 9421 TAP signatures.'],
+            ].map(([area, desc]) => (
+              <div key={area} className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-1">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{area}</h2>
+                <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{desc}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="border-t border-slate-200 dark:border-slate-800 pt-5 flex flex-wrap gap-4 text-xs" dir="ltr">
+            <a href="https://github.com/ThenupaDinsara-star" target="_blank" rel="noreferrer" className="text-emerald-500 hover:underline inline-flex items-center gap-1">
+              GitHub: ThenupaDinsara-star <ExternalLink className="h-3 w-3" />
+            </a>
+            <a href="https://github.com/ThenupaDinsara-star/sentinel-gateway" target="_blank" rel="noreferrer" className="text-emerald-500 hover:underline inline-flex items-center gap-1">
+              Repository: sentinel-gateway <ExternalLink className="h-3 w-3" />
+            </a>
+            <a href="mailto:thenupabusiness@gmail.com" className="text-emerald-500 hover:underline inline-flex items-center gap-1">
+              <Mail className="h-3 w-3" /> thenupabusiness@gmail.com
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (route === 'pricing') {
     const tiers = [

@@ -306,6 +306,29 @@ await check('15. SPA Routes (Pricing/Docs/Login)', async () => {
   return '/pricing, /docs, /login, /privacy -> 200';
 });
 
+// 16. Edge SEO / AI-Search SSR + Raster PNGs + /llms-full.txt
+await check('16. Apex GEO SSR, PNGs & llms-full.txt', async () => {
+  const [homeRes, founderRes, ogHome, ogArch, llmsFull] = await Promise.all([
+    fetch(`${BASE}/`, { headers: { 'User-Agent': 'OAI-SearchBot/1.0' } }),
+    fetch(`${BASE}/founder`, { headers: { 'User-Agent': 'OAI-SearchBot/1.0' } }),
+    fetch(`${BASE}/og/og-home.png`),
+    fetch(`${BASE}/og/og-architecture.png`),
+    fetch(`${BASE}/llms-full.txt`),
+  ]);
+  const homeHtml = await homeRes.text();
+  const founderHtml = await founderRes.text();
+  assert(homeRes.status === 200 && homeHtml.includes('<link rel="canonical"'), 'missing canonical on /');
+  assert(homeHtml.includes('application/ld+json') && homeHtml.includes('og:image'), 'missing JSON-LD/og:image on /');
+  assert(homeHtml.includes('<h1') && homeHtml.includes('Sentinel Gateway'), 'missing first-byte H1 on /');
+  assert(founderRes.status === 200 && founderHtml.includes('Thenupa Weerasuriya'), 'missing founder attribution on /founder');
+  assert(ogHome.status === 200 && (ogHome.headers.get('content-type') || '').includes('image/png'), 'og-home.png not image/png');
+  assert((await ogHome.arrayBuffer()).byteLength > 10 * 1024, 'og-home.png <= 10 KiB');
+  assert(ogArch.status === 200 && (ogArch.headers.get('content-type') || '').includes('image/png'), 'og-architecture.png not image/png');
+  assert((await ogArch.arrayBuffer()).byteLength > 10 * 1024, 'og-architecture.png <= 10 KiB');
+  assert(llmsFull.status === 200 && (llmsFull.headers.get('content-type') || '').includes('text/markdown'), 'llms-full.txt not text/markdown');
+  return 'SSR + @graph + PNGs + llms-full.txt ok';
+});
+
 console.log(`\nSentinel Gateway Live Audit (${BASE})\n${'-'.repeat(78)}`);
 for (const row of results) {
   const tag = row.ok ? 'PASS' : 'FAIL';

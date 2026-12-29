@@ -449,6 +449,12 @@ function WorkbenchShell() {
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <nav className="hidden xl:flex items-center gap-1 text-[12px] font-medium text-fg-muted me-1">
+              <button type="button" onClick={() => navigate('/about')} className="px-2 py-1 rounded hover:bg-elevated hover:text-fg">
+                About
+              </button>
+              <button type="button" onClick={() => navigate('/founder')} className="px-2 py-1 rounded hover:bg-elevated hover:text-fg">
+                Founder
+              </button>
               <button type="button" onClick={() => navigate('/pricing')} className="px-2 py-1 rounded hover:bg-elevated hover:text-fg">
                 Pricing
               </button>
@@ -602,7 +608,9 @@ function WorkbenchShell() {
                     navigate={navigate}
                     refreshMe={refreshMe}
                   />
-                ) : pathname === '/pricing' ||
+                ) : pathname === '/about' ||
+                  pathname === '/founder' ||
+                  pathname === '/pricing' ||
                   pathname === '/docs' ||
                   pathname === '/status' ||
                   pathname === '/contact' ||
@@ -611,7 +619,7 @@ function WorkbenchShell() {
                   pathname === '/refund' ||
                   pathname === '/aup' ? (
                   <MarketingAndLegalPages
-                    route={pathname.slice(1) as 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup'}
+                    route={pathname.slice(1) as 'about' | 'founder' | 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup'}
                     navigate={navigate}
                   />
                 ) : pathname.startsWith('/verify/') ? (
@@ -688,6 +696,8 @@ function WorkbenchShell() {
         <footer className="app-footer border-t border-border bg-surface px-5 md:px-8 py-3 text-[12px] text-fg-dim flex flex-wrap items-center justify-between gap-3 shrink-0">
           <p className="leading-relaxed max-w-3xl">{dict.disclaimerBanner}</p>
           <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            <button type="button" onClick={() => navigate('/about')} className="hover:text-fg">About</button>
+            <button type="button" onClick={() => navigate('/founder')} className="hover:text-fg">Founder</button>
             <button type="button" onClick={() => navigate('/pricing')} className="hover:text-fg">Pricing</button>
             <button type="button" onClick={() => navigate('/docs')} className="hover:text-fg">Docs</button>
             <button type="button" onClick={() => navigate('/status')} className="hover:text-fg">Status</button>
