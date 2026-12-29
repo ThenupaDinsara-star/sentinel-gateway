@@ -62,10 +62,6 @@
     "run_worker_first": [
       "!/assets/*",
       "!/og/*",
-      "!/*.png",
-      "!/*.js",
-      "!/*.css",
-      "!/*.ico",
       "/",
       "/about",
       "/founder",
