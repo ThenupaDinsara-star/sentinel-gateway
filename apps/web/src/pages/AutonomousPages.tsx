@@ -25,6 +25,60 @@ async function sha256HexBrowser(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+function sanitizeDomainClient(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .split('/')[0]
+    .split('?')[0]
+    .split('#')[0]
+    .replace(/\.$/, '');
+}
+
+function parseCsvRowsLocal(rawText: string): { headerCols: number; dataRows: number } {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field.trim());
+      field = '';
+      if (row.some((cell) => cell.length > 0)) rows.push(row);
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field.trim());
+    if (row.some((cell) => cell.length > 0)) rows.push(row);
+  }
+  if (rows.length === 0) return { headerCols: 0, dataRows: 0 };
+  return { headerCols: rows[0].length, dataRows: Math.max(0, rows.length - 1) };
+}
+
 export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navigate }) => {
   // Shared states
   const [gradeData, setGradeData] = useState<Record<string, unknown> | null>(null);
@@ -126,8 +180,8 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            const cleaned = domainInput.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
-            if (cleaned) navigate(`/grade/${cleaned}`);
+            const cleaned = sanitizeDomainClient(domainInput);
+            if (cleaned) navigate(`/grade/${encodeURIComponent(cleaned)}`);
           }}
           className="flex flex-wrap gap-2"
         >
@@ -265,7 +319,11 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
             <button
               type="button"
               onClick={async () => {
-                await fetch(resolveApiUrl(`/api/v4/grade/${encodeURIComponent(gradeDomain)}/opt-out`), { method: 'POST' });
+                const res = await fetch(resolveApiUrl(`/api/v4/grade/${encodeURIComponent(gradeDomain)}/opt-out`), { method: 'POST' });
+                if (!res.ok) {
+                  setError('Could not opt out domain. Please retry.');
+                  return;
+                }
                 setNotice('Domain permanently opted out.');
                 const next = await fetch(resolveApiUrl(`/api/v4/grade/${encodeURIComponent(gradeDomain)}`)).then((r) => r.json());
                 setGradeData(next);
@@ -284,7 +342,18 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
           <img src={`/grade/${encodeURIComponent(gradeDomain)}.svg`} alt={`Agentic Readiness ${gradeDomain}`} className="h-9" />
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <code dir="ltr" className="flex-1 bg-slate-950 text-emerald-300 p-2 rounded font-mono overflow-x-auto">{mdEmbed}</code>
-            <button type="button" onClick={() => navigator.clipboard.writeText(mdEmbed)} className="px-3 py-2 rounded bg-emerald-600 text-white inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(mdEmbed);
+                  setNotice('Badge Markdown copied to clipboard.');
+                } catch {
+                  setError('Clipboard unavailable — copy the snippet manually.');
+                }
+              }}
+              className="px-3 py-2 rounded bg-emerald-600 text-white inline-flex items-center gap-1"
+            >
               <Copy className="h-3.5 w-3.5" /> Copy Markdown
             </button>
           </div>
@@ -355,7 +424,8 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (domainInput.trim()) navigate(`/grade/${domainInput.trim().toLowerCase()}`);
+            const cleaned = sanitizeDomainClient(domainInput);
+            if (cleaned) navigate(`/grade/${encodeURIComponent(cleaned)}`);
           }}
           className="flex gap-2"
         >
@@ -411,21 +481,35 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
   if (isBacktest) {
     const handleFile = (file: File | undefined) => {
       if (!file) return;
+      setError(null);
+      setNotice(null);
       const reader = new FileReader();
+      reader.onerror = () => setError('Could not read CSV file locally.');
       reader.onload = async () => {
-        const text = String(reader.result || '');
-        const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-        const rows = Math.max(0, lines.length - 1);
-        setBtRowCount(rows);
-        const digest = await sha256HexBrowser(`rows=${rows}|aov=${btAov}|tx=${btMonthlyTx}|ts=${Date.now()}`);
-        const res = await fetch(resolveApiUrl('/api/v4/backtest/attest'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ aggregateHash: digest, aovUsd: btAov, monthlyTx: btMonthlyTx }),
-        });
-        if (res.ok) {
+        try {
+          const text = String(reader.result || '');
+          const { headerCols, dataRows } = parseCsvRowsLocal(text);
+          if (headerCols === 0 || dataRows === 0) {
+            setError('CSV appears empty. Include a header row and at least 1 data row.');
+            return;
+          }
+          setBtRowCount(dataRows);
+          const safeAov = Number.isFinite(btAov) && btAov >= 0 ? btAov : 250;
+          const safeTx = Number.isFinite(btMonthlyTx) && btMonthlyTx >= 0 ? Math.floor(btMonthlyTx) : 100000;
+          const digest = await sha256HexBrowser(`rows=${dataRows}|cols=${headerCols}|aov=${safeAov}|tx=${safeTx}|ts=${Date.now()}`);
+          const res = await fetch(resolveApiUrl('/api/v4/backtest/attest'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ aggregateHash: digest, aovUsd: safeAov, monthlyTx: safeTx }),
+          });
+          if (!res.ok) {
+            setError(`Attestation failed (HTTP ${res.status}). Zero raw CSV rows were sent.`);
+            return;
+          }
           setBtReceipt(await res.json());
-          setNotice('100% browser-local CSV evaluated. Zero raw rows or PAN/PII left your browser.');
+          setNotice(`100% browser-local CSV evaluated (${dataRows} rows, ${headerCols} cols). Zero raw rows or PAN/PII left your browser.`);
+        } catch {
+          setError('Unexpected error while evaluating CSV locally.');
         }
       };
       reader.readAsText(file);
@@ -462,6 +546,7 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
           {btRowCount > 0 && <p className="text-xs font-mono text-emerald-500 mt-2">Processed locally: {btRowCount} rows</p>}
         </label>
 
+        {error && <div className="p-3 rounded-lg bg-rose-500/10 text-rose-500 text-xs">{error}</div>}
         {notice && <div className="p-3 rounded-lg bg-emerald-500/10 text-emerald-500 text-xs">{notice}</div>}
         {btReceipt && (
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-4 space-y-3">
@@ -571,12 +656,19 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            setError(null);
             const res = await fetch(resolveApiUrl('/api/v4/legal/pilot-dpa/accept'), {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(dpaForm),
             });
-            setDpaResult(await res.json());
+            const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+            if (!res.ok) {
+              setDpaResult(null);
+              setError(String(json.error || `DPA submission failed (HTTP ${res.status}).`));
+              return;
+            }
+            setDpaResult(json);
           }}
           className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-5 space-y-3 text-xs"
         >
@@ -592,6 +684,7 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
             Accept Pilot DPA &amp; Queue Countersignature
           </button>
         </form>
+        {error && <div className="p-3 rounded-lg bg-rose-500/10 text-rose-500 text-xs">{error}</div>}
         {dpaResult && (
           <pre dir="ltr" className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4 text-xs font-mono overflow-x-auto">
             {JSON.stringify(dpaResult, null, 2)}

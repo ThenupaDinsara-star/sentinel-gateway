@@ -17,7 +17,7 @@ import {
   selectBillingRail,
 } from '../../../packages/shared/src/dealRails';
 import { getSaasDb, SaasDbUnavailableError, type SaasEnv } from './saas/db';
-import { assertSafeHttpsWebhookUrl, readJsonLimited, sha256HexString } from './saas/httpSecurity';
+import { assertSafeHttpsWebhookUrl, enforceRateLimit, readJsonLimited, sha256HexString } from './saas/httpSecurity';
 import { constantTimeEqualBytes, generateOpaqueToken, signHmacSha256Hex } from './saas/cryptoAuth';
 import { createPqcAttestation } from './pqc';
 import { getCanonicalOrigin, type SeoEnv } from './edgeSeo';
@@ -27,13 +27,40 @@ export type AutonomousEnv = SaasEnv & SeoEnv;
 const SCANNER_USER_AGENT =
   'SentinelGateway-ReadinessScanner/6.0 (+https://sentinel-gateway.acrn-vault.workers.dev/about)';
 
-function sanitizeDomain(raw: string): string | null {
-  const cleaned = raw.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split('?')[0].split('#')[0];
+function safeFiniteNumber(raw: unknown, fallback: number, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+export function sanitizeDomain(raw: string): string | null {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .split('/')[0]
+    .split('?')[0]
+    .split('#')[0]
+    .replace(/\.$/, '');
   if (!cleaned || cleaned.length > 253) return null;
   if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(cleaned)) {
     return null;
   }
-  if (cleaned === 'localhost' || cleaned.endsWith('.local') || cleaned.endsWith('.internal')) return null;
+  const labels = cleaned.split('.');
+  const tld = labels[labels.length - 1];
+  // Reject IPv4 literals and all-numeric TLDs (e.g. 127.0.0.1, 169.254.169.254, 10.0.0.1)
+  if (/^\d+$/.test(tld)) return null;
+  if (
+    cleaned === 'localhost' ||
+    cleaned === 'metadata.google.internal' ||
+    cleaned.endsWith('.localhost') ||
+    cleaned.endsWith('.localdomain') ||
+    cleaned.endsWith('.local') ||
+    cleaned.endsWith('.internal') ||
+    cleaned.endsWith('.arpa')
+  ) {
+    return null;
+  }
   return cleaned;
 }
 
@@ -127,10 +154,12 @@ async function politePublicScan(domain: string): Promise<{
     try {
       const res = await fetch(url, {
         method: 'GET',
+        redirect: 'manual',
         headers: { 'User-Agent': SCANNER_USER_AGENT, Accept: 'application/json,text/html' },
         signal: timeout(),
       });
-      const json = res.ok ? ((await res.json().catch(() => null)) as Record<string, unknown> | null) : null;
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      const json = res.ok && contentType.includes('json') ? ((await res.json().catch(() => null)) as Record<string, unknown> | null) : null;
       return { ok: res.ok, headers: res.headers, json };
     } catch {
       return { ok: false, headers: new Headers(), json: null };
@@ -251,9 +280,9 @@ export function createAutonomousRouter() {
 
   // Single-source-of-truth commercial deal engine + live D1 Founding 10 slots
   router.get('/api/v4/deal-rails', async (c) => {
-    const aov = Number(c.req.query('aov') || '250');
-    const monthlyTx = Number(c.req.query('monthlyTx') || '100000');
-    const monthlyBill = Number(c.req.query('monthlyBill') || '0');
+    const aov = safeFiniteNumber(c.req.query('aov'), 250, 0, 1_000_000);
+    const monthlyTx = Math.floor(safeFiniteNumber(c.req.query('monthlyTx'), 100000, 0, 1_000_000_000));
+    const monthlyBill = safeFiniteNumber(c.req.query('monthlyBill'), 0, 0, 1_000_000_000);
     const prepaid = c.req.query('prepaidAnnual') === 'true';
 
     let claimed = 0;
@@ -310,9 +339,9 @@ export function createAutonomousRouter() {
 
   // LOOP 1: Rail 3 Amazon 1P deduction & shortage estimator
   router.get('/api/v4/grade/amazon-1p', (c) => {
-    const rev = Number(c.req.query('annualRevenueUsd') || '10000000');
+    const rev = safeFiniteNumber(c.req.query('annualRevenueUsd'), 10000000, 0, 100_000_000_000);
     const mode = c.req.query('mode') === 'direct' ? 'direct' : 'agency';
-    const brands = Number(c.req.query('brands') || '20');
+    const brands = Math.floor(safeFiniteNumber(c.req.query('brands'), 20, 1, 100_000));
     return c.json({
       ok: true,
       estimator: computeRail3Amazon1P(rev, mode, brands),
@@ -377,6 +406,7 @@ export function createAutonomousRouter() {
       .first<Record<string, unknown>>();
 
     if (row && Number(row.opted_out) === 1) {
+      c.header('Cache-Control', 'no-store');
       return c.json({
         domain,
         optedOut: true,
@@ -386,8 +416,8 @@ export function createAutonomousRouter() {
       });
     }
 
-    const aov = Number(c.req.query('aov') || '250');
-    const monthlyTx = Number(c.req.query('monthlyTx') || '100000');
+    const aov = safeFiniteNumber(c.req.query('aov'), 250, 0, 1_000_000);
+    const monthlyTx = Math.floor(safeFiniteNumber(c.req.query('monthlyTx'), 100000, 0, 1_000_000_000));
     const oemDetected = detectOemPlatformSignature(domain);
 
     if (!row) {
@@ -438,6 +468,8 @@ export function createAutonomousRouter() {
 
   // LOOP 1: 1-click polite Re-scan (public GET headers only)
   router.post('/api/v4/grade/:domain/rescan', async (c) => {
+    const rl = await enforceRateLimit(c, c.env?.HEAVY_LIMITER, 'grade_rescan');
+    if (rl) return rl;
     const domain = sanitizeDomain(c.req.param('domain'));
     if (!domain) return c.json({ error: 'INVALID_DOMAIN' }, 400);
     const db = getSaasDb(c.env);
@@ -556,16 +588,31 @@ export function createAutonomousRouter() {
     const stmts = [];
     let accepted = 0;
 
+    const validEntries: Array<{ domain: string; item: Record<string, unknown> }> = [];
     for (const item of items) {
       const domain = sanitizeDomain(String(item.domain || ''));
       if (!domain) continue;
-      const existing = await db
-        .prepare('SELECT opted_out, grade FROM domain_grades WHERE domain = ?')
-        .bind(domain)
-        .first<{ opted_out: number; grade: string }>();
+      validEntries.push({ domain, item });
+    }
+
+    const existingMap = new Map<string, { opted_out: number; grade: string }>();
+    if (validEntries.length > 0) {
+      const uniqueDomains = [...new Set(validEntries.map((e) => e.domain))];
+      const placeholders = uniqueDomains.map(() => '?').join(', ');
+      const existingRes = await db
+        .prepare(`SELECT domain, opted_out, grade FROM domain_grades WHERE domain IN (${placeholders})`)
+        .bind(...uniqueDomains)
+        .all<{ domain: string; opted_out: number; grade: string }>();
+      for (const row of existingRes.results || []) {
+        existingMap.set(String(row.domain), { opted_out: Number(row.opted_out), grade: String(row.grade) });
+      }
+    }
+
+    for (const { domain, item } of validEntries) {
+      const existing = existingMap.get(domain);
       if (existing && Number(existing.opted_out) === 1) continue;
 
-      const score = Math.min(100, Math.max(0, Math.round(Number(item.score || 0))));
+      const score = Math.min(100, Math.max(0, Math.round(safeFiniteNumber(item.score, 0, 0, 100))));
       const grade = typeof item.grade === 'string' && /^(A\+|A|B|C|D|F)$/.test(item.grade) ? item.grade : scoreToGrade(score);
       stmts.push(
         db
@@ -616,7 +663,7 @@ export function createAutonomousRouter() {
   // LOOP 6: Public Readiness Leaderboard JSON
   router.get('/api/v4/index/agentic-readiness', async (c) => {
     const db = getSaasDb(c.env);
-    const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') || '100')));
+    const limit = Math.floor(safeFiniteNumber(c.req.query('limit'), 100, 1, 200));
     const cohort = c.req.query('cohort')?.trim();
     const rows = cohort
       ? await db
@@ -656,6 +703,7 @@ export function createAutonomousRouter() {
     } catch {
       items = [];
     }
+    const safeOrigin = escapeXml(origin);
     const updated = String(items[0]?.updated_at || new Date().toISOString());
     const entriesXml = items
       .map((it) => {
@@ -664,8 +712,8 @@ export function createAutonomousRouter() {
         const prev = it.previous_grade ? ` (prev ${escapeXml(String(it.previous_grade))})` : '';
         return `  <entry>
     <title>${d}: Grade ${g}${prev} — ${Number(it.score)}/100</title>
-    <id>${origin}/grade/${d}#${escapeXml(String(it.updated_at))}</id>
-    <link href="${origin}/grade/${d}" />
+    <id>${safeOrigin}/grade/${d}#${escapeXml(String(it.updated_at))}</id>
+    <link href="${safeOrigin}/grade/${d}" />
     <updated>${escapeXml(String(it.updated_at))}</updated>
     <summary>Public header readiness scorecard for ${d}. Grade ${g}${prev}.</summary>
   </entry>`;
@@ -675,8 +723,8 @@ export function createAutonomousRouter() {
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Sentinel Gateway — Agentic Readiness Diff Feed</title>
-  <id>${origin}/index/feed.xml</id>
-  <link href="${origin}/index/agentic-readiness" />
+  <id>${safeOrigin}/index/feed.xml</id>
+  <link href="${safeOrigin}/index/agentic-readiness" />
   <updated>${escapeXml(updated)}</updated>
 ${entriesXml}
 </feed>\n`;
@@ -697,11 +745,13 @@ ${entriesXml}
   });
 
   router.post('/api/v4/partners', async (c) => {
+    const rl = await enforceRateLimit(c, c.env?.API_LIMITER, 'partners_create');
+    if (rl) return rl;
     const parsed = await readJsonLimited(c.req.raw);
     if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
     const body = parsed.data as Record<string, unknown>;
     const partnerName = String(body.partnerName || '').trim().slice(0, 120);
-    const contactEmail = String(body.contactEmail || '').trim().toLowerCase();
+    const contactEmail = String(body.contactEmail || '').trim().toLowerCase().slice(0, 180);
     const partnerType = body.partnerType === 'psp_referrer' ? 'psp_referrer' : 'agency';
     const rawSlug = String(body.slug || partnerName)
       .toLowerCase()
@@ -711,9 +761,14 @@ ${entriesXml}
     if (!partnerName || !contactEmail.includes('@') || !rawSlug) {
       return c.json({ error: 'INVALID_PARTNER_INPUT' }, 400);
     }
-    const webhookUrl = body.webhookUrl ? String(body.webhookUrl).trim() : null;
-    if (webhookUrl && !assertSafeHttpsWebhookUrl(webhookUrl)) {
-      return c.json({ error: 'UNSAFE_WEBHOOK_URL' }, 400);
+    const rawWebhookUrl = body.webhookUrl ? String(body.webhookUrl).trim() : null;
+    let webhookUrl: string | null = null;
+    if (rawWebhookUrl) {
+      const check = assertSafeHttpsWebhookUrl(rawWebhookUrl);
+      if (!check.ok) {
+        return c.json({ error: 'UNSAFE_WEBHOOK_URL', reason: check.error }, 400);
+      }
+      webhookUrl = check.url;
     }
     const rail = partnerType === 'agency' ? 'rail_3_amazon_1p' : 'rail_1a_psp_vas';
     const refCode = `ref_${rawSlug.slice(0, 16)}_${generateOpaqueToken('sg_tok_').slice(-6)}`;
@@ -778,6 +833,8 @@ ${entriesXml}
   });
 
   router.post('/api/v4/partners/:slug/attribute', async (c) => {
+    const rl = await enforceRateLimit(c, c.env?.API_LIMITER, 'partners_attribute');
+    if (rl) return rl;
     const slug = c.req.param('slug').toLowerCase().trim();
     const parsed = await readJsonLimited(c.req.raw);
     if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
@@ -791,22 +848,27 @@ ${entriesXml}
     const now = new Date().toISOString();
     const id = crypto.randomUUID();
     const domain = body.referredDomain ? sanitizeDomain(String(body.referredDomain)) : null;
+    const safeTenantId = body.tenantId ? String(body.tenantId).slice(0, 64) : null;
+    const safeStage = String(body.stage || 'stage0_scan').slice(0, 40);
     await db
       .prepare(
         'INSERT INTO referral_attributions (id, partner_slug, ref_code, referred_domain, tenant_id, rail, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
-      .bind(id, partner.slug, partner.ref_code, domain, body.tenantId ? String(body.tenantId) : null, partner.rail, String(body.stage || 'stage0_scan'), now, now)
+      .bind(id, partner.slug, partner.ref_code, domain, safeTenantId, partner.rail, safeStage, now, now)
       .run();
 
-    if (partner.webhook_url && assertSafeHttpsWebhookUrl(partner.webhook_url)) {
-      const payload = JSON.stringify({ event: 'partner.attribution.created', id, partnerSlug: partner.slug, domain, createdAt: now });
-      const sig = await signHmacSha256Hex(partner.ref_code, payload);
-      void fetch(partner.webhook_url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Sentinel-Signature-256': sig },
-        body: payload,
-        redirect: 'error',
-      }).catch(() => undefined);
+    if (partner.webhook_url) {
+      const check = assertSafeHttpsWebhookUrl(partner.webhook_url);
+      if (check.ok) {
+        const payload = JSON.stringify({ event: 'partner.attribution.created', id, partnerSlug: partner.slug, domain, createdAt: now });
+        const sig = await signHmacSha256Hex(partner.ref_code, payload);
+        void fetch(check.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Sentinel-Signature-256': sig },
+          body: payload,
+          redirect: 'error',
+        }).catch(() => undefined);
+      }
     }
 
     return c.json({ ok: true, id, partnerSlug: partner.slug, refCode: partner.ref_code }, 201);
@@ -814,6 +876,8 @@ ${entriesXml}
 
   // STATE 1: Browser-local /backtest aggregate attestation (zero raw CSV/PAN/PII!)
   router.post('/api/v4/backtest/attest', async (c) => {
+    const rl = await enforceRateLimit(c, c.env?.API_LIMITER, 'backtest_attest');
+    if (rl) return rl;
     const parsed = await readJsonLimited(c.req.raw);
     if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
     const body = parsed.data as Record<string, unknown>;
@@ -824,8 +888,8 @@ ${entriesXml}
     if (!/^[0-9a-f]{64}$/.test(aggregateHash)) {
       return c.json({ error: 'INVALID_AGGREGATE_HASH' }, 400);
     }
-    const aovUsd = Math.max(0, Number(body.aovUsd || 250));
-    const monthlyTx = Math.max(0, Math.floor(Number(body.monthlyTx || 100_000)));
+    const aovUsd = safeFiniteNumber(body.aovUsd, 250, 0, 1_000_000);
+    const monthlyTx = Math.floor(safeFiniteNumber(body.monthlyTx, 100_000, 0, 1_000_000_000));
     const domain = body.domain ? sanitizeDomain(String(body.domain)) : null;
     const pqcReceipt = await createPqcAttestation(
       { mandateHash: `sha256:${aggregateHash}` },
@@ -844,7 +908,7 @@ ${entriesXml}
         'state1_backtest',
         domain,
         aggregateHash.slice(0, 16),
-        JSON.stringify({ aovUsd, monthlyTx, refCode: body.refCode || null }),
+        JSON.stringify({ aovUsd, monthlyTx, refCode: body.refCode ? String(body.refCode).slice(0, 64) : null }),
         now
       )
       .run();
@@ -897,12 +961,14 @@ ${entriesXml}
 
   // STATE 2 -> 3: 1-Click Mutual Zero-PII Pilot DPA + Founding 10 Addendum
   router.post('/api/v4/legal/pilot-dpa/accept', async (c) => {
+    const rl = await enforceRateLimit(c, c.env?.API_LIMITER, 'dpa_accept');
+    if (rl) return rl;
     const parsed = await readJsonLimited(c.req.raw);
     if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
     const body = parsed.data as Record<string, unknown>;
     const entityName = String(body.entityName || '').trim().slice(0, 120);
-    const signerEmail = String(body.signerEmail || '').trim().toLowerCase();
-    const rail = String(body.rail || 'rail_1a_psp_vas');
+    const signerEmail = String(body.signerEmail || '').trim().toLowerCase().slice(0, 180);
+    const rail = String(body.rail || 'rail_1a_psp_vas').slice(0, 40);
     if (!entityName || !signerEmail.includes('@')) {
       return c.json({ error: 'INVALID_DPA_SIGNER' }, 400);
     }
@@ -932,7 +998,7 @@ ${entriesXml}
         .prepare(
           'INSERT INTO commercial_contracts (id, tenant_id, rail, tier, partner_slug, dpa_accepted_at, signatory_block_json, status, verified_mrr_cents, collected_verified_arr_cents, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)'
         )
-        .bind(id, body.tenantId ? String(body.tenantId) : null, rail, tier, body.partnerSlug ? String(body.partnerSlug) : null, now, JSON.stringify(signatoryBlock), 'pending_countersign', now, now),
+        .bind(id, body.tenantId ? String(body.tenantId).slice(0, 64) : null, rail, tier, body.partnerSlug ? String(body.partnerSlug).slice(0, 64) : null, now, JSON.stringify(signatoryBlock), 'pending_countersign', now, now),
       db
         .prepare(
           'INSERT INTO funnel_events (id, stage, rail, loop_source, slug, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -964,7 +1030,7 @@ ${entriesXml}
     const parsed = await readJsonLimited(c.req.raw);
     if (!parsed.ok) return c.json({ error: parsed.error }, parsed.status);
     const body = parsed.data as Record<string, unknown>;
-    const monthlyBillUsd = Number(body.monthlyBillUsd || 0);
+    const monthlyBillUsd = safeFiniteNumber(body.monthlyBillUsd, 0, 0, 1_000_000_000);
     const prepaidAnnualCredit = Boolean(body.prepaidAnnualCredit);
     return c.json({
       ok: true,

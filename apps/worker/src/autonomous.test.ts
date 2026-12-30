@@ -11,7 +11,8 @@ import {
 } from '../../../packages/shared/src/dealRails';
 import { hashPassword, verifyPassword } from './saas/cryptoAuth';
 import { proveZkCap, verifyZkCap } from './zkMandate';
-import { recordLoop2VerifierHit } from './autonomousRouter';
+import { recordLoop2VerifierHit, sanitizeDomain } from './autonomousRouter';
+import { transformHtmlStringWithSeo } from './edgeSeo';
 
 describe('Sentinel Gateway v6.0.0-autonomous-engine', () => {
   beforeEach(() => {
@@ -224,5 +225,81 @@ describe('Sentinel Gateway v6.0.0-autonomous-engine', () => {
     const acr = (await acrRes.json()) as { disclosure: string; cborEncoded: boolean };
     expect(acr.disclosure).toBe('SCITT-ACR JSON draft projection (non-CBOR)');
     expect(acr.cborEncoded).toBe(false);
+  });
+
+  it('blocks SSRF domains, unsafe partner webhooks, oversized ZK nonces, and JSON-LD script breakout (v6.0.1)', async () => {
+    // 1. sanitizeDomain rejects IPv4 literals & reserved hostnames
+    expect(sanitizeDomain('127.0.0.1')).toBeNull();
+    expect(sanitizeDomain('169.254.169.254')).toBeNull();
+    expect(sanitizeDomain('10.0.0.1')).toBeNull();
+    expect(sanitizeDomain('192.168.1.1')).toBeNull();
+    expect(sanitizeDomain('metadata.google.internal')).toBeNull();
+    expect(sanitizeDomain('app.localdomain')).toBeNull();
+    expect(sanitizeDomain('internal.arpa')).toBeNull();
+    expect(sanitizeDomain('stripe.com')).toBe('stripe.com');
+
+    // 2. Partner webhook SSRF protection actually rejects bad URLs (.ok check)
+    for (const badUrl of [
+      'http://169.254.169.254/latest/meta-data',
+      'https://100.64.0.1/hook',
+      'https://metadata.google.internal/hook',
+      'https://[::ffff:127.0.0.1]/hook',
+    ]) {
+      const res = await app.fetch(
+        new Request('http://localhost/api/v4/partners', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            partnerName: 'SSRF Test',
+            contactEmail: 'sec@test.example',
+            partnerType: 'agency',
+            webhookUrl: badUrl,
+          }),
+        }),
+        {}
+      );
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe('UNSAFE_WEBHOOK_URL');
+    }
+
+    // 3. Batched /internal/grades/batch handles >50 domains without hitting D1 50-query limit
+    const grades = Array.from({ length: 60 }, (_, i) => ({
+      domain: `merchant-${i}.example`,
+      cohort: 'priority_psp',
+      score: 60 + (i % 40),
+    }));
+    const batchRes = await app.fetch(
+      new Request('http://localhost/api/v4/internal/grades/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer batch-secret' },
+        body: JSON.stringify({ grades }),
+      }),
+      { INGEST_API_KEY: 'batch-secret' }
+    );
+    expect(batchRes.status).toBe(200);
+    expect(((await batchRes.json()) as { accepted: number }).accepted).toBe(60);
+
+    // 4. Opted-out domain JSON returns Cache-Control: no-store
+    await app.fetch(new Request('http://localhost/api/v4/grade/merchant-0.example/opt-out', { method: 'POST' }), {});
+    const optedRes = await app.fetch(new Request('http://localhost/api/v4/grade/merchant-0.example'), {});
+    expect(optedRes.headers.get('cache-control')).toBe('no-store');
+
+    // 5. proveZkCap rejects fractional secretMaxCap and >128-char spendNonce
+    const frac = await proveZkCap({ secretMaxCap: 500.5, orderAmount: 100, spendNonce: 'n1' });
+    expect(frac.ok).toBe(false);
+    const longNonce = await proveZkCap({ secretMaxCap: 50000, orderAmount: 1000, spendNonce: 'x'.repeat(129) });
+    expect(longNonce.ok).toBe(false);
+
+    // 6. edgeSeo emits softwareVersion 6.0.0 and escapes </script> inside JSON-LD
+    const html = transformHtmlStringWithSeo(
+      '<!doctype html><html><head><title>Old</title></head><body><div id="root"></div></body></html>',
+      '/grade/</script><script>alert(1)</script>',
+      'https://sentinel-gateway.acrn-vault.workers.dev'
+    );
+    expect(html).toContain('"softwareVersion":"6.0.0"');
+    const ldMatch = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    expect(ldMatch).not.toBeNull();
+    expect(ldMatch![1]).not.toContain('</script>');
+    expect(ldMatch![1]).toContain('\\u003c/script>');
   });
 });

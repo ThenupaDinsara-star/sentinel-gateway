@@ -194,7 +194,7 @@ export async function proveZkCap(
 
   if (
     typeof secretMaxCap !== 'number' ||
-    !Number.isFinite(secretMaxCap) ||
+    !Number.isSafeInteger(secretMaxCap) ||
     secretMaxCap < 0 ||
     typeof orderAmount !== 'number' ||
     !Number.isSafeInteger(orderAmount) ||
@@ -204,17 +204,12 @@ export async function proveZkCap(
     unitScale < 1 ||
     typeof spendNonce !== 'string' ||
     spendNonce.trim().length === 0 ||
-    spendNonce.length > 256
+    spendNonce.length > 128
   ) {
     return { ok: false, status: 400, error: 'ZK_PROVE_INPUT_INVALID' };
   }
 
-  if (typeof secretMaxCap !== 'number' || !Number.isSafeInteger(secretMaxCap) || secretMaxCap < 0) {
-    if (!Number.isFinite(secretMaxCap) || secretMaxCap < 0) {
-      return { ok: false, status: 400, error: 'ZK_PROVE_INPUT_INVALID' };
-    }
-  }
-  const capCents = BigInt(Math.round(secretMaxCap));
+  const capCents = BigInt(secretMaxCap);
   const orderBig = BigInt(orderAmount);
   const scaleBig = BigInt(unitScale);
 

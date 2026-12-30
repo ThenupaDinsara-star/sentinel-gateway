@@ -456,7 +456,7 @@ function buildJsonLdGraph(pathname: string, canonicalOrigin: string, env?: SeoEn
       name: 'Sentinel Gateway',
       applicationCategory: 'SecurityApplication',
       operatingSystem: 'Cloudflare Workers Edge, Web',
-      softwareVersion: '5.1.0',
+      softwareVersion: '6.0.0',
       url: canonicalOrigin,
       creator: { '@id': `${canonicalOrigin}/#organization` },
       author: { '@id': `${canonicalOrigin}/#founder` },
@@ -548,7 +548,10 @@ function buildJsonLdGraph(pathname: string, canonicalOrigin: string, env?: SeoEn
     });
   }
 
-  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph });
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
 }
 
 function buildHeadInjection(pathname: string, canonicalOrigin: string, env?: SeoEnv): string {

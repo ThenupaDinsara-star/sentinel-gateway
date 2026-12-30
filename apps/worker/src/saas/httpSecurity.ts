@@ -99,11 +99,14 @@ function isPrivateIpv4(host: string): boolean {
   if (parts.length !== 4 || !parts.every((p) => /^\d{1,3}$/.test(p))) return false;
   const nums = parts.map(Number);
   if (nums.some((n) => n < 0 || n > 255)) return false;
-  const [a, b] = nums;
-  if (a === 10 || a === 127 || a === 0) return true;
+  const [a, b, c] = nums;
+  if (a === 10 || a === 127 || a === 0 || a >= 224) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 0 && c === 0) return true;
   if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
   return false;
 }
 
@@ -120,12 +123,19 @@ export function assertSafeHttpsWebhookUrl(rawUrl: string): { ok: true; url: stri
   if (parsed.username || parsed.password) {
     return { ok: false, error: 'WEBHOOK_URL_CREDENTIALS_FORBIDDEN' };
   }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (
     host === 'localhost' ||
+    host === 'metadata.google.internal' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.localdomain') ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
+    host.endsWith('.arpa') ||
     host === '::1' ||
+    host === '::' ||
+    host.startsWith('::ffff:') ||
+    host.startsWith('0:0:0:0') ||
     host.startsWith('fc') ||
     host.startsWith('fd') ||
     host.startsWith('fe80') ||

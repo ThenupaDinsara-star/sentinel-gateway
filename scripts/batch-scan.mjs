@@ -27,16 +27,29 @@ const domains = (process.env.SCAN_DOMAINS || '')
   .split(',')
   .map((s) => s.trim().toLowerCase())
   .filter(Boolean);
-const targets = domains.length > 0 ? domains : DEFAULT_DOMAINS;
+function isSafePublicDomain(raw) {
+  const cleaned = String(raw || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split('?')[0].split('#')[0].replace(/\.$/, '');
+  if (!cleaned || cleaned.length > 253) return false;
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/.test(cleaned)) return false;
+  const labels = cleaned.split('.');
+  if (/^\d+$/.test(labels[labels.length - 1])) return false;
+  if (cleaned === 'localhost' || cleaned === 'metadata.google.internal' || /\.(local|internal|localhost|localdomain|arpa)$/.test(cleaned)) return false;
+  return true;
+}
+
+const rawTargets = domains.length > 0 ? domains : DEFAULT_DOMAINS;
+const targets = [...new Set(rawTargets.filter(isSafePublicDomain))];
 
 async function fetchSafe(url) {
   try {
     const res = await fetch(url, {
       method: 'GET',
+      redirect: 'manual',
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json,text/html' },
       signal: AbortSignal.timeout(4000),
     });
-    const json = res.ok ? await res.json().catch(() => null) : null;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const json = res.ok && contentType.includes('json') ? await res.json().catch(() => null) : null;
     return { ok: res.ok, headers: res.headers, json };
   } catch {
     return { ok: false, headers: new Headers(), json: null };
@@ -52,8 +65,7 @@ function scoreToGrade(score) {
   return 'F';
 }
 
-const grades = [];
-for (const domain of targets) {
+async function scanDomain(domain) {
   const [root, ucp, acp, agent] = await Promise.all([
     fetchSafe(`https://${domain}/`),
     fetchSafe(`https://${domain}/.well-known/ucp`),
@@ -81,7 +93,7 @@ for (const domain of targets) {
   if (hasAgentJson) score += 20;
   if (hasMcp) score += 20;
   if (hasRfc9421) score += 15;
-  grades.push({
+  return {
     domain,
     cohort: COHORT,
     grade: scoreToGrade(score),
@@ -93,8 +105,20 @@ for (const domain of targets) {
     hasRfc9421,
     isUsCaAcquirer: ['stripe.com', 'paypal.com', 'shopify.com', 'fiserv.com', 'worldpay.com'].includes(domain),
     signals: { userAgent: USER_AGENT, ucpFound: ucp.ok, acpFound: acp.ok, agentJsonFound: agent.ok },
-  });
+  };
 }
+
+const grades = [];
+const CONCURRENCY = 6;
+let cursor = 0;
+await Promise.all(
+  Array.from({ length: Math.min(CONCURRENCY, targets.length) }, async () => {
+    while (cursor < targets.length) {
+      const idx = cursor++;
+      grades[idx] = await scanDomain(targets[idx]);
+    }
+  })
+);
 
 console.log(`Scanned ${grades.length} domains in cohort=${COHORT}`);
 for (const g of grades) {
@@ -102,13 +126,24 @@ for (const g of grades) {
 }
 
 if (INGEST_KEY) {
-  const res = await fetch(`${BASE_URL}/api/v4/internal/grades/batch`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${INGEST_KEY}` },
-    body: JSON.stringify({ grades }),
-  });
-  console.log(`Ingest HTTP ${res.status}:`, await res.text());
-  if (!res.ok) process.exit(1);
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < grades.length; i += CHUNK_SIZE) {
+    const chunk = grades.slice(i, i + CHUNK_SIZE);
+    let res;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      res = await fetch(`${BASE_URL}/api/v4/internal/grades/batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${INGEST_KEY}` },
+        body: JSON.stringify({ grades: chunk }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.ok || res.status < 500 || attempt === 2) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const text = await res.text();
+    console.log(`Ingest chunk ${Math.floor(i / CHUNK_SIZE) + 1} HTTP ${res.status}:`, text);
+    if (!res.ok) process.exit(1);
+  }
 } else {
   console.log('INGEST_API_KEY not set — dry-run scan complete.');
 }

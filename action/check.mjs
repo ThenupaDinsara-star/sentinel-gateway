@@ -14,6 +14,10 @@ if (!domain) {
 const res = await fetch(`${gatewayUrl}/api/v4/grade/${encodeURIComponent(domain)}`, {
   headers: { 'User-Agent': 'SentinelGateway-ReadinessScanner/6.0 (+https://sentinel-gateway.acrn-vault.workers.dev/about)' },
 });
+if (!res.ok) {
+  console.error(`Error: HTTP ${res.status} from ${gatewayUrl}: ${await res.text()}`);
+  process.exit(1);
+}
 const data = await res.json();
 const grade = data.grade || 'UNSCANNED';
 const badgeUrl = `${gatewayUrl}/grade/${encodeURIComponent(domain)}.svg`;
