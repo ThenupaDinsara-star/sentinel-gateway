@@ -408,6 +408,7 @@ export function createAutonomousRouter() {
       });
     }
 
+    c.header('Cache-Control', 'public, max-age=300');
     return c.json({
       domain,
       scanned: true,
@@ -631,6 +632,7 @@ export function createAutonomousRouter() {
           .bind(limit)
           .all();
 
+    c.header('Cache-Control', 'public, max-age=300');
     return c.json({
       ok: true,
       gmapEnforcementUtc: MASTERCARD_GMAP_UTC,

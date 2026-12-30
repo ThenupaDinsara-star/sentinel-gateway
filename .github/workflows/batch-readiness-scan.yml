@@ -6,9 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       cohort:
-        description: 'Cohort tag (priority_psp, ucp_storefronts, cem_ea)'
+        description: 'Cohort selector'
         required: false
-        default: 'priority_psp'
+        type: choice
+        default: 'priority'
+        options:
+          - priority
+          - ucp
+          - rescan-diff
 
 permissions:
   contents: read

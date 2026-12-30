@@ -333,6 +333,54 @@ function WorkbenchShell() {
           </div>
         </div>
       ))}
+      <div className="space-y-1">
+        {!isCollapsed ? (
+          <div className="px-3.5 pb-1 text-[12px] font-medium text-fg-dim">
+            Autonomous Loops
+          </div>
+        ) : null}
+        <div className="space-y-0.5 px-2">
+          {[
+            { path: '/index/agentic-readiness', label: 'Readiness Index' },
+            { path: '/grade', label: 'Domain Grader' },
+            { path: '/backtest', label: 'Local Backtest' },
+            { path: '/grade/amazon-1p', label: 'Amazon 1P Leak' },
+            { path: '/partners', label: 'Partners Portal' },
+            { path: '/legal/pilot-dpa', label: 'Pilot DPA' },
+            { path: '/trust-pack', label: 'CTO Trust Pack' },
+          ].map((item) => {
+            const active =
+              pathname === item.path ||
+              (item.path === '/grade' && pathname.startsWith('/grade/') && pathname !== '/grade/amazon-1p') ||
+              (item.path === '/partners' && pathname.startsWith('/partners/'));
+            return (
+              <button
+                key={item.path}
+                type="button"
+                onClick={() => navigate(item.path)}
+                title={item.label}
+                aria-current={active ? 'page' : undefined}
+                className={`ease-sentinel relative w-full h-8 flex items-center gap-2.5 px-2.5 rounded-md text-[13px] font-medium transition-colors ${
+                  active
+                    ? 'bg-elevated text-pass-ink'
+                    : 'bg-transparent text-fg-muted hover:bg-elevated/60 hover:text-fg'
+                }`}
+              >
+                {active ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute start-0 top-1.5 bottom-1.5 w-[2px] rounded-full bg-pass"
+                  />
+                ) : null}
+                <span className="w-1.5 h-1.5 rounded-full bg-pass/70 shrink-0" />
+                {!isCollapsed ? (
+                  <span className="text-start flex-1 leading-tight truncate">{item.label}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 
@@ -446,7 +494,37 @@ function WorkbenchShell() {
               <Menu className="w-4 h-4" strokeWidth={1.6} />
             </button>
             <h1 className="text-[15px] font-semibold tracking-[-0.015em] text-fg leading-none truncate">
-              {t.nav[workspace].label}
+              {pathname === '/'
+                ? t.nav[workspace].label
+                : pathname === '/pricing'
+                  ? 'Zero-Upfront Pricing'
+                  : pathname === '/index/agentic-readiness'
+                    ? 'Agentic Readiness Index'
+                    : pathname === '/grade/amazon-1p'
+                      ? 'Amazon 1P Estimator'
+                      : pathname === '/grade' || pathname.startsWith('/grade/')
+                        ? 'Domain Grader'
+                        : pathname === '/backtest'
+                          ? 'Local CSV Backtest'
+                          : pathname === '/partners' || pathname.startsWith('/partners/')
+                            ? 'Partners Portal'
+                            : pathname === '/legal/pilot-dpa'
+                              ? 'Pilot DPA'
+                              : pathname === '/trust-pack'
+                                ? 'CTO Trust Pack'
+                                : pathname === '/docs'
+                                  ? 'Docs'
+                                  : pathname === '/founder'
+                                    ? 'Founder'
+                                    : pathname === '/about'
+                                      ? 'About'
+                                      : pathname === '/status'
+                                        ? 'Status'
+                                        : pathname === '/dashboard' || pathname === '/billing' || pathname === '/settings'
+                                          ? 'Workspace'
+                                          : pathname === '/admin'
+                                            ? 'Admin'
+                                            : 'Sentinel Gateway'}
             </h1>
           </div>
 
@@ -625,7 +703,8 @@ function WorkbenchShell() {
                     route={pathname.slice(1) as 'about' | 'founder' | 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup'}
                     navigate={navigate}
                   />
-                ) : pathname.startsWith('/grade/') ||
+                ) : pathname === '/grade' ||
+                  pathname.startsWith('/grade/') ||
                   pathname === '/index/agentic-readiness' ||
                   pathname === '/backtest' ||
                   pathname === '/partners' ||

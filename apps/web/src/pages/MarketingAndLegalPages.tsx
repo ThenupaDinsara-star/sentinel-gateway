@@ -2,6 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Terminal, Activity, Mail, Shield, ArrowRight, ExternalLink, Layers, UserCheck } from 'lucide-react';
 import { saasFetch } from '../lib/saasApi';
 import { resolveApiUrl } from '../lib/api';
+import {
+  computeCountdown,
+  computeRailComparator,
+  FOUNDING_10_CLOSE_UTC,
+  MASTERCARD_GMAP_UTC,
+  selectBillingRail,
+} from '../../../../packages/shared/src/dealRails';
 
 interface Props {
   route: 'about' | 'founder' | 'pricing' | 'docs' | 'status' | 'contact' | 'privacy' | 'terms' | 'refund' | 'aup';
@@ -15,6 +22,14 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
   const [contactResult, setContactResult] = useState<string | null>(null);
   const [contactError, setContactError] = useState<string | null>(null);
 
+  // Pinnacle /pricing live D1 Founding 10 + interactive comparator state
+  const [foundingRemaining, setFoundingRemaining] = useState<number | null>(null);
+  const [foundingTotal, setFoundingTotal] = useState<number>(10);
+  const [treasuryBound, setTreasuryBound] = useState<boolean>(false);
+  const [compAov, setCompAov] = useState<number>(250);
+  const [compTx, setCompTx] = useState<number>(100000);
+  const [prepaidAnnual, setPrepaidAnnual] = useState<boolean>(false);
+
   useEffect(() => {
     if (route === 'status') {
       void (async () => {
@@ -25,6 +40,19 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
         setHealth(h);
         setLedgerHead(l);
       })();
+    } else if (route === 'pricing') {
+      void fetch(resolveApiUrl('/api/v4/deal-rails'))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: { founding10?: { remainingSlots?: number; totalSlots?: number }; state4Billing?: { x402Enabled?: boolean } } | null) => {
+          if (d?.founding10) {
+            setFoundingRemaining(typeof d.founding10.remainingSlots === 'number' ? d.founding10.remainingSlots : null);
+            setFoundingTotal(typeof d.founding10.totalSlots === 'number' ? d.founding10.totalSlots : 10);
+          }
+          if (d?.state4Billing) {
+            setTreasuryBound(Boolean(d.state4Billing.x402Enabled));
+          }
+        })
+        .catch(() => undefined);
     }
   }, [route]);
 
@@ -162,14 +190,26 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
   }
 
   if (route === 'pricing') {
+    const f10Countdown = computeCountdown(FOUNDING_10_CLOSE_UTC);
+    const gmapCountdown = computeCountdown(MASTERCARD_GMAP_UTC);
+    const comp = computeRailComparator(compAov, compTx, (foundingRemaining ?? 10) > 0 && !f10Countdown.closed);
+    const billing = selectBillingRail(comp.rail1a.monthlySentinelUsd, {
+      treasuryWalletBound: treasuryBound,
+      prepaidAnnualCredit: prepaidAnnual,
+    });
     const tiers = [
       {
         name: 'Rail 1A — PSP / PayFac VAS',
         price: '15 bps',
         period: 'floor $0.075 · cap $0.35/tx',
         featured: true,
-        desc: 'Founding 10 (pre-Mar 1, 2027, 24-mo lock): $0.25 Sentinel / $0.10 PSP. Standard: $0.29 / $0.06.',
-        features: ['$0 upfront · 14-day read-only shadow sandbox', 'Optional 0.10%-0.25% Anchor Warrant after $50M+ GMV', 'Live Chargeflow ($0.10) vs Stripe CBP (0.40%) comparator', 'Auto-switches to Wire/ACH (~$25 flat) >= $2,500/mo'],
+        desc: 'Founding 10 (pre-Mar 1, 2027, 24-mo lock): 10/5 bps ($0.25 Sentinel / $0.10 PSP). Standard: 12/3 bps ($0.29 / $0.06).',
+        features: [
+          '$0 upfront · 14-day read-only shadow sandbox',
+          'Optional 0.10%–0.25% Anchor Warrant strictly post-$50M+ live GMV',
+          'Live Chargeflow Prevent ($0.10/scan) vs. Stripe CBP (0.40%) comparator',
+          'Auto-switches to Wire/ACH (~$25 flat) >= $2,500/mo',
+        ],
         cta: 'Open Pilot DPA',
         action: () => navigate('/legal/pilot-dpa'),
       },
@@ -177,8 +217,13 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
         name: 'Rail 1B & Rail 2 OEM',
         price: '$0.12/tx',
         period: 'or $0.08/seal OEM',
-        desc: 'Ultra-Lean Hybrid ($0.08/$0.04 flat + 15% won dispute) or White-Label OEM ($0 license).',
-        features: ['Auto-default for lean-margin PayFacs / low-AOV', 'Rail 2 OEM: $0.08/seal OR 20% of partner 25% win fee', 'Client-side Ristretto255 ZK proofs (0 bits leaked)', 'SCITT-ACR JSON draft projection (non-CBOR)'],
+        desc: 'Ultra-Lean Hybrid ($0.08/$0.04 flat + 15% won dispute: 12%/3%) or White-Label OEM ($0 license).',
+        features: [
+          'Auto-default for lean-margin PayFacs / low-AOV',
+          "Rail 2 OEM: $0.08/seal wholesale OR 20% of partner's 25% win fee (5% gross)",
+          'Client-side Ristretto255 ZK proofs (0 bits leaked)',
+          'SCITT-ACR JSON draft projection (non-CBOR)',
+        ],
         cta: 'Run Local Backtest',
         action: () => navigate('/backtest'),
       },
@@ -187,7 +232,12 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
         price: '80/15/5',
         period: 'Brand / Sentinel / Agency',
         desc: 'Direct brands keep 82% / 18%. Flat $49 fee applies strictly to micro-claims under $500.',
-        features: ['3%-11% total revenue leak & 0.5%-3% shortage estimator', '$132,840/yr modeled agency profit per 20-brand agency', 'Loop 2 verifier footer auto-attached on every export', 'Zero-gate /partners portal with ?ref= attribution'],
+        features: [
+          '3%–11% total revenue leak & 0.5%–3% shortage estimator',
+          '+$132,840/yr modeled agency profit per 20-brand agency',
+          'Loop 2 verifier footer auto-attached on every export',
+          'Zero-gate /partners portal with ?ref= attribution',
+        ],
         cta: 'Open Amazon 1P Estimator',
         action: () => navigate('/grade/amazon-1p'),
       },
@@ -195,12 +245,41 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
     return (
       <div className="mx-auto max-w-6xl px-4 py-10 space-y-8">
         <div className="text-center max-w-2xl mx-auto">
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
+          <p className="text-xs font-mono uppercase tracking-widest text-emerald-500">Sentinel v6.0.0 · Outcome-Based Commercial Rails</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100 mt-1">
             Zero-Upfront Outcome-Based Rails
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
             Zero linear monthly SaaS fees. Start in a 14-day read-only shadow sandbox and align settlement strictly to cleared transactions and recovered claims.
           </p>
+        </div>
+
+        {/* Live D1 Founding 10 Scarcity & UTC Countdown Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-4">
+            <div className="text-slate-500 dark:text-slate-400">Founding 10 Remaining (Live D1)</div>
+            <div className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1" dir="ltr">
+              {foundingRemaining !== null ? `${foundingRemaining} / ${foundingTotal} slots open` : `Live / ${foundingTotal} slots`}
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-4">
+            <div className="text-slate-500 dark:text-slate-400">Founding Lock Advantage (100K/mo)</div>
+            <div className="text-xs font-mono text-slate-900 dark:text-slate-100 mt-1" dir="ltr">
+              $300K/$120K vs $348K/$72K (+$96,000 / 24mo)
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-4">
+            <div className="text-slate-500 dark:text-slate-400">Founding 10 Close (Mon, Mar 1, 2027)</div>
+            <div className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-1" dir="ltr">
+              {f10Countdown.days}d {f10Countdown.hours}h UTC
+            </div>
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-4">
+            <div className="text-slate-500 dark:text-slate-400">Mastercard GMAP (Thu, Apr 1, 2027)</div>
+            <div className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100 mt-1" dir="ltr">
+              {gmapCountdown.days}d {gmapCountdown.hours}h UTC
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -241,10 +320,112 @@ export const MarketingAndLegalPages: React.FC<Props> = ({ route, navigate }) => 
           ))}
         </div>
 
+        {/* Interactive Deal & Domestic Wire/ACH Savings Comparator */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Interactive Deal &amp; Wire/ACH Savings Comparator
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Powered by <code dir="ltr">dealRails.ts</code> comparing Rail 1A vs. Rail 1B vs. Chargeflow Prevent vs. Stripe CBP.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={prepaidAnnual}
+                onChange={(e) => setPrepaidAnnual(e.target.checked)}
+                className="rounded border-slate-400"
+              />
+              <span>15% Prepaid Annual Credit Toggle</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <label className="space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Average Order Value (AOV)</span>
+                <span className="font-mono font-semibold" dir="ltr">${compAov}</span>
+              </div>
+              <input
+                type="range"
+                min={25}
+                max={600}
+                step={5}
+                value={compAov}
+                onChange={(e) => setCompAov(Number(e.target.value))}
+                className="w-full accent-emerald-500"
+              />
+            </label>
+            <label className="space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-slate-500">Monthly Transactions</span>
+                <span className="font-mono font-semibold" dir="ltr">{compTx.toLocaleString()}</span>
+              </div>
+              <input
+                type="range"
+                min={10000}
+                max={500000}
+                step={10000}
+                value={compTx}
+                onChange={(e) => setCompTx(Number(e.target.value))}
+                className="w-full accent-emerald-500"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3">
+              <div className="text-slate-500">Rail 1A (Founding 10)</div>
+              <div className="text-base font-bold font-mono mt-1" dir="ltr">${comp.rail1a.monthlySentinelUsd.toLocaleString()}/mo</div>
+              <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5" dir="ltr">PSP profit: +${comp.rail1a.annualPspProfitUsd.toLocaleString()}/yr</div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+              <div className="text-slate-500">Rail 1B ($0.12 + 15%)</div>
+              <div className="text-base font-bold font-mono mt-1" dir="ltr">${comp.rail1b.monthlySentinelUsd.toLocaleString()}/mo</div>
+              <div className="text-[11px] text-slate-500 mt-0.5" dir="ltr">PSP profit: +${comp.rail1b.annualPspProfitUsd.toLocaleString()}/yr</div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+              <div className="text-slate-500">Chargeflow Prevent ($0.10/scan)</div>
+              <div className="text-base font-bold font-mono mt-1" dir="ltr">${comp.chargeflowPreventMonthlyUsd.toLocaleString()}/mo</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Effective Jan 1, 2027</div>
+            </div>
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+              <div className="text-slate-500">Stripe CBP (0.40% GMV)</div>
+              <div className="text-base font-bold font-mono mt-1" dir="ltr">${comp.stripeCbpMonthlyUsd.toLocaleString()}/mo</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">Uncapped % of GMV</div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090D16] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5">
+              <div className="font-semibold text-slate-900 dark:text-slate-100">
+                State 4 Billing Rail Auto-Switch:{' '}
+                <span className="text-emerald-500 font-mono" dir="ltr">
+                  {billing.recommendedRail === 'wire_ach_flat'
+                    ? 'B2B Wire/ACH (~$25 flat)'
+                    : 'Polar.sh (Polar-Version: 2026-10)'}
+                </span>
+              </div>
+              <div className="text-slate-500" dir="ltr">
+                Annual Wire/ACH savings vs. Polar Scale (3.4% + $0.30):{' '}
+                <strong className="text-slate-900 dark:text-slate-100">${billing.annualSavingsVsPolarUsd.toLocaleString()}/yr</strong>
+                {billing.prepaidAnnualCreditDiscountPct > 0
+                  ? ` · 15% Annual Credit Net: $${billing.prepaidAnnualNetUsd.toLocaleString()}/yr`
+                  : ''}
+              </div>
+            </div>
+            <div className="text-[11px] font-mono text-slate-500" dir="ltr">
+              x402 Base USDC: {treasuryBound ? 'Enabled' : 'Unbound (Standby)'}
+            </div>
+          </div>
+        </div>
+
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1320] p-5 text-xs text-slate-600 dark:text-slate-400 space-y-2">
           <p className="font-semibold text-slate-900 dark:text-slate-100">State 4 Billing Rail Switcher &amp; Agentic x402 v2 Tollgate</p>
           <p>
-            Monthly bills under $2,500/mo settle via Polar.sh (<code dir="ltr">Polar-Version: 2026-10</code>). Bills &gt;= $2,500/mo auto-switch to B2B Wire/ACH (~$25 flat) or <code dir="ltr">x402</code> Base USDC (when <code dir="ltr">TREASURY_WALLET</code> is bound), with an optional 15% Prepaid Annual Credit Toggle.
+            Monthly bills under $2,500/mo settle via Polar.sh (<code dir="ltr">Polar-Version: 2026-10</code>). Bills &gt;= $2,500/mo auto-switch to B2B Wire/ACH (~$25 flat) or <code dir="ltr">x402</code> Base USDC (when <code dir="ltr">TREASURY_WALLET</code> is bound), saving ~$9,904/yr at $25K/mo PSP and ~$13,253/yr at $33.2K/mo agency.
             See our <button type="button" onClick={() => navigate('/refund')} className="text-emerald-500 underline">Refund Policy</button>.
           </p>
         </div>

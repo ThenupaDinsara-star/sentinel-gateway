@@ -73,6 +73,7 @@
       "/terms",
       "/refund",
       "/aup",
+      "/grade",
       "/grade/*",
       "/index/*",
       "/backtest",

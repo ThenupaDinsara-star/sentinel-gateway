@@ -390,8 +390,20 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
             className="inline-flex items-center gap-2 rounded-lg border border-border-strong bg-surface px-3.5 py-2 text-xs font-semibold text-fg hover:bg-elevated transition-colors"
           >
             <Lock className="w-3.5 h-3.5 text-pass-ink" />
-            <span>{isAr ? 'ختم تفويض ($0.05)' : 'Seal Pre-Checkout Mandate ($0.05)'}</span>
+            <span>{isAr ? 'ختم تفويض (بيئة اختبار)' : 'Seal Pre-Checkout Mandate (Sandbox)'}</span>
           </button>
+          <a
+            href="/grade"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-pass/40 bg-pass/10 px-3 py-2 text-xs font-semibold text-pass-ink hover:bg-pass/20 transition-colors"
+          >
+            <span>{isAr ? 'تقييم أي نطاق' : 'Grade Any Domain'}</span>
+          </a>
+          <a
+            href="/backtest"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs font-semibold text-fg-muted hover:text-fg hover:bg-elevated transition-colors"
+          >
+            <span>{isAr ? 'اختبار CSV بدون PII' : 'Run Zero-PII Backtest'}</span>
+          </a>
           <label className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-fg-muted hover:text-fg hover:bg-elevated cursor-pointer transition-colors">
             <Upload className="w-3.5 h-3.5" />
             <span>{isAr ? 'رفع JSON' : 'Upload'}</span>
@@ -690,8 +702,8 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-fg-muted">{isAr ? 'حالة التحصيل الخارجي' : 'Settlement Collection'}</span>
-                <span className="font-mono text-[11px] font-semibold text-hold-ink">
-                  {collectionActive ? 'LIVE_READY' : 'AWAITING_CONFIG'}
+                <span className={`font-mono text-[11px] font-semibold ${collectionActive ? 'text-pass-ink' : 'text-fg-muted'}`}>
+                  {collectionActive ? 'LIVE_READY' : 'Shadow Ready · Zero-Upfront'}
                 </span>
               </div>
             </div>

@@ -1,5 +1,5 @@
 /**
- * Sentinel Gateway v5.1.0 Apex Edge SEO, AI-Search (GEO) & Entity Graph Prerenderer.
+ * Sentinel Gateway v6.0.0 Apex Edge SEO, AI-Search (GEO) & Entity Graph Prerenderer.
  * Zero runtime dependencies — uses Cloudflare native HTMLRewriter when available
  * and a deterministic HTML fallback for Node.js Vitest unit tests.
  */
@@ -262,6 +262,19 @@ function getRouteMeta(pathname: string): RouteMeta {
       breadcrumbName: label,
       h1: `${label} — Sentinel Gateway`,
       summary: `Official ${label.toLowerCase()} governing Sentinel Gateway software, APIs, and Polar.sh subscriptions.`,
+      isPrivate: false,
+    };
+  }
+  if (pathname === '/grade') {
+    return {
+      title: 'Domain Agentic Readiness Grader (v6.0.0) — Sentinel Gateway',
+      description: 'Check any domain for UCP, ACP, agent.json, MCP, and RFC 9421 headers ahead of April 1, 2027 Mastercard GMAP enforcement.',
+      ogImage: '/og/og-architecture.png',
+      ogImageAlt: 'Sentinel Gateway Domain Agentic Readiness Grader',
+      ogType: 'website',
+      breadcrumbName: 'Domain Grader',
+      h1: 'Domain Agentic Readiness Grader',
+      summary: 'Polite public-header readiness scanner with 1-click Re-scan and permanent D1 Opt-out.',
       isPrivate: false,
     };
   }

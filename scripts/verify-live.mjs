@@ -374,6 +374,41 @@ await check('19. Unbound Treasury/MPP & Zero Linear Pricing', async () => {
   return 'secrets unbound + zero linear pricing ok';
 });
 
+// 20. Version v6.0.0 Parity & Zero Legacy Pricing
+await check('20. Version v6.0.0 Parity & Zero Legacy Pricing', async () => {
+  const [homeHtml, pricingHtml] = await Promise.all([
+    fetch(`${BASE}/`).then((r) => r.text()),
+    fetch(`${BASE}/pricing`).then((r) => r.text()),
+  ]);
+  assert(!homeHtml.includes('Edge Live v4.0.1') && !homeHtml.includes('Sentinel v4.0.1'), 'stale v4.0.1 UI label on /');
+  assert(!pricingHtml.includes('$49/mo') && !pricingHtml.includes('$250/mo') && !pricingHtml.includes('$299/mo'), 'linear pricing on /pricing');
+  return 'zero stale v4.0.1 UI & zero linear pricing';
+});
+
+// 21. Full Self-Serve Funnel & Live D1 Founding 10 API
+await check('21. Self-Serve Funnel & Founding 10 API', async () => {
+  for (const p of ['/grade', '/backtest', '/partners', '/legal/pilot-dpa', '/trust-pack']) {
+    const r = await fetch(`${BASE}${p}`);
+    assert(r.status === 200, `${p} HTTP ${r.status}`);
+  }
+  const f10Res = await fetch(`${BASE}/api/v4/contracts/founding-10`);
+  assert(f10Res.status === 200, `founding-10 HTTP ${f10Res.status}`);
+  const f10 = await f10Res.json();
+  assert(typeof f10.remainingSlots === 'number' && typeof f10.totalSlots === 'number', 'missing live D1 Founding 10 fields');
+  return `funnel 200 + founding10=${f10.remainingSlots}/${f10.totalSlots}`;
+});
+
+// 22. Batch Ingest Auth Guard (401 Fail-Closed)
+await check('22. Batch Ingest Auth Guard (401)', async () => {
+  const r = await fetch(`${BASE}/api/v4/internal/grades/batch`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grades: [] }),
+  });
+  assert(r.status === 401, `expected 401 on unauth batch ingest, got ${r.status}`);
+  return 'unauth batch ingest -> 401 fail-closed';
+});
+
 console.log(`\nSentinel Gateway Live Audit (${BASE})\n${'-'.repeat(78)}`);
 for (const row of results) {
   const tag = row.ok ? 'PASS' : 'FAIL';

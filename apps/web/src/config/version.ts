@@ -1,2 +1,2 @@
-export const APP_VERSION = 'v4.0.1' as const;
-export const APP_RELEASE = 'v4.0.1-final' as const;
+export const APP_VERSION = 'v6.0.0' as const;
+export const APP_RELEASE = 'v6.0.0-autonomous-engine' as const;

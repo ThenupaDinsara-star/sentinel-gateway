@@ -110,6 +110,61 @@ export const AutonomousPages: React.FC<AutonomousPageProps> = ({ pathname, navig
     }
   }, [pathname, gradeDomain, amzRev, amzMode, amzBrands, partnerSlug]);
 
+  if (pathname === '/grade') {
+    const samples = ['stripe.com', 'adyen.com', 'checkout.com', 'paypal.com', 'shopify.com', 'worldpay.com'];
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-12 space-y-6">
+        <div className="space-y-2">
+          <p className="text-xs font-mono uppercase tracking-widest text-emerald-500">Loop 1 · Instant Public-Header Scanner</p>
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
+            Domain Agentic Readiness Grader
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Check any domain for UCP, ACP, <code dir="ltr">agent.json</code>, MCP, and RFC 9421 headers ahead of April 1, 2027 Mastercard GMAP enforcement. Polite public <code dir="ltr">GET</code> only with 1-click Re-scan and permanent D1 Opt-out.
+          </p>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const cleaned = domainInput.trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+            if (cleaned) navigate(`/grade/${cleaned}`);
+          }}
+          className="flex flex-wrap gap-2"
+        >
+          <input
+            type="text"
+            dir="ltr"
+            required
+            placeholder="Enter domain (e.g. stripe.com)"
+            value={domainInput}
+            onChange={(e) => setDomainInput(e.target.value)}
+            className="flex-1 min-w-[220px] rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0D1320] px-4 py-2.5 text-sm"
+          />
+          <button type="submit" className="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-2.5 text-sm font-medium inline-flex items-center gap-1.5">
+            <span>Grade Domain</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </form>
+        <div className="space-y-2">
+          <div className="text-xs text-slate-500">Sample PSP quick-checks:</div>
+          <div className="flex flex-wrap gap-2">
+            {samples.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => navigate(`/grade/${s}`)}
+                className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0D1320] px-3 py-1.5 text-xs font-mono hover:border-emerald-500/50 text-slate-700 dark:text-slate-300"
+                dir="ltr"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (isGradeAmazon) {
     const est = (amzResult?.estimator || {}) as Record<string, number | string>;
     return (

@@ -4,8 +4,11 @@
   "description": "Autonomous neuro-symbolic pre-flight compliance engine for UAE Peppol PINT AE 1.0.5 (UBL 2.1 XML) and UCP 600 trade finance.",
   "main": "index.js",
   "scripts": {
+    "build": "npm run --workspace=apps/web build",
     "test": "vitest run",
-    "build:web": "npm run --workspace=apps/web build"
+    "build:web": "npm run --workspace=apps/web build",
+    "verify:live": "node scripts/verify-live.mjs https://sentinel-gateway.acrn-vault.workers.dev",
+    "pulse:d1": "npx wrangler d1 execute sentinel-saas --remote --file=scripts/d1-daily-pulse.sql --cwd apps/worker"
   },
   "repository": {
     "type": "git",
