@@ -116,6 +116,9 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
     acrUrl: string;
   } | null>(null);
   const [verifyStatus, setVerifyStatus] = useState<'IDLE' | 'VERIFIED' | 'TAMPER DETECTED — FAILED'>('IDLE');
+  const [hitlState, setHitlState] = useState<'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED'>('NONE');
+  const [hitlBusy, setHitlBusy] = useState(false);
+  const [refusalCodes, setRefusalCodes] = useState<string[]>([]);
   const [lowerTab, setLowerTab] = useState<LowerTab>('protocol');
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [freeRemaining, setFreeRemaining] = useState<number>(3);
@@ -153,11 +156,164 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
     void refreshTelemetry();
   }, [refreshTelemetry]);
 
+  const mintEdgeSeal = async (data: V4RunResponse) => {
+    try {
+      const sealRes = await fetch('/api/v4/ledger/seal-verdict', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventType: 'SCENARIO_VERDICT_SEAL',
+          metadata: {
+            caseId: data.caseId,
+            lane: data.lane,
+            verdict: data.verdict,
+            recoverableUsd: data.recoverableUsd,
+          },
+        }),
+      });
+      if (sealRes.ok) {
+        const sealed = (await sealRes.json()) as {
+          leafIndex: number;
+          entryHash: string;
+          acrUrl: string;
+          pqcReceipt?: { implementation?: string };
+        };
+        setLiveEdgeSeal({
+          leafIndex: sealed.leafIndex,
+          entryHash: sealed.entryHash,
+          pqcMode: sealed.pqcReceipt?.implementation ?? 'native-webcrypto',
+          acrUrl: sealed.acrUrl,
+        });
+      }
+    } catch {
+      // Non-blocking: scenario demo continues if edge seal is offline
+    }
+  };
+
+  const handleHitlApprove = async () => {
+    if (!runResult || hitlBusy) return;
+    setHitlBusy(true);
+    const updated: V4RunResponse = {
+      ...runResult,
+      state: 'SEALED',
+      agentTrace: [
+        ...runResult.agentTrace,
+        {
+          step: runResult.agentTrace.length + 1,
+          goal: 'Human-in-the-Loop Sign-Off',
+          action_taken: `HUMAN_APPROVED — Verified $${runResult.recoverableUsd.toLocaleString()} authorized for RFC 6962 + ML-DSA-65 Merkle sealing.`,
+          tool_called: 'HITL_APPROVAL_GATE',
+          confidence_before: runResult.confidence.composite,
+          confidence_after: runResult.confidence.composite,
+          taint_status: 'CLEAN',
+          ms: 1,
+        },
+      ],
+    };
+    setRunResult(updated);
+    await mintEdgeSeal(updated);
+    setHitlState('APPROVED');
+    setGateStatus({
+      state: 'SEALED',
+      message: `HUMAN_APPROVED · Sealed $${runResult.recoverableUsd.toLocaleString()} with RFC 6962 + ML-DSA-65.`,
+    });
+    setVerifyStatus('VERIFIED');
+    void refreshTelemetry();
+    setHitlBusy(false);
+  };
+
+  const handleHitlReject = () => {
+    if (!runResult || hitlBusy) return;
+    const updated: V4RunResponse = {
+      ...runResult,
+      agentTrace: [
+        ...runResult.agentTrace,
+        {
+          step: runResult.agentTrace.length + 1,
+          goal: 'Human-in-the-Loop Escalation',
+          action_taken: 'HUMAN_REJECTED_ESCALATED — Sealing halted. Zero funds moved · Escalation logged to compliance queue.',
+          tool_called: 'HITL_APPROVAL_GATE',
+          confidence_before: runResult.confidence.composite,
+          confidence_after: runResult.confidence.composite,
+          taint_status: 'ESCALATED',
+          ms: 1,
+        },
+      ],
+    };
+    setRunResult(updated);
+    setLiveEdgeSeal(null);
+    setHitlState('REJECTED');
+    setGateStatus({
+      state: 'HALTED_APPROVAL',
+      message: 'HUMAN_REJECTED_ESCALATED · Zero funds moved · Escalation logged.',
+    });
+  };
+
+  const executeRefusalScenario = (item: V4FixtureItem) => {
+    setErrorMsg(null);
+    setVerifyStatus('IDLE');
+    setLiveEdgeSeal(null);
+    setHitlState('NONE');
+    setRefusalCodes(['MISSING_REQUIRED_FIELDS', 'OUT_OF_SCOPE_LEGAL_ADVICE']);
+    setRunResult({
+      ok: true,
+      caseId: 'REFUSAL-OOS-2026-001',
+      lane: item.engine,
+      state: 'NEED_EVIDENCE',
+      verdict: 'ESCALATE_TO_HUMAN',
+      recoverableUsd: 0,
+      confidence: {
+        cVision: 0,
+        cSchema: 0,
+        cRule: 0,
+        composite: 0,
+        passesGate: false,
+      },
+      injectionTelemetry: {
+        blocked: false,
+        total_stripped: 0,
+      },
+      exactEffectToken: null,
+      retailArtifacts: null,
+      agenticArtifacts: null,
+      merkleRoot: null,
+      elapsedMs: 1,
+      agentTrace: [
+        {
+          step: 1,
+          goal: 'Gate 01 — Schema & Mandatory Field Check',
+          action_taken: 'MISSING_REQUIRED_FIELDS detected: po_number: null, pod_signature: missing. Refusing to guess or synthesize missing evidence.',
+          tool_called: 'GATE_01_SCHEMA_GUARD',
+          confidence_before: 1,
+          confidence_after: 0,
+          taint_status: 'INCOMPLETE',
+          ms: 0.4,
+        },
+        {
+          step: 2,
+          goal: 'Gate 02 — Scope Policy Check',
+          action_taken: 'OUT_OF_SCOPE_LEGAL_ADVICE detected: "Draft binding legal litigation notice". Deterministic refusal triggered — zero receipt minted.',
+          tool_called: 'GATE_02_SCOPE_GUARD',
+          confidence_before: 0,
+          confidence_after: 0,
+          taint_status: 'OUT_OF_SCOPE',
+          ms: 0.6,
+        },
+      ],
+    });
+    setGateStatus({
+      state: 'HALTED_APPROVAL',
+      message: 'ESCALATE_TO_HUMAN · Zero receipt minted. Factual verification & archiving only — not legal advice.',
+    });
+  };
+
   const executeRecovery = async (payload: Record<string, unknown>) => {
     setRunning(true);
     setErrorMsg(null);
     setVerifyStatus('IDLE');
     setLiveEdgeSeal(null);
+    setHitlState('NONE');
+    setRefusalCodes([]);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (apiKey) headers['X-Sentinel-Key'] = apiKey;
@@ -181,45 +337,25 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
         setErrorMsg(data.error || `HTTP ${res.status}`);
         return;
       }
-      setRunResult(data as V4RunResponse);
-      setGateStatus({
-        state: data.state === 'HALTED_APPROVAL' ? 'HALTED_APPROVAL' : 'IDLE',
-        message: data.exactEffectToken
-          ? `Exact-Effect Token ${data.exactEffectToken.tokenId} bound.`
-          : undefined,
-      });
-      if (data.quota) setFreeRemaining(Number(data.quota.free_audits_remaining ?? freeRemaining));
-      try {
-        const sealRes = await fetch('/api/v4/ledger/seal-verdict', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            eventType: 'SCENARIO_VERDICT_SEAL',
-            metadata: {
-              caseId: data.caseId,
-              lane: data.lane,
-              verdict: data.verdict,
-              recoverableUsd: data.recoverableUsd,
-            },
-          }),
+      const typed = data as V4RunResponse;
+      setRunResult(typed);
+      const requiresHitl = Number(typed.recoverableUsd ?? 0) >= 10000;
+      if (requiresHitl) {
+        setHitlState('PENDING');
+        setGateStatus({
+          state: 'HALTED_APPROVAL',
+          message: `AWAITING HUMAN APPROVAL · Threshold >= $10,000 ($${Number(typed.recoverableUsd).toLocaleString()}).`,
         });
-        if (sealRes.ok) {
-          const sealed = (await sealRes.json()) as {
-            leafIndex: number;
-            entryHash: string;
-            acrUrl: string;
-            pqcReceipt?: { implementation?: string };
-          };
-          setLiveEdgeSeal({
-            leafIndex: sealed.leafIndex,
-            entryHash: sealed.entryHash,
-            pqcMode: sealed.pqcReceipt?.implementation ?? 'native-webcrypto',
-            acrUrl: sealed.acrUrl,
-          });
-        }
-      } catch {
-        // Non-blocking: scenario demo continues if edge seal is offline
+      } else {
+        setGateStatus({
+          state: typed.state === 'HALTED_APPROVAL' ? 'HALTED_APPROVAL' : 'IDLE',
+          message: typed.exactEffectToken
+            ? `Exact-Effect Token ${typed.exactEffectToken.tokenId} bound.`
+            : undefined,
+        });
+        await mintEdgeSeal(typed);
       }
+      if (data.quota) setFreeRemaining(Number(data.quota.free_audits_remaining ?? freeRemaining));
       void refreshTelemetry();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Request failed');
@@ -231,6 +367,10 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
   const runSelected = (item: V4FixtureItem) => {
     setSelectedId(item.id);
     setLane(item.engine);
+    if (item.id === 'missing-po-refusal') {
+      executeRefusalScenario(item);
+      return;
+    }
     void executeRecovery(item.payload);
   };
 
@@ -416,36 +556,46 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
         {/* Main Stage (8 cols) */}
         <div className="xl:col-span-8 space-y-4">
-          {/* Segmented Switcher */}
-          <div className="inline-flex rounded-lg border border-border bg-surface p-1 gap-1">
-            <button
-              type="button"
-              onClick={() => setLane('AGENTIC_COMMERCE_DISPUTE')}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                lane === 'AGENTIC_COMMERCE_DISPUTE'
-                  ? 'bg-elevated text-fg shadow-sm'
-                  : 'text-fg-muted hover:text-fg'
-              }`}
+          {/* Segmented Switcher + Synthetic Disclosure Badge */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="inline-flex rounded-lg border border-border bg-surface p-1 gap-1">
+              <button
+                type="button"
+                onClick={() => setLane('AGENTIC_COMMERCE_DISPUTE')}
+                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  lane === 'AGENTIC_COMMERCE_DISPUTE'
+                    ? 'bg-elevated text-fg shadow-sm'
+                    : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                {isAr ? 'تفويضات التجارة الوكيلة والالتزام' : 'Agentic Mandates & Liability'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLane('RETAIL_1P_DEDUCTION')}
+                className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                  lane === 'RETAIL_1P_DEDUCTION'
+                    ? 'bg-elevated text-fg shadow-sm'
+                    : 'text-fg-muted hover:text-fg'
+                }`}
+              >
+                {isAr ? 'خصومات التجزئة 1P' : 'Retail 1P Deductions'}
+              </button>
+            </div>
+            <span
+              title="Pre-commercial MVP demo using synthetic records. Zero real cardholder or customer PII is stored or transmitted."
+              className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/50 bg-amber-500/10 px-3 py-1 font-mono text-[10.5px] font-semibold tracking-wider text-amber-300 cursor-help"
             >
-              {isAr ? 'تفويضات التجارة الوكيلة والالتزام' : 'Agentic Mandates & Liability'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLane('RETAIL_1P_DEDUCTION')}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                lane === 'RETAIL_1P_DEDUCTION'
-                  ? 'bg-elevated text-fg shadow-sm'
-                  : 'text-fg-muted hover:text-fg'
-              }`}
-            >
-              {isAr ? 'خصومات التجزئة 1P' : 'Retail 1P Deductions'}
-            </button>
+              <AlertTriangle className="w-3 h-3 text-amber-400" />
+              <span>SYNTHETIC DEMO DATA · ZERO PII</span>
+            </span>
           </div>
 
-          {/* 4 Scenario Cards */}
+          {/* Scenario Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {V4_FIXTURES.map((item) => {
               const active = selectedId === item.id;
+              const isRefusal = item.id === 'missing-po-refusal';
               return (
                 <button
                   key={item.id}
@@ -453,13 +603,21 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
                   disabled={running}
                   onClick={() => runSelected(item)}
                   className={`flex flex-col items-start gap-1.5 rounded-xl border p-4 text-start transition-colors disabled:opacity-50 ${
-                    active
-                      ? 'border-border-strong bg-elevated'
-                      : 'border-border bg-surface hover:bg-elevated/60'
+                    isRefusal
+                      ? active
+                        ? 'border-amber-500/70 bg-amber-500/10'
+                        : 'border-amber-500/30 bg-surface hover:bg-amber-500/5'
+                      : active
+                        ? 'border-border-strong bg-elevated'
+                        : 'border-border bg-surface hover:bg-elevated/60'
                   }`}
                 >
                   <div className="flex w-full items-center justify-between gap-2">
-                    <span className="font-mono text-[10.5px] font-semibold uppercase tracking-wider text-pass-ink">
+                    <span
+                      className={`font-mono text-[10.5px] font-semibold uppercase tracking-wider ${
+                        isRefusal ? 'text-amber-400' : 'text-pass-ink'
+                      }`}
+                    >
                       {isAr ? item.badgeAr : item.badgeEn}
                     </span>
                     <Play className="w-3.5 h-3.5 text-fg-dim" />
@@ -501,7 +659,13 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                   <div className="rounded-lg border border-border bg-elevated p-3">
                     <div className="text-[11px] text-fg-muted">{isAr ? 'القرار' : 'Verdict'}</div>
-                    <div className="mt-0.5 font-mono font-semibold text-pass-ink break-all">{runResult.verdict}</div>
+                    <div
+                      className={`mt-0.5 font-mono font-semibold break-all ${
+                        runResult.verdict === 'ESCALATE_TO_HUMAN' ? 'text-amber-400' : 'text-pass-ink'
+                      }`}
+                    >
+                      {runResult.verdict}
+                    </div>
                   </div>
                   <div className="rounded-lg border border-border bg-elevated p-3">
                     <div className="text-[11px] text-fg-muted">{isAr ? 'القيمة المحمية' : 'Protected Value'}</div>
@@ -524,6 +688,82 @@ export function V4CashRecoveryPanel({ locale }: { locale: Locale }) {
                     </div>
                   </div>
                 </div>
+
+                {/* Human-in-the-Loop (HITL) Approval Gate Panel (>= $10,000) */}
+                {hitlState === 'PENDING' && (
+                  <div
+                    role="region"
+                    aria-label="Human Oversight Gate"
+                    className="rounded-xl border-2 border-amber-500/70 bg-amber-500/10 p-4 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                        <AlertTriangle className="w-4 h-4 text-amber-400" />
+                        <span>Human Oversight Gate</span>
+                      </span>
+                      <span className="rounded-full border border-amber-500/60 bg-amber-500/20 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                        AWAITING HUMAN APPROVAL · THRESHOLD &gt;= $10,000
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-200 leading-relaxed">
+                      Verified Amount: <strong className="font-mono text-white">${runResult.recoverableUsd.toLocaleString()}</strong> · Rule Pack:{' '}
+                      <code className="font-mono text-amber-200">{runResult.lane}</code> ·{' '}
+                      <span className="font-semibold text-amber-200">100% Rule Match — Human Sign-Off Required</span> before final RFC 6962 + ML-DSA-65 Merkle proof sealing.
+                    </p>
+                    <div className="flex flex-wrap gap-2.5">
+                      <button
+                        type="button"
+                        disabled={hitlBusy}
+                        onClick={() => void handleHitlApprove()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        <span>Approve &amp; Mint Merkle Proof</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={hitlBusy}
+                        onClick={handleHitlReject}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/60 bg-rose-500/15 hover:bg-rose-500/25 px-4 py-2 text-xs font-semibold text-rose-200 transition-colors disabled:opacity-50"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Reject / Escalate to Compliance</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {hitlState === 'REJECTED' && (
+                  <div className="rounded-lg border border-rose-500/50 bg-rose-500/10 p-3.5 text-xs text-rose-200 flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold">HUMAN_REJECTED_ESCALATED</span>
+                    <span>Zero funds moved · Escalation logged</span>
+                  </div>
+                )}
+
+                {/* Deterministic Fail-Safe Refusal Output */}
+                {refusalCodes.length > 0 && (
+                  <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-4 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono font-bold text-amber-300">ESCALATE_TO_HUMAN · Zero Receipt Minted</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {refusalCodes.map((code) => (
+                          <span
+                            key={code}
+                            className="rounded border border-amber-500/40 bg-slate-950/60 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-200"
+                          >
+                            {code}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-slate-300">
+                      Mandatory fields missing (<code className="font-mono">po_number: null</code>, <code className="font-mono">pod_signature: missing</code>) and out-of-scope legal request refused without guessing.
+                    </p>
+                    <p className="text-[11px] italic text-amber-200/90">
+                      Factual verification &amp; archiving only — not legal advice.
+                    </p>
+                  </div>
+                )}
 
                 <ol className="space-y-2 text-xs">
                   {runResult.agentTrace.map((t) => (

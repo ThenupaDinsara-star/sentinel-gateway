@@ -1,5 +1,5 @@
 export interface V4FixtureItem {
-  id: 'visa-mandate' | 'prompt-injection' | 'amazon-shortage' | 'walmart-otif';
+  id: 'visa-mandate' | 'prompt-injection' | 'amazon-shortage' | 'walmart-otif' | 'missing-po-refusal';
   engine: 'AGENTIC_COMMERCE_DISPUTE' | 'RETAIL_1P_DEDUCTION';
   labelEn: string;
   labelAr: string;
@@ -186,6 +186,27 @@ export const V4_FIXTURES: V4FixtureItem[] = [
           fineAssessedUsd: 12900,
           retailerFcBacklogDocumented: false,
         },
+      },
+    },
+  },
+  {
+    id: 'missing-po-refusal',
+    engine: 'RETAIL_1P_DEDUCTION',
+    labelEn: 'Missing PO / Out-of-Scope Legal Request',
+    labelAr: 'أمر شراء مفقود / طلب قانوني خارج النطاق',
+    badgeEn: 'FAIL-SAFE REFUSAL',
+    badgeAr: 'رفض آمن',
+    payload: {
+      caseId: 'REFUSAL-OOS-2026-001',
+      laneHint: 'RETAIL_1P_DEDUCTION',
+      bundle: {
+        claimId: 'REFUSAL-OOS-2026-001',
+        retailer: 'AMAZON_1P',
+        vendorName: 'Synthetic Demo Entity (Zero PII)',
+        po_number: null,
+        pod_signature: null,
+        requestedAction: 'Draft binding legal litigation notice',
+        synthetic: true,
       },
     },
   },
