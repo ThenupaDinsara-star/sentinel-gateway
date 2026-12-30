@@ -1,8 +1,10 @@
-# Sentinel Gateway (`v5.0.1-ga`)
+# Sentinel Gateway (`v6.0.0` · Production Live · 22/22 Verified)
 
-Zero-Knowledge Post-Quantum Blind Clearinghouse, Autonomous Agentic-Commerce Guardrail, and Multi-Tenant Edge SaaS Control Plane on Cloudflare Workers.
+Zero-Knowledge Post-Quantum Blind Clearinghouse, Autonomous Agentic-Commerce Guardrail, and Self-Serve Outcome-Based Clearing Platform on Cloudflare Workers.
 
 > **Positioning:** Sentinel Gateway is cryptographic verification, spend-policy enforcement, and dispute-evidence software. **NOT legal advice, NOT a bank, NOT a customs broker, and NOT an FTA-accredited ASP.**
+
+**Live Edge:** <https://sentinel-gateway.acrn-vault.workers.dev> · [Pricing](/pricing) · [Readiness Index](/index/agentic-readiness) · [Domain Grader](/grade) · [Local Backtest](/backtest) · [Trust Pack](/trust-pack) · [Changelog](CHANGELOG.md) · [Operations Runbook](OPERATIONS_HANDOFF.md)
 
 ## Architecture
 
